@@ -366,9 +366,16 @@ if role == "Patient":
         if not identity_service.verify_identity(clinician.strip(), role="doctor", now=_ct["time"]):
             st.error("The authorised clinician must be one valid DID that holds a valid clinician credential.")
             st.stop()
-        if not guardian_list or not all(identity_service.verify_identity(g, role="guardian", now=_ct["time"]) for g in guardian_list):
+        if not guardian_list:
             st.error("Enter at least one guardian DID; each must be a valid DID that holds a valid guardian credential.")
             st.stop()
+        # Line 18 of Algorithm 5.1 against I of C: each guardian's credential must name this patient as a ward.
+        for _g in guardian_list:
+            _gid = identity_service.verify_identity(_g, role="guardian", now=_ct["time"], patient=patient_did)
+            if not _gid:
+                st.error("Each guardian must be a valid DID that holds a valid guardian credential for this patient "
+                         f"({_g}: {identity_service.refusal_words(_gid)}).")
+                st.stop()
         if len(set(guardian_list)) != len(guardian_list):
             st.error("Each guardian DID may appear only once.")
             st.stop()
@@ -563,11 +570,13 @@ if role == "Guardian":
             if getattr(consent, "revoked", False) or lifecycle_state(consent, _gt["time"]) == "REVOKED":
                 st.warning("This consent is revoked: an approval cannot be added.")
                 st.stop()
-            # Algorithm 5.1: the guardian's identifier is resolved, the credential is verified with its status and
-            # the role is matched before the approval is accepted. A valid verification is recorded (line 21).
-            _id = identity_service.verify_identity(did, role="guardian", now=_gt["time"], record=functools.partial(
-                identity_service.record_identity_evidence, consent_id=consent.consent_id,
-                patient_did=consent.patient_did, actor_role="Guardian"))
+            # Algorithm 5.1: the guardian's identifier is resolved, the credential is verified with its status, the
+            # role is matched and the credential must name the patient of this consent as a ward (line 18, against
+            # I of C) before the approval is accepted. A valid verification is recorded (line 21).
+            _record = functools.partial(identity_service.record_identity_evidence, consent_id=consent.consent_id,
+                                        patient_did=consent.patient_did, actor_role="Guardian")
+            _id = identity_service.verify_identity(did, role="guardian", now=_gt["time"], patient=consent.patient_did,
+                                                   record=_record)
             if not _id.valid:
                 audit_db.log(actor_did=did, actor_role="Guardian", action="SIGN_CONSENT",
                              patient_did=consent.patient_did, consent_id=consent.consent_id,

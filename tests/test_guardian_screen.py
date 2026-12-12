@@ -18,6 +18,12 @@ def app_test(monkeypatch):
     return AppTest
 
 
+@pytest.fixture(autouse=True)
+def wards(guardian_of):
+    """The demonstration guardians are also the guardians of the test patient (Algorithm 5.1, line 18)."""
+    guardian_of("did:patient:x")
+
+
 @pytest.fixture()
 def anchor_calls(monkeypatch):
     from blockchain import onchain_ui
@@ -26,10 +32,10 @@ def anchor_calls(monkeypatch):
     return calls
 
 
-def _consent(guardians, threshold=2):
+def _consent(guardians, threshold=2, patient="did:patient:x"):
     from database import consent_db
     from services.consent_service import create_consent
-    c = create_consent("did:patient:x", "did:hospital:001", guardians, ["Observation"], "Treatment",
+    c = create_consent(patient, "did:hospital:001", guardians, ["Observation"], "Treatment",
                        (datetime.now() - timedelta(days=1)).isoformat(), (datetime.now() + timedelta(days=30)).isoformat(),
                        threshold=threshold)
     consent_db.save(c)
@@ -74,6 +80,34 @@ def test_guardian_without_valid_credential_is_refused_and_recorded(app_test, anc
     stored = _stored(c.consent_id)
     assert stored["signatures"] == [] and "did:parent:Z" not in (stored["signature_data"] or {})
     assert not _rows(c.consent_id, "MINT_SBT") and not stored["token_id"] and not anchor_calls
+
+
+def test_guardian_of_another_child_is_refused_on_layans_consent_and_recorded(app_test, anchor_calls):
+    """Chapter 5, Algorithm 5.1, line 18 against I of C: the uncle holds a valid guardian credential, for another child.
+    He names himself as Layan's only guardian with N = 1, and his approval is refused with its reason."""
+    from services import identity_service as ids
+    from tools.issue_demo_credentials import LAYAN, SCENARIOS
+    uncle = "did:parent:C"
+    assert ids.verify_identity(uncle, role="guardian").valid                                      # a valid guardian credential
+    assert ids.verify_identity(uncle, role="guardian", patient=SCENARIOS).valid                   # for the child it names
+    c = _consent([uncle], threshold=1, patient=LAYAN)
+    at = _approve(_guardian_screen(app_test, c.consent_id), uncle)
+    assert [e.value for e in at.error] == ["Guardian credential is not valid (Ward_match: the guardian credential does not "
+                                           "name the patient of this consent) - approval rejected."]
+    (row,) = _rows(c.consent_id, "SIGN_CONSENT")
+    assert (row["result"], row["actor_did"], row["patient_did"]) == ("REJECTED", uncle, LAYAN)
+    assert row["metadata"]["reason"] == "AUTHORITY_MISMATCH"
+    checks = row["metadata"]["credential_checks"]
+    assert checks["Role_match"] is True and checks["Ward_match"] is False and checks["Sig_VC"] is True
+    assert not _rows(c.consent_id, "IDENTITY_VERIFICATION")                # no evidence of a valid verification
+    stored = _stored(c.consent_id)
+    assert stored["signatures"] == [] and not stored["signature_data"]
+    assert not _rows(c.consent_id, "MINT_SBT") and not stored["token_id"] and not anchor_calls
+    # her parents' credentials name her: the approval of one of them on a consent of hers is accepted
+    c = _consent(["did:parent:A", uncle], threshold=1, patient=LAYAN)
+    at = _approve(_guardian_screen(app_test, c.consent_id), "did:parent:A")
+    assert not at.error and any("Multi-sig: 1/1" in s.value for s in at.success)
+    assert _rows(c.consent_id, "IDENTITY_VERIFICATION")[-1]["metadata"]["checks"]["Ward_match"] is True
 
 
 def test_two_approvals_reach_the_threshold_and_start_anchoring_once(app_test, anchor_calls):

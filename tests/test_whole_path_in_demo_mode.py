@@ -95,12 +95,13 @@ def _time_sources(row):
     return [s for s in named if s is not None]
 
 
-def test_one_consent_from_the_patient_form_to_the_auditor_screen_in_demo_mode(app_test):
+def test_one_consent_from_the_patient_form_to_the_auditor_screen_in_demo_mode(app_test, guardian_of):
     import database.repository as repository
     from database import consent_db
     from services import blockchain_service as bc, data_vault, notification_service
     assert not bc.onchain_enabled()                                   # no chain is configured: demo mode
     patient = repository.SyntheaRepository(os.path.join(ROOT, "data", "synthea")).get_patient_dids()["DID"].tolist()[100]
+    guardian_of(patient)                                              # the guardians of G name the patient (line 18)
 
     # ---- Patient: the form ----
     before = set(consent_db.CONSENTS)

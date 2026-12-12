@@ -33,6 +33,14 @@ def app_test(monkeypatch):
     return AppTest
 
 
+@pytest.fixture(autouse=True)
+def wards(guardian_of):
+    """The demonstration guardians are also the guardians of the test patients (Algorithm 5.1, line 18). The tests of
+    this file name all five of them in G, the uncle included."""
+    guardian_of(PATIENT, "did:patient:layan",
+                guardians=("did:parent:A", "did:parent:B", "did:parent:C", "did:parent:D", "did:parent:E"))
+
+
 @pytest.fixture()
 def anchor_calls(monkeypatch):
     from blockchain import onchain_ui
@@ -186,7 +194,10 @@ def test_accepted_approval_records_the_identity_verification_first(app_test, anc
     assert (ident["actor_did"], ident["actor_role"], ident["result"], ident["patient_did"]) == ("did:parent:A", "Guardian", "VALID", PATIENT)
     ev = ident["metadata"]
     assert ev["reason"] == "OK" and ev["required_role"] == "guardian" and ev["claims"]["role"] == "guardian"
-    assert all(ev["checks"].values()) and len(ev["checks"]) == 9 and ev["status_sequence"] == 0
+    # line 18: the credential names the patient of C; its other wards (did:patient:layan here) do not enter the ledger
+    assert ev["claims"]["guardianOf"] == [PATIENT] and "did:patient:layan" not in json.dumps(ident)
+    assert all(ev["checks"].values()) and len(ev["checks"]) == 10 and ev["checks"]["Ward_match"] is True
+    assert ev["status_sequence"] == 0
     assert sign["metadata"]["credential_id"] == ev["credential_id"] == "urn:halah:vc:guardian:did:parent:A"
     assert sign["metadata"]["credential_issuer"] == ev["issuer"]
     at = _approve(at, "did:parent:A")                                 # the second click writes nothing at all

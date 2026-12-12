@@ -38,6 +38,12 @@ RECORDED = " The denied request is recorded in the audit ledger."
 
 # ---- fixtures and helpers ----------------------------------------------------------------------------------------------
 
+@pytest.fixture(autouse=True)
+def wards(guardian_of):
+    """The demonstration guardians are also the guardians of the test patient (Algorithm 5.1, line 18)."""
+    guardian_of(PATIENT)
+
+
 @pytest.fixture()
 def app_test(monkeypatch):
     try:
@@ -771,6 +777,9 @@ def test_every_submitted_request_writes_state_check_and_then_data_access(app_tes
     identity = _rows(c.consent_id, "IDENTITY_VERIFICATION")[0]
     assert (identity["actor_did"], identity["actor_role"], identity["result"]) == (CLINICIAN, "Doctor", "VALID")
     assert identity["metadata"]["required_role"] == "doctor" and identity["metadata"]["reason"] == "OK"
+    # the patients the clinician treats are not written into the ledger of this consent
+    assert identity["metadata"]["claims"] == {"role": "doctor", "organisation": "Hospital 001", "context": "AU",
+                                              "guardianOf": [], "treatingClinicianOf": []}
 
 
 # ---- D2: what the two records carry -----------------------------------------------------------------------------------

@@ -488,9 +488,10 @@ def _wait_for_anchor(cid):
             assert not t.is_alive()
 
 
-def test_revoke_while_the_anchoring_job_runs_stays_pending_and_the_job_revokes_the_token_it_minted(app_test, onchain, monkeypatch, patients):
+def test_revoke_while_the_anchoring_job_runs_stays_pending_and_the_job_revokes_the_token_it_minted(app_test, onchain, monkeypatch, patients, guardian_of):
     from services import blockchain_service as bc, revocation_service
     patient = patients[13]
+    guardian_of(patient)                                              # the guardians of G name the patient (line 18)
     c = _consent(patient, approvals=["did:parent:A"], token=False, majority_in=3000)
     gate, mint = threading.Event(), bc.mint_consent
 
@@ -535,9 +536,10 @@ def test_revoke_while_the_anchoring_job_runs_stays_pending_and_the_job_revokes_t
     assert f"cr_{c.consent_id}" not in [b.key for b in _patient_screen(app_test, patient).button]
 
 
-def test_revoke_finds_a_mint_that_is_on_chain_and_not_recorded_yet_and_revokes_its_token(app_test, onchain, monkeypatch, patients):
+def test_revoke_finds_a_mint_that_is_on_chain_and_not_recorded_yet_and_revokes_its_token(app_test, onchain, monkeypatch, patients, guardian_of):
     from services import blockchain_service as bc, revocation_service
     patient = patients[14]
+    guardian_of(patient)                                              # the guardians of G name the patient (line 18)
     c = _consent(patient, approvals=["did:parent:A"], token=False, majority_in=3000)
     gate, mined = threading.Event(), threading.Event()
 

@@ -29,6 +29,12 @@ RECORDED = " The denied request is recorded in the audit ledger."
 
 # ---- fixtures and helpers ----------------------------------------------------------------------------------------------
 
+@pytest.fixture(autouse=True)
+def wards(guardian_of):
+    """The demonstration guardians are also the guardians of the test patient (Algorithm 5.1, line 18)."""
+    guardian_of(PATIENT)
+
+
 @pytest.fixture()
 def app_test(monkeypatch):
     try:
@@ -287,8 +293,9 @@ def test_signer_outside_g_is_not_offered_on_the_screen_and_an_approval_of_his_do
     c = _consent(approvals=["did:parent:A"], token=False)             # one approval of two
     at = _guardian_screen(app_test, c.consent_id)
     assert list([s for s in at.selectbox if s.label == "Select Your Guardian DID Identity"][0].options) == G
-    # the uncle holds a valid guardian credential and signs the same commitment with his own key
+    # the uncle holds a valid guardian credential, for another child, and signs the same commitment with his own key
     assert ids.verify_identity("did:parent:C", role="guardian").valid
+    assert not ids.verify_identity("did:parent:C", role="guardian", patient=PATIENT).valid
     signature, address = ids.sign_consent_v2("did:parent:C", c.consent_id, c.commitment)
     c.signatures.append("did:parent:C")
     c.signature_data["did:parent:C"] = {"scheme": "EIP-712", "version": 2, "signer": address, "signature": signature}

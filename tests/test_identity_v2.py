@@ -264,7 +264,10 @@ def test_evidence_is_recorded_before_valid_is_returned():
     e = seen[0]
     assert e["result"] == "VALID" and e["reason"] == R.OK and e["did"] == "did:parent:A" and e["required_role"] == "guardian"
     assert e["checked_at"] == "2026-11-11T09:00:00" and e["verification_method"] == "did:parent:A#key-1"
-    assert e["key_address"] == ids.guardian_address("did:parent:A") and e["claims"] == {"role": "guardian", "organisation": ""}
+    assert e["key_address"] == ids.guardian_address("did:parent:A")
+    # without the patient of a consent the evidence names no ward: the wards of the credential stay in the result
+    assert e["claims"] == {"role": "guardian", "organisation": "", "context": None, "treatingClinicianOf": [], "guardianOf": []}
+    assert r.claims["guardianOf"] == ids.get_credential("did:parent:A")["credentialSubject"]["guardianOf"]
     assert e["status_list"] == status.default_list_id(ids.ISSUER_DID) and e["status_sequence"] == 0
     assert json.loads(json.dumps(e)) == e                                                # the evidence can be stored as it is
     seen.clear()
@@ -301,6 +304,142 @@ def test_did_key_participant_passes_algorithm_5_1_with_an_issued_credential():
     assert verify_identity(did, role="guardian").reason == R.CREDENTIAL_NOT_FOUND        # the store holds no credential for it
     assert verify_identity(wallet_did(wallet("someone else")), role="guardian", credential=cred).reason == R.CREDENTIAL_SUBJECT_MISMATCH
     assert verify_identity(ED25519_DID, role="guardian", credential=ids.issue_credential(ED25519_DID, "guardian")).valid is True
+
+
+# ---------------------------------------------------------------------------
+# Claims of the credential: guardian of this patient, the context and the treating clinician
+# ---------------------------------------------------------------------------
+LAYAN = "did:patient:fe621c76-a591-b7be-5668-b77f00240d82"
+OTHER_CHILD = "did:patient:5f01f823-c8e8-9e40-c911-54b7b1ad843a"
+
+
+def test_each_claim_is_signed_with_the_credential_and_an_old_credential_still_verifies():
+    guardian = ids.issue_credential("did:parent:A", "guardian", guardian_of=[LAYAN, OTHER_CHILD])
+    doctor = ids.issue_credential("did:hospital:001", "doctor", "Hospital 001", context="AU", treating_clinician_of=[LAYAN])
+    for did, cred in (("did:parent:A", guardian), ("did:hospital:001", doctor)):
+        assert ids.check_credential(did, credential=cred)["VALID"] is True and verify_identity(did, credential=cred).valid is True
+
+    def changed(cred, **subject):
+        out = copy.deepcopy(cred)
+        for name, value in subject.items():
+            if value is None:
+                out["credentialSubject"].pop(name, None)
+            else:
+                out["credentialSubject"][name] = value
+        return out
+    bad = [(guardian, dict(guardianOf=[LAYAN])),                          # a ward removed
+           (guardian, dict(guardianOf=[OTHER_CHILD, LAYAN])),             # the wards reordered
+           (guardian, dict(guardianOf=[LAYAN, OTHER_CHILD, "did:patient:x"])),     # a ward added
+           (guardian, dict(guardianOf=None)),                             # the claim removed: the credential is not the old form
+           (guardian, dict(context="AU")),                                # a claim added
+           (doctor, dict(context="US")),                                  # the context changed
+           (doctor, dict(context=None)),
+           (doctor, dict(treatingClinicianOf=[LAYAN, OTHER_CHILD])),      # a patient added to the treating claim
+           (doctor, dict(treatingClinicianOf=None, context=None)),        # every claim removed
+           (doctor, dict(guardianOf=[LAYAN])),
+           (doctor, dict(treatingClinicianOf="did:patient:fe621c76-a591-b7be-5668-b77f00240d82"))]   # not a list
+    for cred, subject in bad:
+        did = cred["credentialSubject"]["id"]
+        assert ids.check_credential(did, credential=changed(cred, **subject))["Sig_VC"] is False
+        assert verify_identity(did, credential=changed(cred, **subject)).reason == R.CREDENTIAL_SIGNATURE_INVALID
+    old = ids.issue_credential("did:parent:A", "guardian")                # a credential issued before the claims existed
+    assert "guardianOf" not in old["credentialSubject"] and verify_identity("did:parent:A", credential=old).valid is True
+    assert ids.check_credential("did:parent:A", credential=changed(old, guardianOf=[LAYAN]))["Sig_VC"] is False   # added later
+    # the claims and the status entry are signed together
+    both = ids.issue_credential("did:parent:A", "guardian", guardian_of=[LAYAN], status_index=9)
+    assert verify_identity("did:parent:A", role="guardian", credential=both, patient=LAYAN).valid is True
+    assert ids.check_credential("did:parent:A", credential=changed(both, guardianOf=[OTHER_CHILD]))["Sig_VC"] is False
+    assert ids.check_credential("did:parent:A", credential={k: v for k, v in both.items() if k != "credentialStatus"})["Sig_VC"] is False
+
+
+def test_claims_are_checked_when_they_are_issued():
+    for claims in (dict(guardian_of="did:patient:x"), dict(guardian_of=["patient x"]), dict(guardian_of=[LAYAN, LAYAN]),
+                   dict(treating_clinician_of=[None]), dict(context="AUS"), dict(context=""), dict(context=61),
+                   dict(context="au"), dict(context="1A"), dict(context="A ")):          # the rule of the consent context
+        with pytest.raises(ValueError):
+            ids.issue_credential("did:parent:A", "guardian", **claims)
+    assert ids.issue_credential("did:parent:A", "guardian", guardian_of=[])["credentialSubject"]["guardianOf"] == []
+
+
+def test_algorithm_5_1_returns_the_claims_beside_the_role_and_the_organisation():
+    doctor = ids.issue_credential("did:hospital:001", "doctor", "Hospital 001", context="AU", treating_clinician_of=[LAYAN])
+    r = verify_identity("did:hospital:001", role="doctor", credential=doctor)
+    assert r.claims == {"role": "doctor", "organisation": "Hospital 001", "context": "AU", "guardianOf": [],
+                        "treatingClinicianOf": [LAYAN]}
+    assert json.loads(json.dumps(r.as_dict()))["claims"] == r.claims
+    assert r.evidence["claims"] == dict(r.claims, treatingClinicianOf=[])          # the evidence names no patient without one
+    mine = verify_identity("did:hospital:001", role="doctor", credential=doctor, patient=LAYAN)
+    assert mine.valid is True and mine.evidence["claims"] == r.claims             # the patient of C, when the claim names it
+    old = verify_identity("did:hospital:001", role="doctor", credential=ids.issue_credential("did:hospital:001", "doctor", "Hospital 001"))
+    assert old.claims == {"role": "doctor", "organisation": "Hospital 001", "context": None, "guardianOf": [], "treatingClinicianOf": []}
+    assert "Ward_match" not in r.checks and "Ward_match" not in old.checks         # line 18 checks a ward for a guardian only
+
+
+def test_the_ledger_of_one_patient_names_no_other_patient_of_a_guardian_or_a_clinician():
+    """Line 21 records the evidence in the ledger of the consent, under its patient. The guardian of three patients and
+    the clinician who treats three patients are recorded with the patient of this consent alone."""
+    from database import audit_db
+    from tools.issue_demo_credentials import SCENARIOS, TRANSITION
+    others = (SCENARIOS, TRANSITION)
+    record = partial(ids.record_identity_evidence, consent_id="id-of-layan", patient_did=LAYAN)
+    a = verify_identity("did:parent:A", role="guardian", patient=LAYAN, record=record)
+    guardian = audit_db.get()[-1]
+    m = verify_identity("did:hospital:001", role="doctor", patient=LAYAN, record=record)
+    clinician = audit_db.get()[-1]
+    assert a.valid is True and m.valid is True
+    assert set(others) <= set(a.claims["guardianOf"]) and set(others) <= set(m.claims["treatingClinicianOf"])   # in the result
+    assert guardian["patient_did"] == LAYAN and guardian["metadata"]["claims"]["guardianOf"] == [LAYAN]
+    assert clinician["metadata"]["claims"] == {"role": "doctor", "organisation": "Hospital 001", "context": "AU",
+                                               "guardianOf": [], "treatingClinicianOf": [LAYAN]}
+    for row in (guardian, clinician):
+        assert not any(p in json.dumps(row) for p in others)                       # nowhere in the row
+    # a claim that does not name the patient of C is recorded empty, and a request without a patient names none
+    assert ids.evidence_claims({"role": "doctor", "treatingClinicianOf": [SCENARIOS]}, LAYAN)["treatingClinicianOf"] == []
+    assert verify_identity("did:hospital:001", role="doctor").evidence["claims"]["treatingClinicianOf"] == []
+    assert ids.evidence_claims({}, LAYAN) == {}                                    # a verification refused before line 17
+
+
+def test_line_18_refuses_the_guardian_of_another_child():
+    """Line 18 of Algorithm 5.1 against I of C: the guardian credential must name the patient of the consent."""
+    cred = ids.issue_credential("did:parent:C", "guardian", guardian_of=[OTHER_CHILD])
+    ok = verify_identity("did:parent:C", role="guardian", credential=cred, patient=OTHER_CHILD)
+    assert ok.valid is True and ok.checks["Ward_match"] is True and list(ok.checks)[-2:] == ["Role_match", "Ward_match"]
+    r = verify_identity("did:parent:C", role="guardian", credential=cred, patient=LAYAN)
+    assert r.valid is False and r.reason == R.AUTHORITY_MISMATCH and r.evidence["reason"] == R.AUTHORITY_MISMATCH
+    assert r.checks["Role_match"] is True and r.checks["Ward_match"] is False
+    assert [k for k, v in r.checks.items() if not v] == ["Ward_match"]
+    assert ids.refusal_words(r) == "Ward_match: the guardian credential does not name the patient of this consent"
+    seen = []
+    assert verify_identity("did:parent:C", role="guardian", credential=cred, patient=LAYAN, record=seen.append).valid is False
+    assert seen == []                                                     # no evidence of a valid verification
+    # a guardian credential that names no ward is refused for every patient
+    old = ids.issue_credential("did:parent:C", "guardian")
+    for credential in (old, ids.issue_credential("did:parent:C", "guardian", guardian_of=[])):
+        assert verify_identity("did:parent:C", role="guardian", credential=credential, patient=OTHER_CHILD).reason == R.AUTHORITY_MISMATCH
+    # the role is matched first: a clinician named as a guardian fails on the role, not on the ward
+    r = verify_identity("did:hospital:002", role="guardian", patient=LAYAN)
+    assert r.reason == R.AUTHORITY_MISMATCH and r.checks["Role_match"] is False and "Ward_match" not in r.checks
+    assert ids.refusal_words(r) == "Role_match: the credential does not carry the role this step requires"
+    # without the patient of a consent, line 18 matches the role alone, as before
+    assert verify_identity("did:parent:C", role="guardian", credential=cred).valid is True
+    assert verify_identity("did:parent:C", role="guardian", credential=cred, patient=None).checks.get("Ward_match") is None
+
+
+def test_demonstration_credentials_name_the_wards_and_the_context_of_the_case_study():
+    store = ids.load_credentials()
+    for parent in ("did:parent:A", "did:parent:B"):                      # Mr Faisal and Mrs Huda
+        assert verify_identity(parent, role="guardian", patient=LAYAN).valid is True
+        assert verify_identity(parent, role="guardian", patient=OTHER_CHILD).valid is True
+    uncle = verify_identity("did:parent:C", role="guardian", patient=LAYAN)   # a valid credential, for another child
+    assert verify_identity("did:parent:C", role="guardian").valid is True and uncle.reason == R.AUTHORITY_MISMATCH
+    for g in ("did:parent:C", "did:parent:D", "did:parent:E"):
+        assert verify_identity(g, role="guardian", patient=OTHER_CHILD).valid is True
+        assert LAYAN not in store[g]["credentialSubject"]["guardianOf"]
+    mitchell = verify_identity("did:hospital:001", role="doctor")
+    assert mitchell.claims["context"] == "AU" and LAYAN in mitchell.claims["treatingClinicianOf"] and mitchell.claims["guardianOf"] == []
+    registrar = verify_identity("did:hospital:002", role="doctor")       # a clinician who treats no patient of the run
+    assert registrar.claims["context"] == "AU" and registrar.claims["treatingClinicianOf"] == []
+    assert all(ids.credential_claims(c)["context"] is None for c in store.values() if c["credentialSubject"]["role"] == "guardian")
 
 
 # ---------------------------------------------------------------------------
@@ -458,7 +597,8 @@ def test_status_entry_is_signed_with_the_credential(status_store):
     assert verify_identity(did, role="guardian").valid is True                           # the stored credential has its own position
     with pytest.raises(ValueError):
         ids.issue_credential(did, "guardian", status_index=status.LIST_SIZE)
-    plain = ids.issue_credential("did:parent:A", "guardian")                             # without a position nothing changes
+    wards = ids.get_credential("did:parent:A")["credentialSubject"]["guardianOf"]
+    plain = ids.issue_credential("did:parent:A", "guardian", guardian_of=wards)         # without a position nothing changes
     assert plain == ids.get_credential("did:parent:A") and "credentialStatus" not in plain
 
 

@@ -6,12 +6,19 @@ verify_vc(did, role=None, credential=None, now=None)
                                           VC_valid = Sig_VC AND Issuer_valid AND Subject_match AND Time_valid,
                                           and its role claim matches the role the step requires (RO2 Steps 5-6)
 check_credential(...)                  -> the same checks, one by one, for the screens and the audit evidence
-verify_identity(did, role=None, now=None)
+verify_identity(did, role=None, now=None, patient=None)
                                        -> Algorithm 5.1 in full: resolve the DID (services/did_resolver.py), verify its
                                           document, retrieve the credential, verify its four conditions and its status
                                           (services/credential_status.py), match the role claim to the authority the
-                                          step requires and record the evidence. Returns an IdentityResult, VALID or
+                                          step requires, for a guardian match the ward claim to the patient of the
+                                          consent (line 18), and record the evidence. Returns an IdentityResult, VALID or
                                           INVALID with one reason code, that can be passed as verify_did to evaluate_allow
+credential_claims(credential)          -> the claims beside role and organisation: guardianOf (the patients a guardian
+                                          is the guardian of), context (the jurisdiction code of a clinician) and
+                                          treatingClinicianOf (the patients a clinician treats), signed with the credential
+evidence_claims(claims, patient=None)  -> the claims as the evidence of line 21 keeps them: of guardianOf and
+                                          treatingClinicianOf only the patient of the consent, so the ledger of one
+                                          patient does not name the other patients of a guardian or a clinician
 guardian_address(did) | sign_consent(did, consent_id) -> (sig, addr)
 verify_signature(did, consent_id, signature) -> bool  (ecrecover of typed data == guardian address)
 sign_consent_v2(did, consent_id, commitment) -> (sig, addr)
@@ -36,9 +43,11 @@ DEMO ISSUER MODEL: the credentials in data/credentials/demo_credentials.json are
 derived from a fixed tag (tools/issue_demo_credentials.py). In production the issuer signs with its own key and the
 verifier only needs the issuer's registered address (TRUSTED_ISSUERS). Like the guardian demo keys, the demo issuer
 key can be reproduced from the source, so the credential check demonstrates the verification, not the secrecy of the
-issuer key. DID resolution is implemented for the did:key method, and the demonstration identifiers resolve through a
-local resolver. Proof that a requester controls the DID they enter (holder binding by challenge and response) is not
-implemented yet; a guardian shows control of a wallet key through the approval signature.
+issuer key. The claims guardianOf, context and treatingClinicianOf are attested by the same issuer, so the relationship
+of a guardian to a patient and of a clinician to a patient rests on that issuer. DID resolution is implemented for the
+did:key method, and the demonstration identifiers resolve through a local resolver. Proof that a requester controls
+the DID they enter (holder binding by challenge and response) is not implemented yet; a guardian shows control of a
+wallet key through the approval signature.
 """
 import json
 import os
@@ -98,18 +107,79 @@ def _cred_message(cred):
 
 # A credential issued with a status entry signs the entry as well, so its position in the status list cannot be
 # changed or removed after issue. A credential without an entry is signed exactly as before.
-CRED_STATUS_TYPES = {"Credential": CRED_TYPES["Credential"] + [{"name": "statusListCredential", "type": "string"},
-                                                              {"name": "statusListIndex", "type": "string"},
-                                                              {"name": "statusPurpose", "type": "string"}]}
+CRED_STATUS_FIELDS = [{"name": "statusListCredential", "type": "string"}, {"name": "statusListIndex", "type": "string"},
+                      {"name": "statusPurpose", "type": "string"}]
+CRED_STATUS_TYPES = {"Credential": CRED_TYPES["Credential"] + CRED_STATUS_FIELDS}
+
+# The claims of the credential subject beyond the role and the organisation:
+#   guardianOf           the patients the subject is the guardian of (Algorithm 5.1, line 18: guardian of this patient)
+#   context              the jurisdiction code of a clinician, the context its requests are made in
+#   treatingClinicianOf  the patients the clinician treats (an attested claim for the purpose Treatment)
+# A credential that carries any of them signs all three in a second typed form, the same way as the status entry,
+# so a claim cannot be added, changed or removed after issue. A credential without them is signed exactly as before.
+CLAIM_NAMES = ("context", "guardianOf", "treatingClinicianOf")
+CRED_CLAIM_FIELDS = [{"name": "context", "type": "string"}, {"name": "guardianOf", "type": "string[]"},
+                     {"name": "treatingClinicianOf", "type": "string[]"}]
+
+
+def _has_claims(cred):
+    subject = cred.get("credentialSubject")
+    return isinstance(subject, dict) and any(name in subject for name in CLAIM_NAMES)
+
+
+def _claim_list(value):
+    """A list claim as the identifiers it names. Anything but a list of strings raises ValueError, so a malformed
+    claim cannot be signed or verified."""
+    if value is None:
+        return []
+    if not isinstance(value, (list, tuple)) or not all(isinstance(v, str) for v in value):
+        raise ValueError("a list claim is a list of identifiers")
+    return list(value)
+
+
+def _claim_message(cred):
+    s = cred.get("credentialSubject") or {}
+    context = "" if s.get("context") is None else s.get("context")
+    if not isinstance(context, str):
+        raise ValueError("the context claim is a jurisdiction code")
+    return {"context": context, "guardianOf": _claim_list(s.get("guardianOf")),
+            "treatingClinicianOf": _claim_list(s.get("treatingClinicianOf"))}
+
+
+def credential_claims(cred):
+    """The claims of the thesis design that a credential carries: context (None without one), guardianOf and
+    treatingClinicianOf (empty lists without them). Read them only from a credential whose signature verified."""
+    claims = _claim_message(cred)
+    return {"context": claims["context"] or None, "guardianOf": claims["guardianOf"],
+            "treatingClinicianOf": claims["treatingClinicianOf"]}
+
+
+LIST_CLAIMS = ("guardianOf", "treatingClinicianOf")
+
+
+def evidence_claims(claims, patient=None):
+    """The claims as they enter the evidence of a verification (Algorithm 5.1, line 21). The evidence is recorded in
+    the ledger of one consent, so a list claim keeps only the patient of that consent, when the claim names it, and is
+    empty otherwise (also when no patient is given). The other patients of a guardian or of a clinician do not enter
+    it. The role, the organisation and the context are kept as they are. The full claims stay in the result."""
+    def kept(name, value):
+        if name not in LIST_CLAIMS:
+            return value
+        return [patient] if patient is not None and patient in value else []
+    return {name: kept(name, value) for name, value in claims.items()}
 
 
 def _cred_signable(cred):
     status = cred.get("credentialStatus")
-    if status is None:
-        return encode_typed_data(domain_data=CRED_DOMAIN, message_types=CRED_TYPES, message_data=_cred_message(cred))
-    message = dict(_cred_message(cred), statusListCredential=str(status.get("statusListCredential", "")),
-                   statusListIndex=str(status.get("statusListIndex", "")), statusPurpose=str(status.get("statusPurpose", "")))
-    return encode_typed_data(domain_data=CRED_DOMAIN, message_types=CRED_STATUS_TYPES, message_data=message)
+    fields, message = list(CRED_TYPES["Credential"]), _cred_message(cred)
+    if _has_claims(cred):
+        fields += CRED_CLAIM_FIELDS
+        message.update(_claim_message(cred))
+    if status is not None:
+        fields += CRED_STATUS_FIELDS
+        message.update(statusListCredential=str(status.get("statusListCredential", "")),
+                       statusListIndex=str(status.get("statusListIndex", "")), statusPurpose=str(status.get("statusPurpose", "")))
+    return encode_typed_data(domain_data=CRED_DOMAIN, message_types={"Credential": fields}, message_data=message)
 
 
 def assertion_method(issuer_did):
@@ -122,17 +192,42 @@ def assertion_method(issuer_did):
         return f"{issuer_did}#key-1"
 
 
+def _claim_identifiers(name, value):
+    """The identifiers of a list claim at issue: a list of DIDs, each named once."""
+    if not isinstance(value, (list, tuple)) or not all(is_valid_did(v) for v in value):
+        raise ValueError(f"{name} is a list of DIDs")
+    if len(set(value)) != len(value):
+        raise ValueError(f"{name} names an identifier twice")
+    return list(value)
+
+
 def issue_credential(subject_did, role, organisation="", valid_from="2026-01-01T00:00:00",
-                     valid_until="2030-12-31T23:59:59", issuer_did=ISSUER_DID, signer=None, status_index=None):
+                     valid_until="2030-12-31T23:59:59", issuer_did=ISSUER_DID, signer=None, status_index=None,
+                     guardian_of=None, context=None, treating_clinician_of=None):
     """Issue a role credential for subject_did. `signer` (an eth_account LocalAccount) defaults to the demo issuer key;
     tests pass another key to forge a credential. `status_index` gives the credential its own position in the issuer's
     revocation list (a W3C Bitstring Status List entry, signed with the credential). Without it the credential is
-    issued exactly as before and its position is derived from its identifier (services/credential_status.py)."""
+    issued exactly as before and its position is derived from its identifier (services/credential_status.py).
+    `guardian_of` names the patients the subject is the guardian of, `context` is the jurisdiction code of a clinician
+    (two capital letters, as the consent context, for example AU) and `treating_clinician_of` names the patients a
+    clinician treats. Each one given is a claim signed with the credential; without them the credential is issued
+    exactly as before."""
+    subject = {"id": subject_did, "role": role, "organisation": organisation}
+    if context is not None:
+        # the rule of the consent context (services/consent_service.create_consent), so the two can be compared
+        if not (isinstance(context, str) and len(context) == 2 and context.isascii() and context.isalpha()
+                and context.isupper()):
+            raise ValueError("the context claim is a jurisdiction code of two capital letters, for example AU")
+        subject["context"] = context
+    if guardian_of is not None:
+        subject["guardianOf"] = _claim_identifiers("guardianOf", guardian_of)
+    if treating_clinician_of is not None:
+        subject["treatingClinicianOf"] = _claim_identifiers("treatingClinicianOf", treating_clinician_of)
     cred = {"@context": ["https://www.w3.org/ns/credentials/v2"],
             "id": f"urn:halah:vc:{role}:{subject_did}",
             "type": ["VerifiableCredential", "HALAHRoleCredential"],
             "issuer": issuer_did, "validFrom": valid_from, "validUntil": valid_until,
-            "credentialSubject": {"id": subject_did, "role": role, "organisation": organisation}}
+            "credentialSubject": subject}
     if status_index is not None:
         from services import credential_status as status      # imported here: credential_status imports this module
         index = int(status_index)
@@ -447,12 +542,17 @@ class IdentityResult:
                 "checks": dict(self.checks), "claims": dict(self.claims), "evidence": dict(self.evidence)}
 
 
-def verify_identity(did, role=None, now=None, credential=None, resolver=None, record=None):
+def verify_identity(did, role=None, now=None, credential=None, resolver=None, record=None, patient=None):
     """Algorithm 5.1: the identity and the authority of participant `did` for the role the step requires.
     `credential` defaults to the participant's credential in the store. `resolver` defaults to
     did_resolver.resolve. `record` is called with the evidence before VALID is returned (line 21), for example
     record_identity_evidence. Without `record` the evidence is returned in the result and nothing is written: the
     decision function calls this check at every request, and the caller chooses which verifications enter the ledger.
+    `patient` is the patient of the consent C (I of C). With the role guardian, line 18 then also requires the
+    credential to name that patient in its claim guardianOf, so the holder of a guardian credential for another child
+    is refused (AUTHORITY_MISMATCH, with the check Ward_match false). The claims of the credential (role, organisation,
+    context, guardianOf and treatingClinicianOf) are returned in the result. The evidence keeps them as
+    evidence_claims gives them: of the two list claims only `patient`, when the claim names it.
     The procedure stops at the first failed condition and never raises."""
     from services import did_resolver, credential_status     # imported here: both modules import this one
     now = now or datetime.now()
@@ -468,7 +568,7 @@ def verify_identity(did, role=None, now=None, credential=None, resolver=None, re
 
     def finish(reason):
         result = IdentityResult.VALID if reason == IdentityReason.OK else IdentityResult.INVALID
-        evidence.update(claims=dict(claims), checks=dict(checks), result=result, reason=reason)
+        evidence.update(claims=evidence_claims(claims, patient), checks=dict(checks), result=result, reason=reason)
         return IdentityResult(did, role, result, reason, checks, claims, evidence)
 
     # Lines 1-4: resolve the DID of u.
@@ -514,10 +614,17 @@ def verify_identity(did, role=None, now=None, credential=None, resolver=None, re
     checks["Status_valid"] = True
     # Lines 17-20: extract the role and authority claims and match them to the authority the step requires.
     subject = cred["credentialSubject"]
-    claims.update(role=subject.get("role"), organisation=subject.get("organisation"))
+    claims.update(role=subject.get("role"), organisation=subject.get("organisation"), **credential_claims(cred))
     if role is not None and claims["role"] != role:
         return finish(IdentityReason.AUTHORITY_MISMATCH)
     checks["Role_match"] = True
+    # Line 18, guardian of this patient: a guardian holds authority over the patient of C only if the credential names
+    # that patient as a ward. A credential that names another child, or no child, is refused.
+    if role == "guardian" and patient is not None:
+        checks["Ward_match"] = False
+        if patient not in claims["guardianOf"]:
+            return finish(IdentityReason.AUTHORITY_MISMATCH)
+        checks["Ward_match"] = True
     # Line 21: record the identity and authority verification evidence.
     result = finish(IdentityReason.OK)
     if record is not None:
@@ -543,11 +650,17 @@ REASON_WORDS = {
     IdentityReason.AUTHORITY_MISMATCH: ("Role_match", "the credential does not carry the role this step requires"),
     IdentityReason.EVIDENCE_NOT_RECORDED: (None, "the verification could not be recorded"),
 }
+# Line 18 refuses with AUTHORITY_MISMATCH for the role and for the ward of a guardian; the check names which one failed.
+WARD_WORDS = ("Ward_match", "the guardian credential does not name the patient of this consent")
 
 
 def refusal_words(result):
     """A refused verification in the words a screen shows: the check that failed and why, without the reason code."""
-    check, words = REASON_WORDS.get(getattr(result, "reason", None), (None, "the identity could not be verified"))
+    reason, checks = getattr(result, "reason", None), getattr(result, "checks", None) or {}
+    if reason == IdentityReason.AUTHORITY_MISMATCH and checks.get("Ward_match") is False:
+        check, words = WARD_WORDS
+    else:
+        check, words = REASON_WORDS.get(reason, (None, "the identity could not be verified"))
     return f"{check}: {words}" if check else words
 
 

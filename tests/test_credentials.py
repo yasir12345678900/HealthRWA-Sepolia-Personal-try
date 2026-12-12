@@ -21,8 +21,9 @@ def test_demo_credentials_verify_and_are_reproducible():
         assert verify_vc(g, role="guardian") is True and verify_vc(g, role="doctor") is False
     for d in ("did:hospital:001", "did:hospital:002"):
         assert verify_vc(d, role="doctor") is True and verify_vc(d, role="guardian") is False
-    c = store["did:parent:A"]                                    # the stored credential is exactly what the demo issuer signs
-    assert issue_credential("did:parent:A", "guardian") == c
+    from tools.issue_demo_credentials import demo_credentials
+    assert list(store.values()) == demo_credentials()             # each stored credential is exactly what the demo issuer signs
+    assert issue_credential("did:parent:A", "guardian") != store["did:parent:A"]      # the stored one names its wards
 
 
 def test_each_credential_condition_fails_on_its_own():

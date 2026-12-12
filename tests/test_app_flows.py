@@ -37,6 +37,32 @@ def test_patient_form_checks_the_doctor_and_the_guardians(app_test):
     assert not at.error and any("created and logged" in s.value for s in at.success)
 
 
+def test_patient_form_refuses_a_guardian_of_another_child_for_layan(app_test):
+    """Algorithm 5.1, line 18 against I of C, where G is entered: the uncle's valid guardian credential names another
+    child, so he cannot name himself as Layan's only guardian with N = 1, nor be named beside her father."""
+    from database import consent_db
+    from tools.issue_demo_credentials import LAYAN
+    def create(guardians):
+        at = app_test.from_file(os.path.join(ROOT, "app.py"), default_timeout=120).run()
+        [s for s in at.selectbox if s.label == "Patient DID (Identity Pointer)"][0].set_value(LAYAN).run()
+        at.multiselect[0].set_value(["Observation"]).run()
+        [t for t in at.text_area if t.label.startswith("Designated Guardian DIDs")][0].set_value(guardians).run()
+        [b for b in at.button if b.label == "Initial Consent"][0].click().run()
+        return at
+
+    before = set(consent_db.CONSENTS)
+    for guardians in ("did:parent:C", "did:parent:A,did:parent:C"):
+        at = create(guardians)
+        assert [e.value for e in at.error] == [
+            "Each guardian must be a valid DID that holds a valid guardian credential for this patient "
+            "(did:parent:C: Ward_match: the guardian credential does not name the patient of this consent)."]
+    assert set(consent_db.CONSENTS) == before                         # nothing was created
+    at = create("did:parent:A,did:parent:B")                          # her parents' credentials name her
+    assert not at.error and any("created and logged" in s.value for s in at.success)
+    (cid,) = set(consent_db.CONSENTS) - before
+    assert consent_db.get(cid).patient_did == LAYAN
+
+
 def test_doctor_screen_refuses_another_doctor_and_records_it(app_test):
     from database import consent_db, audit_db
     from services.consent_service import create_consent
