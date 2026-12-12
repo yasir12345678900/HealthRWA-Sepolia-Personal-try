@@ -879,3 +879,79 @@ def test_case_study_two_guardians_approve_with_wallets_and_two_attempts_are_refu
     assert approve(father, sign(father)) is False                                        # A3: the same guardian again
     assert approve(mother, sign(father)) is False                                        # his signature under her name
     assert approve(mother, sign(mother)) is True and len(set(consent.signatures)) == consent.threshold     # the threshold is met
+
+
+# ---- the signed access request (Algorithm 6.1, line 1; decision D5) ----------------------------------------------------
+
+PUBLIC = ["1797000000", "1", "1", str(0x4155), "4451002781674655350112200498189448005168671127931220416307235942312010479243",
+          "123456789", "987654321"]                                  # t, role, purpose, context, tag, consentRoot, revocationRoot
+NONCE = "126825940375129600527397282841773594585197593243810997075615398692246993190"
+
+
+def test_request_typed_data_is_what_a_wallet_signs_and_names_the_seven_public_inputs():
+    from services import zk_decision_service
+    data = ids.request_typed_data("did:hospital:001", CID, ["Observation", "Medication"], NONCE, PUBLIC)
+    assert json.loads(json.dumps(data)) == data                                          # the JSON a wallet takes in eth_signTypedData_v4
+    assert data["primaryType"] == "AccessRequest"
+    assert data["domain"] == {"name": "HALAH Access Request", "version": "1", "chainId": ids.CHAIN_ID}
+    assert ids.REQUEST_PUBLIC_INPUTS == zk_decision_service.PUBLIC_SIGNALS               # the order of the circuit and the contract
+    assert [(f["name"], f["type"]) for f in data["types"]["AccessRequest"]] == [
+        ("requester", "string"), ("consentId", "string"), ("scope", "string[]"), ("nonce", "uint256")] + [
+        (name, "uint256") for name in zk_decision_service.PUBLIC_SIGNALS]
+    assert data["message"] == dict({"requester": "did:hospital:001", "consentId": CID, "scope": ["Observation", "Medication"],
+                                    "nonce": NONCE}, **dict(zip(ids.REQUEST_PUBLIC_INPUTS, PUBLIC)))
+    by_name = ids.request_typed_data("did:hospital:001", CID, ["Observation", "Medication"], NONCE, dict(zip(ids.REQUEST_PUBLIC_INPUTS, PUBLIC)))
+    assert by_name == data
+    for bad in (dict(public_signals=PUBLIC[:6]), dict(public_signals=PUBLIC[:6] + ["x"]), dict(public_signals=PUBLIC[:6] + [str(2 ** 256)]),
+                dict(nonce=-1), dict(nonce=None), dict(scope="Observation"), dict(scope=["Observation", 7])):
+        args = dict(requester_did="did:hospital:001", consent_id=CID, scope=["Observation"], nonce=NONCE, public_signals=PUBLIC)
+        with pytest.raises(ValueError):
+            ids.request_typed_data(**dict(args, **bad))
+
+
+def test_request_signature_recovers_to_the_key_of_the_requester_identifier():
+    data = ids.request_typed_data("did:hospital:001", CID, ["Observation"], NONCE, PUBLIC)
+    sig, addr = ids.sign_request("did:hospital:001", data)                               # the demonstration key (harness only)
+    assert addr == ids.requester_address("did:hospital:001") == ids.recover_request_signer(data, sig)
+    assert ids.verify_request_signature("did:hospital:001", data, sig) is True
+    assert ids.verify_request_signature("did:hospital:001", data, sig, allow_demo_key=False) is False      # no derived key then
+    # another identifier: its key did not sign, and the request names Dr Mitchell, not him
+    other, _ = ids.sign_request("did:hospital:002", data)
+    assert ids.verify_request_signature("did:hospital:001", data, other) is False
+    assert ids.verify_request_signature("did:hospital:002", data, other) is False
+    # every field is covered: a change of any of them is another request
+    for name, value in (("requester", "did:hospital:002"), ("consentId", "consent-124"), ("scope", ["Medication"]), ("nonce", "1"),
+                        ("t", "1797000060"), ("purpose", "2"), ("context", str(0x5553)), ("tag", "5"), ("consentRoot", "1"),
+                        ("revocationRoot", "2"), ("role", "2")):
+        changed = dict(data, message=dict(data["message"], **{name: value}))
+        assert ids.verify_request_signature("did:hospital:001", changed, sig) is False, name
+    assert ids.verify_request_signature("did:hospital:001", dict(data, domain=dict(data["domain"], chainId=1)), sig) is False
+
+
+def test_request_of_a_did_key_requester_is_signed_by_the_wallet_of_its_identifier():
+    acct = wallet("Dr Mitchell")
+    did = wallet_did(acct)
+    data = ids.request_typed_data(did, CID, ["Observation"], NONCE, PUBLIC)
+    with pytest.raises(ValueError):
+        ids.sign_request(did, data)                                                     # a did:key has no derived key
+    sig, addr = ids.sign_request(did, data, signer=acct)
+    assert addr == acct.address == ids.requester_address(did) and ids.verify_request_signature(did, data, sig, allow_demo_key=False)
+    forged, _ = ids.sign_request(did, data, signer=wallet("someone else"))
+    assert ids.verify_request_signature(did, data, forged) is False
+    ed = ids.request_typed_data(ED25519_DID, CID, ["Observation"], NONCE, PUBLIC)       # an Ed25519 key cannot sign EIP-712
+    assert ids.requester_address(ED25519_DID) is None
+    assert ids.verify_request_signature(ED25519_DID, ed, ids.sign_request(ED25519_DID, ed, signer=acct)[0]) is False
+
+
+def test_request_signatures_that_are_malformed_or_in_their_second_form_are_rejected_without_an_error():
+    from eth_account.messages import encode_typed_data
+    data = ids.request_typed_data("did:hospital:001", CID, ["Observation"], NONCE, PUBLIC)
+    sig, addr = ids.sign_request("did:hospital:001", data)
+    raw = bytes.fromhex(sig[2:]); r, s, v = raw[:32], int.from_bytes(raw[32:64], "big"), raw[64]
+    twin = r + (N - s).to_bytes(32, "big") + bytes([55 - v])
+    assert Account.recover_message(encode_typed_data(full_message=data), signature=twin) == addr
+    assert ids.verify_request_signature("did:hospital:001", data, "0x" + twin.hex()) is False
+    for bad in (None, "", "0x", "0x" + "11" * 65, sig[:-2], "not hex", b"\x01" * 64, 12345, object()):
+        assert ids.verify_request_signature("did:hospital:001", data, bad) is False and ids.recover_request_signer(data, bad) is None
+    for broken in (None, {}, {"message": {}}, dict(data, primaryType="Approval")):
+        assert ids.verify_request_signature("did:hospital:001", broken, sig) is False

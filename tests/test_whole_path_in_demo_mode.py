@@ -10,6 +10,7 @@ local ledger, the proof is checked locally, no row carries a transaction, and a 
 codes of Section 6.3.1 or nothing."""
 import os
 import pytest
+from request_signing import sign_on_screen, submit_signed
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CLINICIAN, REGISTRAR = "did:hospital:001", "did:hospital:002"
@@ -39,6 +40,8 @@ def _app(AppTest, role=None):
 
 
 def _click(at, label=None, key=None):
+    if label and label.startswith("Request Data Access"):
+        sign_on_screen(at)                                            # the requester signs the request first (D5)
     [b for b in at.button if (b.key == key if key else b.label.startswith(label))][0].click().run()
     assert not at.exception
     return at
@@ -95,13 +98,14 @@ def _time_sources(row):
     return [s for s in named if s is not None]
 
 
-def test_one_consent_from_the_patient_form_to_the_auditor_screen_in_demo_mode(app_test, guardian_of):
+def test_one_consent_from_the_patient_form_to_the_auditor_screen_in_demo_mode(app_test, guardian_of, treating_clinician_of):
     import database.repository as repository
     from database import consent_db
     from services import blockchain_service as bc, data_vault, notification_service
     assert not bc.onchain_enabled()                                   # no chain is configured: demo mode
     patient = repository.SyntheaRepository(os.path.join(ROOT, "data", "synthea")).get_patient_dids()["DID"].tolist()[100]
     guardian_of(patient)                                              # the guardians of G name the patient (line 18)
+    treating_clinician_of(patient, clinicians=(CLINICIAN, REGISTRAR))       # both treat her (D8): the registrar fails VI alone
 
     # ---- Patient: the form ----
     before = set(consent_db.CONSENTS)
@@ -207,11 +211,12 @@ def test_one_consent_from_the_patient_form_to_the_auditor_screen_in_demo_mode(ap
     assert set(shown["actor_role"]) >= {"Patient", "Guardian", "Clinician"} and "Doctor" not in set(shown["actor_role"])
 
 
-def test_withdrawal_notices_are_shown_to_a_requester_with_a_valid_credential_only(app_test, monkeypatch):
+def test_withdrawal_notices_are_shown_to_a_requester_with_a_valid_credential_only(app_test, monkeypatch, treating_clinician_of):
     from test_refusals_on_screens import _consent, _forged, _source
-    from services import notification_service, request_service, revocation_service
+    from services import notification_service, revocation_service
+    treating_clinician_of("did:patient:notices")
     c = _consent(patient="did:patient:notices")
-    assert request_service.submit_request(c, CLINICIAN, ["Observation"], "Treatment", "AU", source=_source)["outcome"] == "GRANTED"
+    assert submit_signed(c, CLINICIAN, ["Observation"], "Treatment", source=_source)["outcome"] == "GRANTED"
     signature, _ = revocation_service.sign_revocation(c.patient_did, c.consent_id)
     done = revocation_service.revoke(c, c.patient_did, signature=signature, onchain_revoke=revocation_service.NO_CHAIN)
     assert done["result"] == "REVOKED" and done["recipients"] == [CLINICIAN]

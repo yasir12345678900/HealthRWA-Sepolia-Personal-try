@@ -11,8 +11,11 @@ B4 on ALLOW the data are delivered by Algorithm 6.5 from the consent-bound encry
    is written by release().
 C  the proof of the decision is verified on chain after the matrix and before any data are delivered, and the
    transaction of the ConsentVerified event is stored with the DATA_ACCESS record.
-D  the role and the labels say Clinician, the jurisdiction field is the context, and the rows carry what Section 6.4.3
-   says they carry.
+D  the role and the labels say Clinician, the context is the context of the clinician's credential, and the rows carry
+   what Section 6.4.3 says they carry.
+E  each request is signed once by the requester over the consent, the scope, the nonce and the seven public inputs
+   (decision D5), the signature is verified at line 1 of Algorithm 6.1 and kept in E, and the same statement is proved.
+   The context comes from the credential, and Treatment needs the treating-clinician claim (decision D8).
 
 The chain is an in-memory EVM with the real bytecode of blockchain/abi (no network, no Sepolia). The key of the owner is
 derived from a label in this file: it is a test key and holds nothing. The proof tests that need the built circuit
@@ -22,6 +25,7 @@ from datetime import datetime, timedelta
 from types import SimpleNamespace
 import pytest
 from web3.logs import DISCARD
+from request_signing import sign, sign_on_screen, submit_signed
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 TEST_KEY_LABEL = "halah request path test owner"               # the owner key is derived from this label (not a secret)
@@ -39,9 +43,11 @@ RECORDED = " The denied request is recorded in the audit ledger."
 # ---- fixtures and helpers ----------------------------------------------------------------------------------------------
 
 @pytest.fixture(autouse=True)
-def wards(guardian_of):
-    """The demonstration guardians are also the guardians of the test patient (Algorithm 5.1, line 18)."""
+def wards(guardian_of, treating_clinician_of):
+    """The demonstration guardians are also the guardians of the test patient (Algorithm 5.1, line 18), and the named
+    clinician is its treating clinician (decision D8)."""
     guardian_of(PATIENT)
+    treating_clinician_of(PATIENT)
 
 
 @pytest.fixture()
@@ -117,13 +123,13 @@ def onchain(chain, monkeypatch):
 
 
 def _consent(scope=("Observation",), approvals=None, token=True, patient=PATIENT, guardians=G, threshold=None,
-             start=None, expiry=None, context="AU"):
+             start=None, expiry=None, context="AU", requester=CLINICIAN, purpose="Treatment"):
     """A consent as the form and the guardian screen leave it: committed, approved over the commitment, and with the
     local token once the threshold is met. `approvals` names the guardians who have approved (default: all)."""
     from database import consent_db
     from services import commitment_service, identity_service as ids
     from services.consent_service import create_consent
-    c = create_consent(patient, CLINICIAN, list(guardians), list(scope), "Treatment",
+    c = create_consent(patient, requester, list(guardians), list(scope), purpose,
                        (start or datetime.now() - timedelta(days=1)).isoformat(),
                        (expiry or datetime.now() + timedelta(days=30)).isoformat(),
                        threshold=threshold or len(guardians), context=context)
@@ -170,9 +176,7 @@ def _clinician_screen(AppTest, cid, requester=CLINICIAN):
     return at
 
 
-def _declare(at, scope=None, purpose=None, context=None):
-    if context is not None:
-        [s for s in at.selectbox if s.label == "Request Context (jurisdiction code)"][0].set_value(context).run()
+def _declare(at, scope=None, purpose=None):
     if purpose is not None:
         [s for s in at.selectbox if s.label == "Purpose of this request"][0].set_value(purpose).run()
     if scope is not None:
@@ -180,7 +184,9 @@ def _declare(at, scope=None, purpose=None, context=None):
     return at
 
 
-def _submit(at):
+def _submit(at, signer=None):
+    """Prepare the request as declared, sign it (decision D5) and submit it."""
+    sign_on_screen(at, signer)
     [b for b in at.button if b.label.startswith("Request Data Access")][0].click().run()
     assert not at.exception
     return at
@@ -230,10 +236,9 @@ def _source(patient_did, scope):
     return {module: [{"module": module, "patient": patient_did}] for module in scope}
 
 
-def _ask(c, requester=CLINICIAN, scope=("Observation",), purpose="Treatment", context="AU", **kw):
-    """One request through the function the clinician screen calls."""
-    from services import request_service
-    return request_service.submit_request(c, requester, list(scope) if scope is not None else None, purpose, context, **kw)
+def _ask(c, requester=CLINICIAN, scope=("Observation",), purpose="Treatment", context=None, **kw):
+    """One request through the function the clinician screen calls, prepared and signed by the requester first."""
+    return submit_signed(c, requester, list(scope) if scope is not None else None, purpose, context, **kw)
 
 
 # ---- B1: VA over the approvals alone, the token and the revocation under VL, Algorithm 6.2 ------------------------------
@@ -262,7 +267,7 @@ def test_consent_without_its_token_shows_va_pass_and_vl_fail_and_no_deny_code(ap
     assert any(x.value == "Failed checks: VL" for x in at.caption)   # no code of the nine applies, so none is shown
     assert any(e.value == "Consent is not active. Current state: PENDING_TOKEN" for e in at.error)
     assert any(w.value == "The Clinician cannot access patient data because the consent is not currently valid." for w in at.warning)
-    assert [b.label for b in at.button] == ["Request Data Access"]
+    assert [b.label for b in at.button] == ["Prepare the request for signing", "Request Data Access"]
     at = _submit(_declare(at, scope=["Observation"]))
     assert any(e.value == "Access Denied. Failed checks: VL. Consent state: PENDING_TOKEN." + RECORDED for e in at.error)
     check, access = _last(c.consent_id)
@@ -568,22 +573,25 @@ def test_matrix_on_the_page_of_a_click_is_the_matrix_of_the_submitted_request(ap
 def test_mismatched_purpose_and_context_are_refused_with_their_codes(app_test):
     c = _consent()
     at = _clinician_screen(app_test, c.consent_id)
-    assert [s.label for s in at.selectbox if "jurisdiction" in s.label] == ["Request Context (jurisdiction code)"]
+    assert [s.label for s in at.selectbox if "jurisdiction" in s.label or "Context" in s.label] == []     # the context is not typed
+    assert any(x.value == "Request context: AU (from your clinician credential)" for x in at.caption)
     at = _submit(_declare(at, scope=["Observation"], purpose="Research"))
     assert any(e.value == "Access Denied. Failed checks: VP. Deny code: PURPOSE-MISMATCH." + RECORDED for e in at.error)
     _, access = _last(c.consent_id)
     assert (access["purpose"], access["metadata"]["consent_purpose"], access["metadata"]["deny_code"]) == ("Research", "Treatment", "PURPOSE-MISMATCH")
-    at = _submit(_declare(at, purpose="Treatment", context="US"))
+    other = _consent(context="GB")                                    # a consent for another context than the credential's
+    at = _submit(_declare(_clinician_screen(app_test, other.consent_id), scope=["Observation"]))
     assert any(e.value == "Access Denied. Failed checks: VP. Deny code: CONTEXT-MISMATCH." + RECORDED for e in at.error)
-    check, access = _last(c.consent_id)
-    assert access["metadata"]["context"] == "US" and access["metadata"]["deny_code"] == "CONTEXT-MISMATCH"
+    check, access = _last(other.consent_id)
+    assert access["metadata"]["context"] == "AU" and access["metadata"]["deny_code"] == "CONTEXT-MISMATCH"
     assert (check["metadata"]["VU"], check["metadata"]["VS"], check["metadata"]["VX"]) == (True, True, False)
     at = _submit(_declare(at, purpose="Research", scope=["Procedure"]))      # all three wrong: the purpose is reported
     assert any(e.value == "Access Denied. Failed checks: VP. Deny code: PURPOSE-MISMATCH." + RECORDED for e in at.error)
-    assert _last(c.consent_id)[1]["metadata"]["deny_codes"] == ["PURPOSE-MISMATCH", "CONTEXT-MISMATCH", "OUT-OF-SCOPE"]
+    assert _last(other.consent_id)[1]["metadata"]["deny_codes"] == ["PURPOSE-MISMATCH", "CONTEXT-MISMATCH", "OUT-OF-SCOPE"]
 
 
-def test_failure_of_vi_alone_is_named_and_no_code_is_shown_or_recorded(app_test):
+def test_failure_of_vi_alone_is_named_and_no_code_is_shown_or_recorded(app_test, treating_clinician_of):
+    treating_clinician_of(PATIENT, clinicians=(REGISTRAR,))           # Treatment is open to him (D8): VI alone fails
     c = _consent()
     at = _declare(_clinician_screen(app_test, c.consent_id, requester=REGISTRAR), scope=["Observation"])
     assert any(w.value == "This DID is not the clinician authorised by this consent." for w in at.warning)
@@ -616,9 +624,13 @@ def test_requester_without_a_credential_is_refused_in_plain_words(app_test):
     c = _consent()
     at = _clinician_screen(app_test, c.consent_id, requester="did:hospital:999")
     assert any(w.value == "No valid clinician credential for this DID (VC_found: no credential is held for this identifier)." for w in at.warning)
+    assert any(x.value == "Request context: none (no valid clinician credential for this DID)" for x in at.caption)
     at = _submit(_declare(at, scope=["Observation"]))
+    # without a credential nothing is attested: VI fails alone, and no claim is judged for VP (the build before D8)
     assert any(e.value == "Access Denied. Failed checks: VI." + RECORDED for e in at.error)
     check, access = _last(c.consent_id)
+    assert access["metadata"]["failed_checks"] == ["VI"] and access["metadata"]["deny_codes"] == []
+    assert _code_fields(check) == [] and _code_fields(access) == []
     assert check["metadata"]["requester_identity"] == {"result": "INVALID", "reason": "CREDENTIAL_NOT_FOUND", "credential_id": None, "issuer": None}
     assert not _rows(c.consent_id, "IDENTITY_VERIFICATION")          # evidence is recorded for a valid verification only
     assert "CREDENTIAL_NOT_FOUND" not in _page_text(at)
@@ -710,10 +722,11 @@ def test_release_keyword_keeps_the_default_and_records_only_the_nine_when_it_is_
 
 # ---- B4: the release by Algorithm 6.5 from the consent-bound copy -----------------------------------------------------
 
-def test_copy_is_sealed_at_issuance_with_one_key_for_each_consented_module(app_test, anchor_calls, records):
+def test_copy_is_sealed_at_issuance_with_one_key_for_each_consented_module(app_test, anchor_calls, records, treating_clinician_of):
     from database import consent_db
     from services import commitment_service, data_vault
     from services.consent_service import create_consent
+    treating_clinician_of(records.patient)
     c = create_consent(records.patient, CLINICIAN, G, ["Observation", "Medication"], "Treatment",
                        (datetime.now() - timedelta(days=1)).isoformat(), (datetime.now() + timedelta(days=30)).isoformat())
     commitment_service.commit_consent(c)
@@ -733,8 +746,9 @@ def test_copy_is_sealed_at_issuance_with_one_key_for_each_consented_module(app_t
     assert len(out["data"]["Medication"]) == len(records.repo.query_patient(records.patient, ["Medication"])["Medication"])
 
 
-def test_granted_request_delivers_only_the_requested_modules_from_the_sealed_copy(app_test, records):
+def test_granted_request_delivers_only_the_requested_modules_from_the_sealed_copy(app_test, records, treating_clinician_of):
     from services import data_vault, revocation_service
+    treating_clinician_of(records.patient)
     c = _consent(scope=["Observation", "Medication"], patient=records.patient)
     vault = data_vault.default_vault()
     assert not vault.has_copy(c.consent_id)                           # a consent without a copy is sealed at its first use
@@ -777,9 +791,9 @@ def test_every_submitted_request_writes_state_check_and_then_data_access(app_tes
     identity = _rows(c.consent_id, "IDENTITY_VERIFICATION")[0]
     assert (identity["actor_did"], identity["actor_role"], identity["result"]) == (CLINICIAN, "Doctor", "VALID")
     assert identity["metadata"]["required_role"] == "doctor" and identity["metadata"]["reason"] == "OK"
-    # the patients the clinician treats are not written into the ledger of this consent
+    # of the patients the clinician treats, only the patient of this consent is written into its ledger
     assert identity["metadata"]["claims"] == {"role": "doctor", "organisation": "Hospital 001", "context": "AU",
-                                              "guardianOf": [], "treatingClinicianOf": []}
+                                              "guardianOf": [], "treatingClinicianOf": [PATIENT]}
 
 
 # ---- D2: what the two records carry -----------------------------------------------------------------------------------
@@ -787,7 +801,7 @@ def test_every_submitted_request_writes_state_check_and_then_data_access(app_tes
 def test_rows_of_a_granted_and_of_a_denied_request_carry_the_fields_of_section_6_4_3():
     c = _consent(scope=["Observation", "Medication"])
     granted = _ask(c, scope=["Observation"], source=_source)
-    denied = _ask(c, scope=["Observation"], purpose="Research", context="US")
+    denied = _ask(c, scope=["Observation"], purpose="Research", context="US")      # a declared context is not compared
     for out, result, code, failed in ((granted, "GRANTED", None, []), (denied, "DENIED", "PURPOSE-MISMATCH", ["VP"])):
         check, access = out["state_check_event"], out["audit_event"]
         # STATE_CHECK: the lifecycle state, with the evidence of Algorithm 6.2 and the request it was evaluated for
@@ -796,6 +810,7 @@ def test_rows_of_a_granted_and_of_a_denied_request_carry_the_fields_of_section_6
         m = check["metadata"]
         assert set(m) == {"VI", "VA", "VP", "VT", "VL", "ALLOW", "VU", "VS", "VX", "DENY", "failed_checks", "lifecycle", "requester_did",
                           "request_purpose", "request_scope", "context", "time", "requester_identity"}
+        assert m["context"] == "AU"                                   # the context of the clinician's credential
         assert set(m["lifecycle"]) == {"consent_id", "time", "operation", "target", "recorded_state", "state", "window", "revoked",
                                        "VALID", "result", "deny_code", "reason"}
         assert m["lifecycle"]["state"] == "ACTIVE" and m["lifecycle"]["operation"] == "ACCESS" and m["failed_checks"] == failed
@@ -807,13 +822,14 @@ def test_rows_of_a_granted_and_of_a_denied_request_carry_the_fields_of_section_6
         m = access["metadata"]
         assert set(m) == {"consent_state", "decision_matrix", "deny_code", "deny_codes", "failed_checks", "reason", "context",
                           "consent_purpose", "decision_time", "time_source", "zk_proof_verified", "proof_mode", "proof_reference",
-                          "modules_released", "key_references"}
+                          "modules_released", "key_references", "request_signature"}
+        assert m["request_signature"]["verified"] is True and m["request_signature"]["signature"].startswith("0x")
         assert set(m["decision_matrix"]) == {"VI", "VA", "VP", "VT", "VL", "ALLOW", "VU", "VS", "VX", "DENY"}
         assert m["deny_code"] == code and m["failed_checks"] == failed and m["consent_purpose"] == "Treatment"
         assert m["time_source"] == check["metadata"]["time"]["source"] and m["decision_time"] == check["metadata"]["lifecycle"]["time"]
         assert not access["onchain"] and access["tx_hash"] is None    # neither record goes on chain
     assert granted["audit_event"]["purpose"] == "Treatment" and denied["audit_event"]["purpose"] == "Research"
-    assert denied["audit_event"]["metadata"]["context"] == "US" and denied["audit_event"]["metadata"]["proof_reference"] is None
+    assert denied["audit_event"]["metadata"]["context"] == "AU" and denied["audit_event"]["metadata"]["proof_reference"] is None
     reference = granted["audit_event"]["metadata"]["proof_reference"]
     assert reference["digest"].startswith("0x") and reference["mode"] == granted["audit_event"]["metadata"]["proof_mode"]
 
@@ -839,7 +855,8 @@ def _order_of_events(monkeypatch):
 
 def _mock_verifier(chain, monkeypatch):
     """A wrapper whose Groth16 verifier is MockDecisionVerifier, and a prover that gives the one "proof" the mock accepts
-    for the public inputs of the request. It proves nothing: it lets the path around the proof run without the circuit."""
+    for the public inputs of the signed statement. It proves nothing: it lets the path around the proof run without the
+    circuit."""
     from eth_abi import encode
     from eth_utils import keccak
     from services import blockchain_service as bc, commitment_service as cs
@@ -848,29 +865,28 @@ def _mock_verifier(chain, monkeypatch):
     monkeypatch.setattr(bc, "verifier_client", lambda read_only=False: chain.v4.DecisionVerifierContract(
         w3=chain.w3, address=wrapper, private_key=None if read_only else chain.key, read_only=read_only))
 
-    def decision_proof(consent, requester_did, purpose, context, scope, now_ts):
-        roots = bc.token_client(read_only=True).read_roots()
-        tag, nonce = cs.request_tag(requester_did)
-        public = [int(now_ts), cs.role_code("doctor"), cs.purpose_code(purpose), cs.context_code(context), tag,
-                  roots["consent_root"], roots["revocation_root"]]
+    def prove_statement(statement):
+        public = [int(x) for x in statement["publicSignals"]]
         b, c = ((21, 22), (23, 24)), (31, 32)
         digest = keccak(encode(["uint256[7]", "uint256", "uint256[2][2]", "uint256[2]"], [public, 11, b, c]))
         return {"mode": "groth16", "circuit": "mock", "proof": ([int.from_bytes(digest, "big") % cs.FIELD, 11], [list(b[0]), list(b[1])], list(c)),
-                "publicSignals": [str(x) for x in public], "tag": str(tag),
-                "audit": {"requester_did": requester_did, "nonce": str(nonce), "tag": str(tag)}}
-    monkeypatch.setattr(bc, "decision_proof", decision_proof)
+                "publicSignals": [str(x) for x in public], "tag": statement["public"]["tag"], "audit": dict(statement["audit"])}
+    monkeypatch.setattr(bc, "prove_statement", prove_statement)
     return wrapper
 
 
-def test_allowed_request_is_proved_and_verified_on_chain_before_any_data_are_delivered(app_test, onchain, monkeypatch, records):
-    from services import commitment_service as cs, zk_decision_service
+def test_allowed_request_is_proved_and_verified_on_chain_before_any_data_are_delivered(app_test, onchain, monkeypatch, records,
+                                                                                      treating_clinician_of):
+    from services import commitment_service as cs, identity_service as ids, zk_decision_service
     if not zk_decision_service.decision_available():
         pytest.skip("the decision circuit is not built (zk/build)")
+    treating_clinician_of(records.patient)
     c = _consent(scope=["Observation", "Medication"], patient=records.patient)
     _anchored(c)
     events = _order_of_events(monkeypatch)
     at = _clinician_screen(app_test, c.consent_id)
-    assert _failed(at) == [] and [b.label for b in at.button] == ["Request Data Access (decision proof, verified on chain)"]
+    assert _failed(at) == [] and [b.label for b in at.button] == ["Prepare the request for signing",
+                                                                  "Request Data Access (decision proof, verified on chain)"]
     at = _submit(_declare(at, scope=["Observation"]))
     assert any(s.value == "Cryptographic Verification Successful — Access Granted." for s in at.success)
     assert events == ["verify", "open"]                               # verified on chain first, then decrypted
@@ -881,6 +897,7 @@ def test_allowed_request_is_proved_and_verified_on_chain_before_any_data_are_del
     reference = m["proof_reference"]
     assert set(reference) == {"digest", "mode", "tag", "tx_hash", "block_number", "reference"}
     assert reference["reference"]["verifier"] == onchain.stack["verifier"] and reference["reference"]["chain_id"] == onchain.chain_id
+    assert reference["reference"]["signer"] == ids.requester_address(CLINICIAN) == m["request_signature"]["signer"]
     # the reference is the transaction of the ConsentVerified event
     receipt = onchain.w3.eth.get_transaction_receipt(reference["tx_hash"])
     assert receipt["status"] == 1 and receipt["blockNumber"] == reference["block_number"] and receipt["to"] == onchain.stack["verifier"]
@@ -891,6 +908,10 @@ def test_allowed_request_is_proved_and_verified_on_chain_before_any_data_are_del
     assert args["result"] is True and args["tag"] == int(reference["tag"]) and args["t"] == check["metadata"]["time"]["unix"]
     assert args["consentRoot"] == onchain.token.consent_root() and args["revocationRoot"] == onchain.token.revocation_root()
     assert set(args) == {"tag", "t", "role", "purpose", "context", "consentRoot", "revocationRoot", "result"}
+    # the signature kept beside the nonce verifies against the public inputs of the event (decision D5)
+    typed = ids.request_typed_data(CLINICIAN, c.consent_id, ["Observation"], reference["reference"]["nonce"],
+                                   [args[name] for name in ids.REQUEST_PUBLIC_INPUTS])
+    assert ids.verify_request_signature(CLINICIAN, typed, reference["reference"]["signature"]) is True
     # with the nonce of the record the auditor opens the tag to the requester, and to nobody else
     assert cs.open_tag(reference["tag"], CLINICIAN, reference["reference"]["nonce"]) is True
     assert cs.open_tag(reference["tag"], REGISTRAR, reference["reference"]["nonce"]) is False
@@ -910,7 +931,9 @@ def test_proof_reference_of_an_accepted_verification_is_stored_with_the_data_acc
     assert answer["accepted"] is True and answer["contract"] == wrapper and answer["event"]["result"] is True
     reference = out["audit_event"]["metadata"]["proof_reference"]
     assert (reference["tx_hash"], reference["block_number"]) == (answer["tx_hash"], answer["block_number"])
-    assert reference["reference"] == {"nonce": reference["reference"]["nonce"], "gas_used": answer["gas_used"], "verifier": wrapper,
+    signed = out["audit_event"]["metadata"]["request_signature"]
+    assert reference["reference"] == {"nonce": reference["reference"]["nonce"], "signature": signed["signature"],
+                                      "signer": signed["signer"], "gas_used": answer["gas_used"], "verifier": wrapper,
                                       "chain_id": onchain.chain_id}
     assert answer["event"]["t"] == out["time"]["unix"] and out["time"]["source"] == "block-timestamp"
     assert onchain.w3.eth.get_transaction_receipt(reference["tx_hash"])["status"] == 1
@@ -980,7 +1003,8 @@ def test_request_at_the_local_token_is_refused_by_vl_until_the_receipt_of_the_mi
     assert m["proof_reference"] is None and m["time_source"] == "block-timestamp"
     out = _ask(c, source=_source)
     assert out["state"] == "PENDING_TOKEN" and out["failed_checks"] == ["VL"] and out["lifecycle"]["deny_code"] == "TOKEN-PENDING"
-    assert request_service.decide(c, CLINICIAN, ["Observation"], "Treatment", "AU", out["time"]["time"])["DENY"] == ["TOKEN-PENDING"]
+    assert request_service.decide(c, CLINICIAN, ["Observation"], "Treatment", "AU", out["time"]["time"],
+                                  signed=True)["DENY"] == ["TOKEN-PENDING"]      # a request she signed
     assert proofs == [] and onchain.w3.eth.block_number == blocks     # no proof was asked for and nothing was sent
     # the receipt of the mint is confirmed: the record holds the token number with its per-consent address
     _anchored(c)
@@ -1005,10 +1029,10 @@ def test_request_is_refused_naming_the_proof_when_the_prover_cannot_run(app_test
     c = _consent()
     _anchored(c)
 
-    def prover_cannot_run(consent, requester_did, purpose, context, scope, now_ts):
+    def prover_cannot_run(statement):
         # what prove_decision raises when node fails: no predicate of the statement is named
         raise zk_decision_service.DecisionProofError([], "Cannot find module 'snarkjs'" + " x" * 200)
-    monkeypatch.setattr(bc, "decision_proof", prover_cannot_run)
+    monkeypatch.setattr(bc, "prove_statement", prover_cannot_run)
     blocks = onchain.w3.eth.block_number
     out = _ask(c)
     assert out["outcome"] == "DENIED" and out["failed_checks"] == ["proof"] and out["deny_code"] is None
@@ -1101,6 +1125,296 @@ def test_trees_rebuilt_from_the_chain_have_the_roots_of_the_contract(onchain):
     assert consent_tree.index_of(third.commitment) == 2 and consent_tree.index_of(_consent().commitment) is None
 
 
+# ---- E: the signed request (decision D5) and the context and purpose from the credential (decision D8) ----------------
+
+MITCHELL = CLINICIAN                                                  # Dr Mitchell, the clinician the consents name
+
+
+def test_stored_signature_verifies_against_the_public_inputs_of_the_consent_verified_event(onchain, monkeypatch):
+    from services import commitment_service as cs, identity_service as ids
+    _mock_verifier(onchain, monkeypatch)
+    c = _consent(scope=["Observation", "Medication"])
+    _anchored(c)
+    out = _ask(c, scope=["Medication", "Observation"], source=_source)
+    assert out["outcome"] == "GRANTED"
+    row = out["audit_event"]
+    reference, event = row["metadata"]["proof_reference"], out["verification"]["event"]
+    nonce, signature = reference["reference"]["nonce"], reference["reference"]["signature"]
+    # what an auditor holds: the row of E (requester, consent, scope, nonce, signature) and the event on chain
+    public = [event[name] for name in ids.REQUEST_PUBLIC_INPUTS]
+    typed = ids.request_typed_data(row["actor_did"], row["consent_id"], row["scope"], nonce, public)
+    assert ids.verify_request_signature(MITCHELL, typed, signature) is True
+    assert ids.recover_request_signer(typed, signature) == reference["reference"]["signer"] == ids.requester_address(MITCHELL)
+    assert event["tag"] == int(reference["tag"]) and cs.open_tag(event["tag"], MITCHELL, nonce)      # the signed tag is on chain
+    # the same signature over the inputs of another request does not verify
+    for name in ("tag", "t", "consentRoot"):
+        changed = [value + 1 if field == name else value for field, value in zip(ids.REQUEST_PUBLIC_INPUTS, public)]
+        other = ids.request_typed_data(row["actor_did"], row["consent_id"], row["scope"], nonce, changed)
+        assert ids.verify_request_signature(MITCHELL, other, signature) is False, name
+    assert ids.verify_request_signature(MITCHELL, ids.request_typed_data(MITCHELL, row["consent_id"], ["Observation"], nonce, public),
+                                        signature) is False      # another scope
+
+
+def test_signature_over_another_tag_or_another_time_is_refused_and_recorded():
+    from services import identity_service as ids, request_service
+    c = _consent()
+    prepared = request_service.prepare_request(c, MITCHELL, ["Observation"], "Treatment")
+    other = request_service.prepare_request(c, MITCHELL, ["Observation"], "Treatment")       # a fresh nonce: another tag
+    assert other["statement"]["public"]["tag"] != prepared["statement"]["public"]["tag"]
+    later = dict(prepared["typed_data"], message=dict(prepared["typed_data"]["message"], t=str(int(prepared["typed_data"]["message"]["t"]) + 60)))
+    for signed_over in (other["typed_data"], later):
+        signature = ids.sign_request(MITCHELL, signed_over)[0]       # her own key, over another request
+        out = request_service.submit_request(c, MITCHELL, ["Observation"], "Treatment", prepared=prepared, signature=signature,
+                                             source=_source)
+        assert (out["outcome"], out["failed_checks"], out["deny_code"], out["data"]) == ("DENIED", ["VI"], None, {})
+        m = out["audit_event"]["metadata"]
+        assert m["request_signature"] == {"signature": signature, "signer": out["request_signature"]["signer"], "verified": False,
+                                          "reason": request_service.SIGNATURE_INVALID}
+        assert m["request_signature"]["signer"] != ids.requester_address(MITCHELL) and m["proof_reference"] is None
+    # a time of the prepared request changed after its signature: the statement is not the one that was signed
+    signature = sign(prepared)
+    moved = dict(prepared, time=dict(prepared["time"], unix=prepared["time"]["unix"] + 60))
+    out = request_service.submit_request(c, MITCHELL, ["Observation"], "Treatment", prepared=moved, signature=signature)
+    assert out["failed_checks"] == ["VI"] and out["request_signature"]["reason"] == request_service.NOT_THIS_REQUEST
+    # the request as it was signed is granted
+    assert request_service.submit_request(c, MITCHELL, ["Observation"], "Treatment", prepared=prepared, signature=signature,
+                                          source=_source)["outcome"] == "GRANTED"
+
+
+def test_unsigned_request_is_refused_with_vi_and_recorded():
+    from services import request_service
+    c = _consent()
+    out = request_service.submit_request(c, MITCHELL, ["Observation"], "Treatment", source=_source)
+    assert (out["outcome"], out["failed_checks"], out["deny_code"], out["data"]) == ("DENIED", ["VI"], None, {})
+    assert out["decision"]["VI"] is False and out["identity"].valid      # her credential verifies, and she did not sign
+    m = out["audit_event"]["metadata"]
+    assert m["request_signature"] == {"signature": None, "signer": None, "verified": False, "reason": "the request is not signed"}
+    assert m["failed_checks"] == ["VI"] and m["deny_codes"] == [] and _code_fields(out["audit_event"]) == []
+    assert not _rows(c.consent_id, "IDENTITY_VERIFICATION")          # no identity evidence for a request she did not sign
+    # the full matrix keeps the identity code that VI has
+    from services import access_service
+    t, _ = request_service.decision_time()
+    full = request_service.decide(c, MITCHELL, ["Observation"], "Treatment", None, t["time"], signed=False)
+    assert full["DENY"] == [access_service.DENY_IDENTITY_INVALID] and full["VI"] is False
+    # decide() without the result of line 1 is the decision of a request that is not signed; None leaves line 1 out
+    assert request_service.decide(c, MITCHELL, ["Observation"], "Treatment", None, t["time"])["VI"] is False
+    assert request_service.decide(c, MITCHELL, ["Observation"], "Treatment", None, t["time"], signed=None)["VI"] is True
+
+
+def test_requester_who_types_dr_mitchells_identifier_without_her_key_is_refused_and_recorded(app_test):
+    from services import identity_service as ids
+    c = _consent()
+    # on the screen: the identifier is hers, and the signature is made by the key of another identifier
+    at = _submit(_declare(_clinician_screen(app_test, c.consent_id, requester=MITCHELL), scope=["Observation"]),
+                 signer="did:hospital:003")
+    assert any(e.value == "Access Denied. Failed checks: VI." + RECORDED for e in at.error)
+    assert any(x.value == "Signature of the request: the signature does not recover to the key of the requester identifier." for x in at.caption)
+    assert not any(s.value == "Authorised Medical Records" for s in at.subheader) and not at.dataframe
+    check, access = _last(c.consent_id)
+    m = access["metadata"]
+    assert (access["actor_did"], access["result"], m["failed_checks"], m["deny_code"]) == (MITCHELL, "DENIED", ["VI"], None)
+    assert m["request_signature"]["verified"] is False and m["request_signature"]["signer"] == ids.requester_address("did:hospital:003")
+    assert check["metadata"]["VI"] is False and m["modules_released"] == []
+    assert not _rows(c.consent_id, "IDENTITY_VERIFICATION")          # nothing is recorded as her verified identity
+    # without any signature
+    at = _declare(_clinician_screen(app_test, c.consent_id, requester=MITCHELL), scope=["Observation"])
+    [b for b in at.button if b.label.startswith("Request Data Access")][0].click().run()
+    assert any(e.value == "Access Denied. Failed checks: VI." + RECORDED for e in at.error)
+    assert any(x.value == "Signature of the request: the request is not signed." for x in at.caption)
+    assert [r["result"] for r in _rows(c.consent_id, "DATA_ACCESS")] == ["DENIED", "DENIED"]
+
+
+def test_clinician_whose_credential_is_issued_for_us_declaring_au_is_refused(tmp_path, monkeypatch):
+    import json
+    from services import identity_service as ids, request_service
+    us = "did:hospital:004"                                           # a clinician whose credential carries the context US
+    with open(ids.CREDENTIALS_PATH, encoding="utf-8") as f:
+        store = json.load(f)
+    store["credentials"].append(ids.issue_credential(us, "doctor", "Hospital 004", context="US", treating_clinician_of=[PATIENT]))
+    (tmp_path / "store.json").write_text(json.dumps(store), encoding="utf-8")
+    monkeypatch.setattr(ids, "CREDENTIALS_PATH", str(tmp_path / "store.json"))
+    c = _consent(requester=us)                                       # the consent names this clinician, for the context AU
+    prepared = request_service.prepare_request(c, us, ["Observation"], "Treatment")
+    assert prepared["context"] == "US" and prepared["statement"]["public"]["context"] == str(0x5553)
+    out = request_service.submit_request(c, us, ["Observation"], "Treatment", "AU", prepared=prepared, signature=sign(prepared),
+                                         source=_source)
+    assert (out["outcome"], out["failed_checks"], out["deny_code"], out["data"]) == ("DENIED", ["VP"], "CONTEXT-MISMATCH", {})
+    assert out["request_signature"]["verified"] is True and out["decision"]["VX"] is False
+    check, access = out["state_check_event"], out["audit_event"]
+    assert (check["metadata"]["context"], access["metadata"]["context"]) == ("US", "US")     # not the context she typed
+
+
+def test_clinician_without_the_treating_claim_is_refused_for_treatment_and_not_for_another_purpose(app_test):
+    c = _consent(requester=REGISTRAR)                                 # the consent names the registrar, who treats nobody
+    out = _ask(c, requester=REGISTRAR, source=_source)
+    assert (out["outcome"], out["failed_checks"], out["deny_code"]) == ("DENIED", ["VP"], "PURPOSE-MISMATCH")
+    assert (out["decision"]["VI"], out["decision"]["VU"], out["decision"]["VX"]) == (True, False, True)
+    at = _submit(_declare(_clinician_screen(app_test, c.consent_id, requester=REGISTRAR), scope=["Observation"]))
+    assert any(e.value == "Access Denied. Failed checks: VP. Deny code: PURPOSE-MISMATCH." + RECORDED for e in at.error)
+    # another purpose keeps the rule of before: the purpose of the consent, with no claim needed
+    research = _consent(requester=REGISTRAR, purpose="Research")
+    assert _ask(research, requester=REGISTRAR, purpose="Research", source=_source)["outcome"] == "GRANTED"
+
+
+def test_demonstration_key_is_offered_only_without_a_chain_and_says_so(app_test, onchain):
+    c = _consent()
+    _anchored(c)
+    at = _declare(_clinician_screen(app_test, c.consent_id), scope=["Observation"])
+    [b for b in at.button if b.label == "Prepare the request for signing"][0].click().run()
+    assert any(t.label == "Signature of the request (0x...)" for t in at.text_input)
+    assert not any("demonstration key" in b.label for b in at.button)          # a chain is configured
+    assert any('"primaryType": "AccessRequest"' in x.value for x in at.code)
+
+
+def test_screen_prepares_shows_the_typed_data_and_signs_with_the_demonstration_key_in_demo_mode(app_test):
+    from services import identity_service as ids
+    c = _consent()
+    at = _declare(_clinician_screen(app_test, c.consent_id), scope=["Observation"])
+    assert not any(t.label == "Signature of the request (0x...)" for t in at.text_input)     # nothing is prepared yet
+    [b for b in at.button if b.label == "Prepare the request for signing"][0].click().run()
+    prepared = at.session_state["prepared_request"]
+    assert prepared["consent_id"] == c.consent_id and prepared["scope"] == ["Observation"] and prepared["context"] == "AU"
+    shown = [x.value for x in at.code if '"primaryType": "AccessRequest"' in x.value]
+    assert len(shown) == 1 and shown[0] == __import__("json").dumps(prepared["typed_data"], indent=2)
+    (demo,) = [b for b in at.button if "demonstration key" in b.label]
+    assert demo.label == "Sign with the demonstration key (demonstration only: no chain is configured)"
+    demo.click().run()
+    (field,) = [t for t in at.text_input if t.label == "Signature of the request (0x...)"]
+    assert ids.verify_request_signature(CLINICIAN, prepared["typed_data"], field.value) is True
+    # a request declared again is prepared again: the signed one is not used for it
+    at = _declare(at, scope=["Observation", "Medication"])
+    assert not any(t.label == "Signature of the request (0x...)" for t in at.text_input)
+    at = _submit(_declare(at, scope=["Observation"]))
+    assert any("Access Granted" in s.value for s in at.success)
+    _, access = _last(c.consent_id)
+    assert access["metadata"]["request_signature"]["verified"] is True
+    assert "prepared_request" not in at.session_state or at.session_state["prepared_request"] is None    # submitted once
+
+
+def test_statement_prepared_for_another_scope_or_another_consent_is_refused_with_vi_and_recorded():
+    """The signature covers the request as it is submitted, and the statement must be the statement of that request:
+    the same consent, requester, scope and purpose, the same opening and requested scope in its witness, and one time.
+    A statement prepared for another request fails line 1, and no verified identity is recorded for it."""
+    from services import identity_service as ids, request_service
+    from services.commitment_service import scope_mask
+    c = _consent(scope=["Observation", "Medication"])
+    prepared = request_service.prepare_request(c, MITCHELL, ["Observation"], "Treatment")
+    st = prepared["statement"]
+    assert st["private"]["requestedScope"] == str(scope_mask(["Observation"]))
+
+    def signed_over(consent, scope):
+        # her own key over the submitted request, with the nonce and the public inputs of the prepared statement
+        typed = ids.request_typed_data(MITCHELL, consent.consent_id, scope, st["audit"]["nonce"], st["publicSignals"])
+        return ids.sign_request(MITCHELL, typed)[0]
+
+    wider = ["Observation", "Medication"]
+    other = _consent(scope=["Observation"])
+    for consent, scope in ((c, wider), (other, ["Observation"])):
+        out = request_service.submit_request(consent, MITCHELL, scope, "Treatment", prepared=prepared,
+                                             signature=signed_over(consent, scope), source=_source)
+        assert (out["outcome"], out["failed_checks"], out["deny_code"], out["data"]) == ("DENIED", ["VI"], None, {})
+        assert out["request_signature"]["reason"] == request_service.NOT_THIS_REQUEST and out["proof_reference"] is None
+        m = out["audit_event"]["metadata"]
+        assert m["request_signature"]["verified"] is False and m["modules_released"] == []
+        assert not _rows(consent.consent_id, "IDENTITY_VERIFICATION")    # line 1 failed: no verified identity is recorded
+    # the same statement with its private part changed after the signature: the witness is not the one prepared
+    changed = dict(prepared, statement=dict(st, private=dict(st["private"], requestedScope=str(scope_mask(wider)))))
+    assert request_service.statement_of_this_request(c, MITCHELL, ["Observation"], "Treatment", "AU", changed) is False
+    # a prepared request whose two forms of the time differ
+    later = dict(prepared, time=dict(prepared["time"], time=prepared["time"]["time"] + timedelta(days=1)))
+    assert request_service.statement_of_this_request(c, MITCHELL, ["Observation"], "Treatment", "AU", later) is False
+    # the request as it was prepared and signed is granted, and only then is her verified identity recorded
+    assert request_service.statement_of_this_request(c, MITCHELL, ["Observation"], "Treatment", "AU", prepared) is True
+    out = request_service.submit_request(c, MITCHELL, ["Observation"], "Treatment", prepared=prepared, signature=sign(prepared),
+                                         source=_source)
+    assert out["outcome"] == "GRANTED" and out["modules"] == ["Observation"]
+    assert [r["result"] for r in _rows(c.consent_id, "IDENTITY_VERIFICATION")] == ["VALID"]
+
+
+def test_granted_request_in_demo_mode_keeps_the_signature_in_its_proof_reference():
+    """Without a chain the proof is the local one, and the reference of the DATA_ACCESS record keeps the nonce of the
+    signed statement, the signature and its signer. With them and the row the signature is checked again."""
+    from services import commitment_service as cs, identity_service as ids
+    c = _consent()
+    out = _ask(c, source=_source)
+    assert out["outcome"] == "GRANTED"
+    check, access = out["state_check_event"], out["audit_event"]
+    reference, signed = access["metadata"]["proof_reference"]["reference"], access["metadata"]["request_signature"]
+    assert reference == {"nonce": reference["nonce"], "signature": signed["signature"], "signer": ids.requester_address(MITCHELL)}
+    # what an auditor holds: the requester, the consent, the scope, the time of the decision and the nonce (no roots read)
+    public = [check["metadata"]["time"]["unix"], cs.role_code("doctor"), cs.purpose_code("Treatment"), cs.context_code("AU"),
+              cs.request_tag(MITCHELL, reference["nonce"])[0], 0, 0]
+    typed = ids.request_typed_data(access["actor_did"], access["consent_id"], access["scope"], reference["nonce"], public)
+    assert ids.verify_request_signature(MITCHELL, typed, reference["signature"]) is True
+
+
+def test_statement_prepared_before_other_mints_is_proved_against_the_tree_of_its_root(onchain):
+    """The consent contract accepts its current root and the eight before it, so a mint between the preparation of a
+    request and its proof does not void the request: the prover takes the consent tree as it stood at the root of the
+    statement. After a ninth mint the contract no longer accepts that root, and after a revoke the revocation root has
+    moved: the statement then fails ISSUED or NOT_REVOKED and the request is made again."""
+    from services import blockchain_service as bc, request_service, zk_decision_service as z
+    c = _consent()
+    _anchored(c)
+    statement = request_service.prepare_request(c, MITCHELL, ["Observation"], "Treatment")["statement"]
+    root = statement["public"]["consentRoot"]
+    for mints in range(1, 10):
+        _anchored(_consent())                                         # another consent is issued in between
+        known = onchain.token.is_known_consent_root(root)
+        assert known is (mints <= 8), mints
+        _, held = z.assemble_witness(statement, *bc.chain_trees(root))
+        assert (held["ISSUED"], held["NOT_REVOKED"]) == (known, True), mints
+        if mints == 1:
+            try:
+                bc.prove_statement(statement)                         # the statement holds: no predicate fails
+            except z.ProofUnavailable:
+                pass                                                  # the circuit is not built on this machine
+    with pytest.raises(z.DecisionProofError) as refused:
+        bc.prove_statement(statement)
+    assert refused.value.failed == ["ISSUED"]
+    # a revoke between the preparation and the proof
+    fresh = request_service.prepare_request(c, MITCHELL, ["Observation"], "Treatment")["statement"]
+    other = _consent()
+    _anchored(other)
+    bc.revoke_onchain(other)
+    _, held = z.assemble_witness(fresh, *bc.chain_trees(fresh["public"]["consentRoot"]))
+    assert (held["ISSUED"], held["NOT_REVOKED"]) == (True, False)
+    with pytest.raises(z.DecisionProofError) as refused:
+        bc.prove_statement(fresh)
+    assert refused.value.failed == ["NOT_REVOKED"]
+    # without a root the trees are the current ones, as before
+    consent_tree, _ = bc.chain_trees()
+    assert consent_tree.root == onchain.token.consent_root() == bc.chain_trees(consent_tree.root)[0].root
+
+
+def test_did_key_clinician_is_not_offered_the_demonstration_key(app_test):
+    """A did:key identifier has no demonstration key: its wallet signs. The screen does not offer the button for it."""
+    from eth_account import Account
+    from eth_keys import keys
+    from eth_utils import keccak
+    from services import did_resolver
+    wallet = Account.from_key(keccak(text="test wallet of a did:key clinician"))
+    did = did_resolver.did_key(keys.PrivateKey(wallet.key).public_key.to_compressed_bytes())
+    c = _consent()
+    at = _declare(_clinician_screen(app_test, c.consent_id, requester=did), scope=["Observation"])
+    [b for b in at.button if b.label == "Prepare the request for signing"][0].click().run()
+    assert not at.exception and at.session_state["prepared_request"]["requester_did"] == did
+    assert any(t.label == "Signature of the request (0x...)" for t in at.text_input)
+    assert not any("demonstration key" in b.label for b in at.button)
+
+
+def test_proof_step_is_the_statement_then_its_proof(monkeypatch):
+    """The split keeps the behaviour of decision_proof: the statement with the time, a fresh nonce and the roots of the
+    consent contract, then the proof of that statement."""
+    from services import blockchain_service as bc
+    calls = []
+    monkeypatch.setattr(bc, "request_statement", lambda *request: calls.append(("statement", request)) or {"statement": request})
+    monkeypatch.setattr(bc, "prove_statement", lambda statement: calls.append(("prove", statement)) or "proof")
+    request = ("consent", CLINICIAN, "Treatment", "AU", ["Observation"], 1797000000)
+    assert bc.decision_proof(*request) == "proof"
+    assert calls == [("statement", request), ("prove", {"statement": request})]
+
+
 # ---- D1: the words --------------------------------------------------------------------------------------------------
 
 def test_role_and_labels_say_clinician_and_the_jurisdiction_field_is_the_context(app_test):
@@ -1114,7 +1428,8 @@ def test_role_and_labels_say_clinician_and_the_jurisdiction_field_is_the_context
     seen = patient + [_page_text(at)]
     at = _declare(_clinician_screen(app_test, c.consent_id), scope=["Observation"])
     clinician = labels(at)
-    assert "Your Clinician DID (requester)" in clinician and "Request Context (jurisdiction code)" in clinician
+    assert "Your Clinician DID (requester)" in clinician and "Request Context (jurisdiction code)" not in clinician
+    assert any(x.value == "Request context: AU (from your clinician credential)" for x in at.caption)
     assert any(x.value.startswith("Clinician credential verified: ") for x in at.caption)
     at = _submit(at)
     seen += clinician + [_page_text(at)]

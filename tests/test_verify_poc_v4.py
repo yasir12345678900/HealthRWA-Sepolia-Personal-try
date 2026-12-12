@@ -11,6 +11,7 @@ import os
 from datetime import datetime, timedelta
 from types import SimpleNamespace
 import pytest
+from request_signing import submit_signed
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 TEST_KEY_LABEL = "halah verification tool test owner"          # the owner key is derived from this label (not a secret)
@@ -19,6 +20,12 @@ G = ["did:parent:A", "did:parent:B"]
 
 
 # ---- fixtures and helpers ----------------------------------------------------------------------------------------------
+
+@pytest.fixture(autouse=True)
+def treated(treating_clinician_of):
+    """The named clinician treats the test patient (decision D8: Treatment needs the claim)."""
+    treating_clinician_of(PATIENT)
+
 
 @pytest.fixture(scope="module")
 def base():
@@ -57,7 +64,8 @@ def onchain(base, monkeypatch):
 
 def _mock_verifier(chain, monkeypatch):
     """A wrapper whose Groth16 verifier is MockDecisionVerifier, and a prover that gives the one "proof" the mock accepts
-    for the public inputs of the request. It proves nothing: it lets a request be granted on chain without the circuit."""
+    for the public inputs of the signed statement. It proves nothing: it lets a request be granted on chain without the
+    circuit."""
     from eth_abi import encode
     from eth_utils import keccak
     from services import blockchain_service as bc, commitment_service as cs
@@ -66,17 +74,13 @@ def _mock_verifier(chain, monkeypatch):
     monkeypatch.setattr(bc, "verifier_client", lambda read_only=False: chain.v4.DecisionVerifierContract(
         w3=chain.w3, address=wrapper, private_key=None if read_only else chain.key, read_only=read_only))
 
-    def decision_proof(consent, requester_did, purpose, context, scope, now_ts):
-        roots = bc.token_client(read_only=True).read_roots()
-        tag, nonce = cs.request_tag(requester_did)
-        public = [int(now_ts), cs.role_code("doctor"), cs.purpose_code(purpose), cs.context_code(context), tag,
-                  roots["consent_root"], roots["revocation_root"]]
+    def prove_statement(statement):
+        public = [int(x) for x in statement["publicSignals"]]
         b, c = ((21, 22), (23, 24)), (31, 32)
         digest = keccak(encode(["uint256[7]", "uint256", "uint256[2][2]", "uint256[2]"], [public, 11, b, c]))
         return {"mode": "groth16", "circuit": "mock", "proof": ([int.from_bytes(digest, "big") % cs.FIELD, 11], [list(b[0]), list(b[1])], list(c)),
-                "publicSignals": [str(x) for x in public], "tag": str(tag),
-                "audit": {"requester_did": requester_did, "nonce": str(nonce), "tag": str(tag)}}
-    monkeypatch.setattr(bc, "decision_proof", decision_proof)
+                "publicSignals": [str(x) for x in public], "tag": statement["public"]["tag"], "audit": dict(statement["audit"])}
+    monkeypatch.setattr(bc, "prove_statement", prove_statement)
     return wrapper
 
 
@@ -107,8 +111,7 @@ def _source(patient_did, scope):
 
 
 def _granted(c):
-    from services import request_service
-    out = request_service.submit_request(c, CLINICIAN, ["Observation"], "Treatment", "AU", source=_source)
+    out = submit_signed(c, CLINICIAN, ["Observation"], "Treatment", source=_source)
     assert out["outcome"] == "GRANTED"
     return out
 

@@ -2,7 +2,7 @@
 Consent-Bound Data Release for HALAH
 History Access Link for Authorised Healthcare Version 1
 Authors: Charles, Yasir, Daniel, Kejia, Yasmin, Farookh
-Date: 2026-11-11, 2026-11-17
+Date: 2026-11-11, 2026-11-17, 2026-12-12
 '''
 # Algorithm 6.5, consent-bound data release (thesis Section 6.3.6).
 #
@@ -221,7 +221,7 @@ def failed_checks(matrix, proof_failed=False, copy_failed=False):
 
 def release(consent, requester_did, request_scope, request_purpose, context="AU", proof=None, verify_proof=None,
             proof_ref=None, now=None, time_label=None, verify_sig=None, verify_did=None, decide=None, vault=None,
-            audit=None, source=None, state_check=True, section_codes_only=False):
+            audit=None, source=None, state_check=True, section_codes_only=False, request_signature=None):
     """Algorithm 6.5: judge the request, verify its proof, release the requested modules and record the outcome.
 
     consent           the stored consent the request is made against
@@ -248,6 +248,9 @@ def release(consent, requester_did, request_scope, request_purpose, context="AU"
                       one of the nine deny codes or None, deny_codes and the DENY list of the matrix hold the nine
                       only, and a failure that has no code among the nine (VI, VA, a consent without its token, the
                       proof, the copy) is named in the field failed_checks. The reason text stays as it is
+    request_signature the evidence of the requester's signature of the request (Algorithm 6.1, line 1): signature,
+                      signer, verified and reason. When it is given it is kept in the DATA_ACCESS record, of a granted
+                      and of a refused request alike
 
     Returns a dict: outcome (GRANTED or DENIED), allow, deny_code, deny_codes, reason, decision (the matrix),
     state, data ({module: records}, empty unless GRANTED), modules, proof_verified, proof_reference, decided_at,
@@ -331,6 +334,8 @@ def release(consent, requester_did, request_scope, request_purpose, context="AU"
                 "key_references": {m: references.get(m) for m in released}}
     if section_codes_only:
         metadata["failed_checks"] = failed
+    if request_signature is not None:
+        metadata["request_signature"] = dict(request_signature)
     event = ledger.log(actor_did=requester or str(requester_did), actor_role="Doctor", action="DATA_ACCESS",
                        patient_did=consent.patient_did, consent_id=consent.consent_id, scope=scope, purpose=purpose,
                        result=GRANTED if granted else DENIED, metadata=metadata)

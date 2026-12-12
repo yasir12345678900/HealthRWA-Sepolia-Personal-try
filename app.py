@@ -2,10 +2,11 @@
 HALAH: A Blockchain-Based Patient Consent Management System
 History Access Link for Authorised Healthcare Version 1
 Authors: Charles, Yasir, Daniel, Kejia, Yasmin, Farookh
-Date (YYYY-MM-DD): 2026-06-08, 2026-08-02, 2026-11-17
+Date (YYYY-MM-DD): 2026-06-08, 2026-08-02, 2026-11-17, 2026-12-12
 '''
 from datetime import datetime, date, time
 import functools
+import json
 import streamlit as st
 from blockchain import onchain_ui  # on-chain mode (Sepolia)
 from services import blockchain_service as bc
@@ -781,6 +782,10 @@ def _show_request_outcome(_out, _empty_scope=False):
     st.error(_line + " The denied request is recorded in the audit ledger.")
     if _empty_scope:
         st.warning("Please select at least one data module.")
+    _signed = _out.get("request_signature") or {}
+    if _signed and not _signed.get("verified"):
+        # line 1 of Algorithm 6.1: the request is not signed with the key of the requester identifier, so VI fails
+        st.caption(f"Signature of the request: {_signed.get('reason')}.")
     if request_service.CHECK_PROOF in _out["failed_checks"]:
         _refused = (_out.get("verification") or {}).get("reason_text")
         if _out.get("proof_error"):
@@ -788,7 +793,17 @@ def _show_request_outcome(_out, _empty_scope=False):
                       if _out["proof_error"] == request_service.TOKEN_NOT_CONFIRMED else "")
             st.caption(f"No proof could be made: {_out['proof_error']}.{_again}")
         elif _refused:
-            st.caption(f"The verifier contract did not accept the proof: {_refused}. Repeat the request.")
+            # a revoke on the consent contract, or more than eight mints, since the roots were read voids the proof
+            st.caption(f"The verifier contract did not accept the proof: {_refused}. Repeat the request: prepare it, "
+                       "sign it and submit it again.")
+
+
+def _sign_with_demo_key(_prepared, _key):
+    """Demonstration only, offered when no chain is configured and the requester identifier is not a did:key (which has
+    no demonstration key): the derived demonstration key of the requester identifier signs the typed data of the
+    prepared request, and the signature is put in the signature field. Anyone can derive that key from the source, so
+    this shows the path of a signed request, not control of a wallet."""
+    st.session_state[_key] = identity_service.sign_request(_prepared["requester_did"], _prepared["typed_data"])[0]
 
 
 if role == "Clinician":
@@ -905,11 +920,18 @@ if role == "Clinician":
             # ---------------------------------
             # The request as the clinician declares it
             # ---------------------------------
-            # The context, the purpose and the scope of the request. VP compares the three with the consent. The
-            # selector offers every record module, so a request outside the consented scope can be made: it is
-            # refused and recorded.
+            # The purpose and the scope of the request, and its context. VP compares the three with the consent. The
+            # context is not typed: it is the context claim of the clinician's credential (decision D8). The purpose
+            # Treatment needs the credential's treating-clinician claim for the patient of the consent. The selector
+            # offers every record module, so a request outside the consented scope can be made: it is refused and
+            # recorded.
             st.subheader("Request Patient Data")
-            _req_jur = st.selectbox("Request Context (jurisdiction code)", ["AU", "SA", "GB", "US"], index=0, key="req_jur")
+            _req_jur = request_service.requester_context(_rid)
+            if not _rid.valid:
+                st.caption("Request context: none (no valid clinician credential for this DID)")
+            else:
+                st.caption(f"Request context: {_req_jur} (from your clinician credential)" if _req_jur
+                           else "Request context: none (your clinician credential carries no context)")
             _purposes = sorted(ALLOWED_PURPOSES)
             _req_purpose = st.selectbox("Purpose of this request", _purposes,
                                         index=_purposes.index("Treatment") if "Treatment" in _purposes else 0, key="req_purpose")
@@ -927,8 +949,10 @@ if role == "Clinician":
             # Decision matrix (Algorithm 6.1)
             # ---------------------------------
             # The matrix of the request as declared so far. VA counts the approvals alone, and the token and
-            # revocation conditions are reported by VL. The scope is compared once a module is chosen.
-            _full = request_service.decide(consent, requester, scope or None, _req_purpose, _req_jur, _now)
+            # revocation conditions are reported by VL. The scope is compared once a module is chosen. The request is
+            # not signed yet, so the signature of line 1 is left out of this matrix (signed=None).
+            _full = request_service.decide(consent, requester, scope or None, _req_purpose, None, _now, identity=_rid,
+                                           signed=None)
             _m = {k: _full[k] for k in MATRIX_KEYS}
             st.markdown("**Decision matrix - ALLOW = VI AND VA AND VP AND VT AND VL**")
             # The table and its caption stand in one place of the page. Before a click they show the request as
@@ -946,11 +970,46 @@ if role == "Clinician":
             _code = request_service.shown_code(_full)
             _draw_matrix(_full, _failed, _code)
 
+            # ---------------------------------
+            # The signature of the request (Algorithm 6.1, line 1)
+            # ---------------------------------
+            # The request is prepared for its one signature (decision D5): the time t and the two roots are read and a
+            # fresh nonce is drawn, and the requester signs the typed data of the request with the key of the
+            # identifier. The prepared request is kept in this session until it is submitted, and the same statement
+            # is proved on ALLOW. A request declared again is prepared again.
+            st.markdown("**Sign the request**")
+            _prepared = st.session_state.get("prepared_request")
+            if not request_service.is_prepared_for(_prepared, consent, requester, scope, _req_purpose):
+                _prepared = None
+            if st.button("Prepare the request for signing", key="prepare_request"):
+                try:
+                    _prepared = request_service.prepare_request(consent, requester, scope, _req_purpose, time=_t, identity=_rid)
+                except Exception as error:
+                    _prepared = None
+                    st.error(f"The request could not be prepared: {str(error)[:200]}")
+                st.session_state["prepared_request"] = _prepared
+            _signature = None
+            if _prepared is None:
+                st.caption("Prepare the request, sign its typed data with the key of your clinician DID, then submit it. "
+                           "A request without a valid signature is refused (VI).")
+            else:
+                st.caption("Typed data of the request (EIP-712, eth_signTypedData_v4): the requester, the consent, the "
+                           "scope, the nonce of the request tag and the seven public inputs of the decision proof.")
+                st.code(json.dumps(_prepared["typed_data"], indent=2), language="json")
+                _sig_key = f"request_signature_{_prepared['request_id']}"
+                # a did:key clinician has no demonstration key: the wallet that holds the key of the identifier signs
+                if not bc.onchain_enabled() and not requester.startswith("did:key:"):
+                    st.button("Sign with the demonstration key (demonstration only: no chain is configured)",
+                              key="sign_demo", on_click=_sign_with_demo_key, args=(_prepared, _sig_key))
+                _signature = st.text_input("Signature of the request (0x...)", key=_sig_key).strip() or None
+
             def _request():
-                # One click: the request path runs once, from the lifecycle check (STATE_CHECK) to the release by
-                # Algorithm 6.5 (DATA_ACCESS). On ALLOW the proof is verified before anything is decrypted.
-                _out = request_service.submit_request(consent, requester, scope, _req_purpose, _req_jur,
-                                                      source=repo.query_patient, time=_t)
+                # One click: the request path runs once, from the signature of the request (line 1) and the lifecycle
+                # check (STATE_CHECK) to the release by Algorithm 6.5 (DATA_ACCESS). On ALLOW the signed statement is
+                # proved and verified before anything is decrypted. A signed request is submitted once.
+                _out = request_service.submit_request(consent, requester, scope, _req_purpose, source=repo.query_patient,
+                                                      time=_t, prepared=_prepared, signature=_signature)
+                st.session_state.pop("prepared_request", None)
                 if _out.get("decision"):
                     _draw_matrix(_out["decision"], _out["failed_checks"], _out["deny_code"])
                 _show_request_outcome(_out, _empty_scope=not scope)

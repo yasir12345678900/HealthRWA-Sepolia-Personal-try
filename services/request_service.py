@@ -2,28 +2,39 @@
 Request Path of the Clinician Interface for HALAH
 History Access Link for Authorised Healthcare Version 1
 Authors: Charles, Yasir, Daniel, Kejia, Yasmin, Farookh
-Date: 2026-11-17
+Date: 2026-11-17, 2026-12-12
 '''
 # One access request as the running application carries it out (thesis Chapters 6 and 7), in this order:
 #
-#   1. the time t of the decision, from the block timestamp of the chain when a chain is configured
-#      (services/blockchain_service.chain_time). When the chain cannot be read the request is refused and the
-#      reason is recorded: the server clock is not used in its place
-#   2. the requester, by Algorithm 5.1 (identity_service.verify_identity), with the evidence recorded
+#   0. the request is declared and prepared for its one signature (prepare_request, decision D5): the time t of the
+#      decision, from the block timestamp of the chain when a chain is configured (services/blockchain_service.
+#      chain_time), the context from the requester's credential, and the statement of Algorithm 7.1 with a fresh
+#      nonce and both roots read. When the chain cannot be read the request is refused and the reason is recorded:
+#      the server clock is not used in its place. The requester signs the typed data of the prepared request
+#   1. the signature of the request, at line 1 of Algorithm 6.1: it must recover to the key bound to the requester
+#      identifier and cover this request, and the prepared statement must be the statement of this request. A missing
+#      or failed signature makes VI false
+#   2. the requester, by Algorithm 5.1 (identity_service.verify_identity), with the evidence recorded (line 21) when
+#      the requester signed this request
 #   3. the triggers and the capacity transitions, by Algorithm 6.3 (capacity_service.evaluate_conditions)
-#   4. the decision matrix, by Algorithm 6.1 (access_service.decision_matrix), with VA over the approvals alone
+#   4. the decision matrix, by Algorithm 6.1 (access_service.decision_matrix), with VA over the approvals alone, the
+#      context of VX from the requester's credential and Treatment only for a clinician whose credential names the
+#      patient of the consent (decision D8)
 #   5. the lifecycle check, by Algorithm 6.2 (state_service.validate_lifecycle), which writes the STATE_CHECK record
-#   6. for a request the rule allows, the proof of the decision (Algorithms 7.1 and 7.2) and its verification on
-#      chain by the verifier contract (Algorithm 7.3), before any data are delivered
+#   6. for a request the rule allows, the proof of the signed statement (Algorithm 7.2) and its verification on
+#      chain by the verifier contract (Algorithm 7.3), before any data are delivered. The tag the requester signed is
+#      the tag on chain
 #   7. the release, by Algorithm 6.5 (release_service.release), which decrypts the requested modules of the
-#      consent-bound copy inside the Controller and writes the DATA_ACCESS record with the proof reference
+#      consent-bound copy inside the Controller and writes the DATA_ACCESS record with the proof reference and the
+#      signature of the request
 #
-# submit_request() is that path. The clinician screen calls it once for each click, and a test or a tool can
-# call it with a ledger, a vault and a store of its own.
+# prepare_request() is step 0 and submit_request() the rest. The clinician screen calls them once for each request,
+# and a test or a tool can call them with a ledger, a vault and a store of its own.
 #
 # A deny code is recorded and shown only when it is one of the nine of Section 6.3.1. A failure that has none
 # (VI, VA, a consent without its token, the proof, the copy, the time source) is named in failed_checks.
 import functools
+import uuid
 
 from database import audit_db
 from services import access_service, blockchain_service as bc, capacity_service, release_service, state_service
@@ -43,6 +54,11 @@ TOKEN_NOT_CONFIRMED = "the token of this consent is not confirmed on chain yet"
 STATEMENT_NOT_MET = "the record of this consent does not match what the chain holds"
 PROVER_FAILED = "the prover gave no proof on this machine"
 CHAIN_NOT_READ = "the chain could not be read"
+
+# Why the signature of a request was not accepted at line 1 of Algorithm 6.1, in the words the ledger keeps.
+NOT_SIGNED = "the request is not signed"
+NOT_THIS_REQUEST = "the signed request is not the request submitted"
+SIGNATURE_INVALID = "the signature does not recover to the key of the requester identifier"
 
 
 def shown_code(decision):
@@ -65,14 +81,38 @@ def request_scope(scope):
     return list(dict.fromkeys(scope))
 
 
-def decide(consent, requester_did, scope, purpose, context, now):
+def requester_context(identity):
+    """The context of a request: the context claim of the requester's verified credential (decision D8), or "" when
+    the requester holds no valid credential or the credential carries no context."""
+    claims = identity.claims if identity is not None and identity.valid else {}
+    return claims.get("context") or ""
+
+
+def decide(consent, requester_did, scope, purpose, context=None, now=None, identity=None, signed=False):
     """Algorithm 6.1 as the application decides a stored consent: VI with Algorithm 5.1 for the requester and the
     approval check that fits the record, VA over the distinct approvals alone, the token and revocation
     conditions under VL. A scope or a purpose given as None is not compared (the screen shows the matrix before
-    a module is chosen), so submit_request never passes None."""
+    a module is chosen), so submit_request never passes None.
+    The context of VX is the context claim of the requester's credential, and the purpose Treatment needs its
+    treating-clinician claim for the patient of the consent (decision D8). `context` is the context a caller
+    declares: it is not compared. `identity` is the result of Algorithm 5.1 for the requester when the caller has it
+    already. `signed` is the result of line 1, the signature of the request: only True lets VI hold, and None leaves
+    the signature out, for the matrix the screen shows before the request is signed.
+    A requester whose credential does not verify attests no claim, and VI fails for it. VX and the claim of VU are then
+    not judged on a credential it does not hold, so the refusal is named by VI alone with no code, as in the build
+    before decision D8 (how an identity failure is coded is decision D11)."""
+    if identity is None:
+        identity = ids.verify_identity(requester_did, role="doctor", now=now)
+    if identity.valid:
+        claims = dict(identity.claims)
+    else:
+        claims, context = None, getattr(consent, "jurisdiction", "") or ""     # nothing attested: not compared
+
+    def verified(did, role=None, now=None):
+        return did == identity.did and identity.valid and signed is not False
     return access_service.decision_matrix(consent, context, now=now, verify_sig=ids.approval_check(consent),
-                                          verify_did=ids.verify_identity, requester_did=requester_did,
-                                          request_purpose=purpose, request_scope=scope, va_approvals_only=True)
+                                          verify_did=verified, requester_did=requester_did, request_purpose=purpose,
+                                          request_scope=scope, va_approvals_only=True, requester_claims=claims)
 
 
 def decision_time():
@@ -141,21 +181,119 @@ def _refuse_without_time(consent, requester, scope, purpose, context, reason, le
             "proof_error": None}
 
 
-def _decision_proof(consent, requester, scope, purpose, context, time):
+def _request_statement(consent, requester, purpose, context, scope, time):
+    """Algorithm 7.1 for the request, with a fresh nonce: on ConsentSBTv4 the two roots are read from the consent
+    contract (blockchain_service.request_statement). Without it no consent contract is read and both roots are 0: the
+    statement is then signed and not proved, and the local proof of services/zk_service is made as before."""
+    if bc.v4_enabled():
+        return bc.request_statement(consent, requester, purpose, context, scope, time["unix"])
+    return zk_decision_service.build_statement(consent, lambda: (0, 0), requester_did=requester, purpose=purpose,
+                                               context=context, scope=scope, now_ts=time["unix"])
+
+
+def prepare_request(consent, requester_did, scope, purpose, time=None, identity=None):
+    """Step 0 of the request path (decision D5): the request as the requester declares it, prepared for its one
+    signature before Algorithm 6.1 runs. The time t of the decision is read (the block time when a chain is
+    configured), the context is taken from the requester's credential, and the statement of Algorithm 7.1 is built
+    with a fresh nonce and both roots read. `time` is the evidence of decision_time() when the caller has read it for
+    this request already, and `identity` the result of Algorithm 5.1 when the caller has it.
+
+    Returns the prepared request: request_id, consent_id, requester_did, scope, purpose, context, time, statement and
+    typed_data, the EIP-712 data of identity_service.request_typed_data that the requester signs. submit_request takes
+    it with the signature and proves this same statement. Raises time_source.TimeSourceError when the time of the
+    chain cannot be read and ValueError for an empty requester. An error of the chain while the roots are read is
+    passed on: the request is not prepared."""
+    requester = requester_did if isinstance(requester_did, str) else ""
+    if not requester:
+        raise ValueError("a request names its requester")
+    scope = request_scope(scope)
+    purpose = purpose if isinstance(purpose, str) else ""
+    time = bc.chain_time() if time is None else time
+    if identity is None:
+        identity = ids.verify_identity(requester, role="doctor", now=time["time"])
+    context = requester_context(identity)
+    statement = _request_statement(consent, requester, purpose, context, scope, time)
+    typed = ids.request_typed_data(requester, consent.consent_id, scope, statement["audit"]["nonce"],
+                                   statement["publicSignals"])
+    return {"request_id": uuid.uuid4().hex, "consent_id": consent.consent_id, "requester_did": requester,
+            "scope": scope, "purpose": purpose, "context": context, "time": time, "statement": statement,
+            "typed_data": typed}
+
+
+def is_prepared_for(prepared, consent, requester_did, scope, purpose):
+    """True when a prepared request is the request declared now: the same consent, requester, scope and purpose. A
+    request declared again after it was prepared is prepared, and signed, again."""
+    return (isinstance(prepared, dict) and prepared.get("consent_id") == consent.consent_id
+            and prepared.get("requester_did") == requester_did and prepared.get("scope") == request_scope(scope)
+            and prepared.get("purpose") == (purpose if isinstance(purpose, str) else ""))
+
+
+def signed_by_requester(consent, requester, scope, prepared, signature):
+    """Line 1 of Algorithm 6.1, the signature of the request: it recovers to the key bound to the requester identifier
+    (identity_service.verify_request_signature) over the typed data of this requester, this consent, this scope and
+    the nonce and public inputs of the prepared statement. Returns the evidence kept in E: signature, signer (the
+    recovered address, or None), verified and reason (None when verified)."""
+    evidence = {"signature": signature if isinstance(signature, str) and signature else None, "signer": None,
+                "verified": False, "reason": None}
+    if not isinstance(prepared, dict) or evidence["signature"] is None:
+        evidence["reason"] = NOT_SIGNED
+        return evidence
+    try:
+        statement = prepared["statement"]
+        typed = ids.request_typed_data(requester, consent.consent_id, scope, statement["audit"]["nonce"],
+                                       statement["publicSignals"])
+    except (KeyError, TypeError, ValueError):
+        evidence["reason"] = NOT_THIS_REQUEST
+        return evidence
+    evidence["signer"] = ids.recover_request_signer(typed, signature)
+    if not ids.verify_request_signature(requester, typed, signature):
+        evidence["reason"] = SIGNATURE_INVALID
+        return evidence
+    evidence["verified"] = True
+    return evidence
+
+
+def statement_of_this_request(consent, requester, scope, purpose, context, prepared):
+    """True only if the prepared statement is the statement of this request. The prepared request names this consent,
+    requester, scope and purpose (is_prepared_for), its time is one time in its two forms, and the statement built
+    again from the request, the context of the credential, that time, the two roots it was prepared with and the
+    nonce that was signed is the same statement: the same public inputs, and the same witness of the request (the
+    opening of this consent, the requested scope and the nonce). The decision and the proof then speak about the
+    request the requester signed."""
+    if not is_prepared_for(prepared, consent, requester, scope, purpose):
+        return False
+    try:
+        statement, time = prepared["statement"], prepared["time"]
+        if int(time["time"].timestamp()) != int(time["unix"]):
+            return False                           # the time of the decision is the time of the statement
+        public = statement["public"]
+        again = zk_decision_service.build_statement(
+            consent, lambda: (public["consentRoot"], public["revocationRoot"]), requester_did=requester,
+            purpose=purpose, context=context, scope=scope, now_ts=time["unix"], nonce=statement["audit"]["nonce"])
+        return (again["publicSignals"] == [str(value) for value in statement["publicSignals"]]
+                and again["private"] == statement["private"])
+    except (AttributeError, KeyError, TypeError, ValueError):
+        return False
+
+
+def _decision_proof(consent, statement, signed):
     """The proof condition of Algorithm 6.5 for a request the rule allows: (proof, verifier, reference, answer).
-    With ConsentSBTv4 configured the proof is the proof of the decision rule and the verifier is the verifier
-    contract. `reference` goes to the DATA_ACCESS record with the proof: it is filled when the contract answers,
-    and `answer` receives what the contract returned. Without a verifier contract, without the built circuit, when
-    the prover fails, or for a consent whose token is not on chain, no proof is presented and the release is refused.
-    In demo mode the proof of services/zk_service is made and checked locally, with its mode recorded."""
+    With ConsentSBTv4 configured the proof is the proof of the signed statement and the verifier is the verifier
+    contract. `reference` goes to the DATA_ACCESS record with the proof: it is filled when the contract answers, with
+    the nonce of the tag and the signature of the request beside it, and `answer` receives what the contract
+    returned. Without a verifier contract, without the built circuit, when the prover fails, or for a consent whose
+    token is not on chain, no proof is presented and the release is refused. In demo mode the proof of
+    services/zk_service is made and checked locally, with its mode recorded, and the reference keeps the nonce of the
+    signed statement and the signature of the request."""
     if not bc.v4_enabled():
-        return zk_service.generate_proof(consent), zk_service.verify_proof, None, None
+        reference = {"nonce": statement["audit"]["nonce"], "signature": signed["signature"], "signer": signed["signer"]}
+        return zk_service.generate_proof(consent), zk_service.verify_proof, reference, None
     reference, answer = {}, {}
     if not bc.proof_enabled():
         reference["error"] = NO_VERIFIER
         return None, None, reference, answer
     try:
-        proof = bc.decision_proof(consent, requester, purpose, context, scope, time["unix"])
+        proof = bc.prove_statement(statement)
     except zk_decision_service.ProofUnavailable:
         reference["error"] = NO_CIRCUIT
         return None, None, reference, answer
@@ -181,67 +319,92 @@ def _decision_proof(consent, requester, scope, purpose, context, time):
         if answer.get("accepted") is not True:
             reference["reason_text"] = answer.get("reason_text")
             return False
-        # the transaction of the ConsentVerified event is the proof reference of the DATA_ACCESS record
+        # the transaction of the ConsentVerified event is the proof reference of the DATA_ACCESS record, and the
+        # requester's signature over its public inputs is kept beside the nonce of the tag (Chapter 7, Section 7.2.2)
         presented["tx_hash"], presented["block_number"] = answer["tx_hash"], answer["block_number"]
-        reference.update(nonce=presented["audit"]["nonce"], gas_used=answer.get("gas_used"),
-                         verifier=answer.get("contract"), chain_id=answer.get("chain_id"))
+        reference.update(nonce=presented["audit"]["nonce"], signature=signed["signature"], signer=signed["signer"],
+                         gas_used=answer.get("gas_used"), verifier=answer.get("contract"), chain_id=answer.get("chain_id"))
         return True
     return proof, on_chain, reference, answer
 
 
-def submit_request(consent, requester_did, scope, purpose, context="AU", source=None, time=None, vault=None,
-                   audit=None, save=None):
-    """One submitted access request, from the time of the decision to the DATA_ACCESS record.
+def submit_request(consent, requester_did, scope, purpose, context=None, source=None, time=None, vault=None,
+                   audit=None, save=None, prepared=None, signature=None):
+    """One submitted access request, from the signature of the request to the DATA_ACCESS record.
 
     consent        the stored consent the request is made against
     requester_did  the requester u
     scope          the record modules requested. A missing scope is the empty scope
     purpose        the purpose the request declares. A missing purpose is the empty purpose
-    context        the context of the request (the jurisdiction code that VP compares)
+    context        the context a caller of the build before declared. It is not compared and not recorded with the
+                   decision: the context of VX and of the proof is the context claim of the requester's credential
+                   (decision D8). It stays in the record of a request refused because the time of the chain could
+                   not be read, where no credential is read
     source         callable (patient_did, scope) -> {module: records}: the source record, from which the
                    consent-bound copy is sealed when the vault holds none
-    time           the evidence of decision_time(), when the caller has read it for this request already
+    time           the evidence of decision_time(), when the caller has read it for this request already. A prepared
+                   request carries its own, read before it was signed, and that one is used
     vault, audit   the data vault and the audit ledger (default: those of the Controller)
     save           callable (consent) that stores a consent whose state moved (default: the consent store)
+    prepared       the request of prepare_request(), and
+    signature      the requester's signature of its typed data. Without them, or when the signature does not
+                   recover to the key bound to the requester identifier over this request, VI is false and the
+                   request is refused and recorded (Algorithm 6.1, line 1)
 
     Returns the dict of release_service.release (outcome, allow, deny_code, deny_codes, failed_checks, reason,
     decision, state, data, modules, proof_verified, proof_reference, decided_at, time_source, audit_event) and
-    time, identity, lifecycle, state_check_event, verification (the answer of the verifier contract) and
-    proof_error (why no proof could be made). deny_code is one of the nine codes or None."""
+    time, identity, lifecycle, state_check_event, verification (the answer of the verifier contract), proof_error
+    (why no proof could be made) and request_signature (the evidence of line 1). deny_code is one of the nine codes
+    or None."""
     ledger = audit or audit_db
     requester = requester_did if isinstance(requester_did, str) else ""
     scope = request_scope(scope)
     purpose = purpose if isinstance(purpose, str) else ""
+    if isinstance(prepared, dict) and isinstance(prepared.get("time"), dict):
+        time = prepared["time"]                        # t was read when the request was prepared, before its signature
     if time is None:
         time, reason = decision_time()
         if time is None:
             return _refuse_without_time(consent, requester, scope, purpose, context, reason, ledger)
     now = time["time"]
 
-    # Algorithm 5.1 for the requester. The evidence of a valid verification is recorded (line 21).
-    record = functools.partial(ids.record_identity_evidence, consent_id=consent.consent_id,
-                               patient_did=consent.patient_did, actor_role="Doctor", audit=audit)
-    identity = ids.verify_identity(requester, role="doctor", now=now, record=record)
+    # Algorithm 6.1, line 1: the requester signed this request with the key bound to the identifier (decision D5).
+    signed = signed_by_requester(consent, requester, scope, prepared, signature)
+
+    # Algorithm 5.1 for the requester, whose credential gives the context of the request. The signed statement must be
+    # the statement of this request, built with that context: otherwise line 1 fails as well.
+    identity = ids.verify_identity(requester, role="doctor", now=now, patient=consent.patient_did)
+    request_context = requester_context(identity)
+    if signed["verified"] and not statement_of_this_request(consent, requester, scope, purpose, request_context, prepared):
+        signed.update(verified=False, reason=NOT_THIS_REQUEST)
+    # Line 21 of Algorithm 5.1: the evidence of a valid verification is recorded when the requester signed this
+    # request. A refused signature is recorded with the request and not as a verified identity of the requester. The
+    # evidence keeps the claims of the credential for the patient of this consent, the treating-clinician claim that
+    # the purpose Treatment needs among them.
+    if signed["verified"]:
+        identity = ids.record_verification(identity, functools.partial(
+            ids.record_identity_evidence, consent_id=consent.consent_id, patient_did=consent.patient_did,
+            actor_role="Doctor", audit=audit))
 
     # Algorithm 6.3: triggers and capacity transitions are evaluated before the decision.
     capacity_service.evaluate_conditions(consent, now, audit=None if audit is None else ledger.log, save=save)
 
     # Algorithms 6.1 and 6.2: the matrix of this request and the lifecycle check with its STATE_CHECK record.
-    matrix = decide(consent, requester, scope, purpose, context, now)
-    lifecycle, check_event = lifecycle_check(
-        consent, time, matrix=matrix, identity=identity, audit=audit,
-        request={"requester_did": requester, "request_purpose": purpose, "request_scope": scope, "context": context})
+    matrix = decide(consent, requester, scope, purpose, context, now, identity=identity, signed=signed["verified"])
+    request = {"requester_did": requester, "request_purpose": purpose, "request_scope": scope, "context": request_context}
+    lifecycle, check_event = lifecycle_check(consent, time, matrix=matrix, identity=identity, audit=audit, request=request)
 
-    # Chapter 7: after the matrix and before any data are delivered, the proof and its verification.
+    # Chapter 7: after the matrix and before any data are delivered, the proof of the signed statement and its
+    # verification. The rule allows only a signed request, so the prepared statement is there.
     proof = verify = reference = answer = None
     if matrix["ALLOW"]:
-        proof, verify, reference, answer = _decision_proof(consent, requester, scope, purpose, context, time)
+        proof, verify, reference, answer = _decision_proof(consent, prepared["statement"], signed)
 
     # Algorithm 6.5: the release from the consent-bound copy and the DATA_ACCESS record.
-    out = release_service.release(consent, requester, scope, purpose, context, proof=proof, verify_proof=verify,
+    out = release_service.release(consent, requester, scope, purpose, request_context, proof=proof, verify_proof=verify,
                                   proof_ref=reference, now=now, time_label=time["source"],
                                   decide=lambda *request: dict(matrix), vault=vault, audit=audit, source=source,
-                                  state_check=False, section_codes_only=True)
+                                  state_check=False, section_codes_only=True, request_signature=signed)
     out.update(time=time, identity=identity, lifecycle=lifecycle, state_check_event=check_event,
-               verification=answer or None, proof_error=(reference or {}).get("error"))
+               verification=answer or None, proof_error=(reference or {}).get("error"), request_signature=signed)
     return out

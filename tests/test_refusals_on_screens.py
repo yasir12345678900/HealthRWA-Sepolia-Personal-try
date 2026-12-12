@@ -14,6 +14,7 @@ import os
 from datetime import datetime, timedelta
 from types import SimpleNamespace
 import pytest
+from request_signing import sign_on_screen, submit_signed
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 TEST_KEY_LABEL = "halah refusals on screens test owner"        # the owner key is derived from this label (not a secret)
@@ -30,9 +31,11 @@ RECORDED = " The denied request is recorded in the audit ledger."
 # ---- fixtures and helpers ----------------------------------------------------------------------------------------------
 
 @pytest.fixture(autouse=True)
-def wards(guardian_of):
-    """The demonstration guardians are also the guardians of the test patient (Algorithm 5.1, line 18)."""
+def wards(guardian_of, treating_clinician_of):
+    """The demonstration guardians are also the guardians of the test patient (Algorithm 5.1, line 18), and the named
+    clinician is its treating clinician (decision D8)."""
     guardian_of(PATIENT)
+    treating_clinician_of(PATIENT)
 
 
 @pytest.fixture()
@@ -176,6 +179,8 @@ def _patient_screen(AppTest, patient):
 
 
 def _click(at, label):
+    if label.startswith("Request Data Access"):
+        sign_on_screen(at)                                            # the requester signs the request first (D5)
     [b for b in at.button if b.label.startswith(label)][0].click().run()
     assert not at.exception
     return at
@@ -282,6 +287,7 @@ def test_forged_clinician_credential_fails_vi_at_the_request_and_no_code_is_show
     assert check["metadata"]["requester_identity"]["reason"] == "CREDENTIAL_SIGNATURE_INVALID"
     m = access["metadata"]
     assert access["result"] == "DENIED" and m["failed_checks"] == ["VI"] and m["deny_code"] is None and m["modules_released"] == []
+    assert m["request_signature"]["verified"] is True                 # she signed: the forged credential alone fails VI
     assert _code_fields(check) == [] and _code_fields(access) == []
 
 
@@ -447,19 +453,19 @@ def test_tampered_proof_is_refused_by_the_verifier_contract_and_nothing_is_relea
     _needs_circuit()
     c = _consent()
     _anchored(c)
-    made = bc.decision_proof
+    made = bc.prove_statement
 
-    def tampered(*request, **more):                                   # the purpose among the public signals is changed
-        proof = dict(made(*request, **more))
+    def tampered(statement):                                          # the purpose among the public signals is changed
+        proof = dict(made(statement))
         signals = [str(s) for s in proof["publicSignals"]]
         signals[2] = str(int(signals[2]) + 1)
         proof["publicSignals"] = signals
         return proof
-    monkeypatch.setattr(bc, "decision_proof", tampered)
+    monkeypatch.setattr(bc, "prove_statement", tampered)
     opened = []
     monkeypatch.setattr(data_vault.DataVault, "open", lambda self, consent_id, modules: opened.append(modules) or {})
     blocks = onchain.w3.eth.block_number
-    out = request_service.submit_request(c, CLINICIAN, ["Observation"], "Treatment", "AU", source=_source)
+    out = submit_signed(c, CLINICIAN, ["Observation"], "Treatment", source=_source)
     assert (out["outcome"], out["failed_checks"], out["deny_code"], out["data"]) == ("DENIED", ["proof"], None, {})
     assert out["decision"]["ALLOW"] is True and out["verification"]["accepted"] is False
     assert out["verification"]["reason_text"] == "proof is not valid"
@@ -475,18 +481,18 @@ def test_replayed_proof_is_refused_on_its_tag_and_nothing_is_released_a_second_t
     _needs_circuit()
     c = _consent()
     _anchored(c)
-    made, kept = bc.decision_proof, []
+    made, kept = bc.prove_statement, []
 
-    def keep(*request, **more):
-        kept.append(made(*request, **more))
+    def keep(statement):
+        kept.append(made(statement))
         return kept[-1]
-    monkeypatch.setattr(bc, "decision_proof", keep)
-    first = request_service.submit_request(c, CLINICIAN, ["Observation"], "Treatment", "AU", source=_source)
+    monkeypatch.setattr(bc, "prove_statement", keep)
+    first = submit_signed(c, CLINICIAN, ["Observation"], "Treatment", source=_source)
     assert first["outcome"] == "GRANTED" and first["verification"]["accepted"] is True and list(first["data"]) == ["Observation"]
     blocks = onchain.w3.eth.block_number
     replay = {name: value for name, value in kept[0].items() if name not in ("tx_hash", "block_number")}
-    monkeypatch.setattr(bc, "decision_proof", lambda *request, **more: dict(replay))       # the same proof, presented again
-    out = request_service.submit_request(c, CLINICIAN, ["Observation"], "Treatment", "AU", source=_source)
+    monkeypatch.setattr(bc, "prove_statement", lambda statement: dict(replay))             # the same proof, presented again
+    out = submit_signed(c, CLINICIAN, ["Observation"], "Treatment", source=_source)
     assert (out["outcome"], out["failed_checks"], out["deny_code"], out["data"]) == ("DENIED", ["proof"], None, {})
     assert out["verification"]["accepted"] is False and out["verification"]["reason_text"] == "tag already seen"
     assert onchain.w3.eth.block_number == blocks                      # the refusal costs no transaction

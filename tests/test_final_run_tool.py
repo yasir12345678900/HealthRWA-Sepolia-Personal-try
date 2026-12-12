@@ -365,10 +365,12 @@ def test_tool_reads_the_vault_and_the_key_store_of_the_run_and_cannot_write_them
     assert _run(tool, listed, tmp_path / "new").sealed_copy(c.consent_id) == {}
 
 
-def test_request_path_on_a_copy_writes_to_the_ledger_of_the_tool_and_to_no_store(tool):
+def test_request_path_on_a_copy_writes_to_the_ledger_of_the_tool_and_to_no_store(tool, treating_clinician_of):
     from database import audit_db, consent_db
-    from services import commitment_service, data_vault, identity_service as ids, request_service, trigger_service
+    from services import commitment_service, data_vault, identity_service as ids, trigger_service
     from services.consent_service import create_consent
+    from request_signing import submit_signed
+    treating_clinician_of("did:patient:x")                            # Treatment needs the treating-clinician claim (D8)
     c = create_consent("did:patient:x", CLINICIAN, G, ["Observation"], "Treatment", (datetime.now() - timedelta(days=1)).isoformat(),
                        (datetime.now() + timedelta(days=30)).isoformat(), threshold=2, context="AU")
     commitment_service.commit_consent(c)
@@ -381,7 +383,7 @@ def test_request_path_on_a_copy_writes_to_the_ledger_of_the_tool_and_to_no_store
     trigger_service.add_trigger(c, "Hospital admission confirmed", attester_role="doctor", actor_did=c.patient_did,
                                 actor_role="Patient", audit=ledger.log, save=tool.keep_nothing)
     before = len(audit_db.get())
-    out = request_service.submit_request(c, CLINICIAN, ["Observation"], "Treatment", "AU", audit=ledger, save=tool.keep_nothing)
+    out = submit_signed(c, CLINICIAN, ["Observation"], "Treatment", audit=ledger, save=tool.keep_nothing)
     assert out["outcome"] == "DENIED" and out["deny_code"] == "AWAITING-TRIGGER" and out["failed_checks"] == ["VL"]
     # the rows of the request, the move into SUSPENDED included, are in the ledger of the tool
     assert [e["action"] for e in ledger.get()] == ["ADD_TRIGGER", "IDENTITY_VERIFICATION", "CONDITION_CHECK", "STATE_CHECK", "DATA_ACCESS"]

@@ -52,6 +52,37 @@ def guardian_of(tmp_path_factory, monkeypatch):
 
 
 @pytest.fixture()
+def treating_clinician_of(tmp_path_factory, monkeypatch):
+    """Further patients for the treating-clinician claim of the demonstration clinicians, for one test (decision D8).
+    A request for Treatment is accepted only from a clinician whose credential names the patient of the consent in its
+    claim treatingClinicianOf, and the credential of Dr Mitchell (did:hospital:001) names the patients of the case study
+    and of the final run only. A test whose consents are for another patient calls treating_clinician_of(patient, ...):
+    the clinicians named in `clinicians` (by default did:hospital:001) are re-issued by the demo issuer with those
+    patients added, into a credential store of the test's own. Their context claim and every other credential stay as
+    they are, so the registrar (did:hospital:002) treats nobody unless a test names him."""
+    from services import identity_service as ids
+    folder = tmp_path_factory.mktemp("treating_clinician_of")          # not the test's own tmp_path, which a test may read
+
+    def name(*patients, clinicians=("did:hospital:001",)):
+        with open(ids.CREDENTIALS_PATH, encoding="utf-8") as f:
+            data = json.load(f)
+        creds = []
+        for cred in data["credentials"]:
+            subject = cred["credentialSubject"]
+            if subject.get("role") == "doctor" and subject["id"] in clinicians:
+                treated = list(subject.get("treatingClinicianOf", []))
+                cred = ids.issue_credential(subject["id"], "doctor", subject.get("organisation", ""), cred["validFrom"],
+                                            cred["validUntil"], context=subject.get("context"),
+                                            treating_clinician_of=treated + [p for p in patients if p not in treated])
+            creds.append(cred)
+        path = folder / f"credentials_{len(list(folder.iterdir()))}.json"           # a new file at each call
+        path.write_text(json.dumps(dict(data, credentials=creds)), encoding="utf-8")
+        monkeypatch.setattr(ids, "CREDENTIALS_PATH", str(path))
+        return path
+    return name
+
+
+@pytest.fixture()
 def circuit_build(tmp_path, monkeypatch):
     """The verification key of the committed Groth16 verifier, read from its Solidity source and written as the file
     that a circuit build leaves in zk/build. The deployment command reads its key from this file, so a test of the

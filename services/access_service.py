@@ -2,7 +2,7 @@
 Secure Data Access for HALAH
 History Access Link for Authorised Healthcare Version 1
 Authors: Charles, Yasir, Daniel, Kejia, Yasmin, Farookh
-Date: 2026-06-10, 2026-10-11, 2026-11-11
+Date: 2026-06-10, 2026-10-11, 2026-11-11, 2026-12-12
 '''
 from datetime import datetime
 from services.identity_service import is_valid_did, verify_vc
@@ -111,9 +111,12 @@ def _scope_within(consent, request_scope):
 
 
 def _decide(consent, context, now, verify_sig, verify_did, requester_did, request_purpose, request_scope, full,
-            va_approvals_only=False):
+            va_approvals_only=False, requester_claims=None):
     """The decision rule ALLOW = VI and VA and VP and VT and VL for one request (Algorithm 6.1, the decision part).
-    full=False returns the six keys of the report, full=True adds VU, VS, VX and the deny codes."""
+    full=False returns the six keys of the report, full=True adds VU, VS, VX and the deny codes.
+    requester_claims: the claims of the requester's credential (identity_service.credential_claims), or None for the
+    rule without them. With them the context of VX is the context claim of the credential and not `context`, and the
+    purpose Treatment needs the treating-clinician claim for the patient of the consent (decision D8)."""
     from services.state_service import lifecycle_state, suspension_codes   # imported here: state_service imports this module
     now = now or datetime.now()
     requester = consent.requester_did if requester_did is None else requester_did
@@ -141,10 +144,17 @@ def _decide(consent, context, now, verify_sig, verify_did, requester_did, reques
     va = met if va_approvals_only else (met and bool(consent.token_id) and not getattr(consent, "revoked", False))
     # VP = VU and VS and VX: purpose, data scope and context (thesis Section 6.2.2).
     # VU: the consent purpose is in the supported vocabulary and, when the request declares a purpose, it is the same one.
-    vu = consent.purpose in ALLOWED_PURPOSES and (request_purpose is None or request_purpose == consent.purpose)
+    # With the requester's claims, Treatment is accepted only from a clinician whose credential names the patient of C
+    # in its claim treatingClinicianOf, as a guardian's credential names its ward (decision D8). Other purposes keep the rule.
+    treating = (requester_claims is None or request_purpose != "Treatment"
+                or consent.patient_did in (requester_claims.get("treatingClinicianOf") or []))
+    vu = consent.purpose in ALLOWED_PURPOSES and (request_purpose is None or request_purpose == consent.purpose) and treating
     # VS: when the request names a scope, it is non-empty and inside the consented scope.
     vs = True if request_scope is None else _scope_within(consent, request_scope)
-    # VX: the request context (the jurisdiction) must match the consent's.
+    # VX: the request context (the jurisdiction) must match the consent's. With the requester's claims the request context
+    # is the context claim of the credential, and a credential without one has no context (decision D8).
+    if requester_claims is not None:
+        context = requester_claims.get("context") or ""
     cj = getattr(consent, "jurisdiction", "") or ""
     vx = (cj == "") or (cj == context)
     vp = vu and vs and vx
@@ -213,8 +223,9 @@ def evaluate_allow(consent, requester_jurisdiction="AU", now=None, verify_sig=No
                    request_purpose=None, request_scope=None, va_approvals_only=False):
     """Full decision matrix for C=(I,A,P,T,L,E). Returns dict VI,VA,VP,VT,VL,ALLOW (bools).
     requester_did: the DID entered by the participant making the request (None = the consent's authorised doctor,
-    for offline tools). The DID is entered, not authenticated: VI shows that this DID holds a valid doctor credential
-    and is the doctor named in the consent; proof that the user controls the DID is next-stage work.
+    for offline tools). VI shows that this DID holds a valid doctor credential and is the doctor named in the consent.
+    That the requester controls the DID is shown by the signature of the request (services/request_service.py), which
+    the caller passes in through verify_did.
     verify_did(did, role=None, now=None): identity and credential check; defaults to identity_service.verify_vc.
     Timing tools that measure the predicates only pass a DID-syntax checker explicitly.
     request_purpose: the purpose the request declares. When given, it must equal the consent purpose (VU).
@@ -231,11 +242,14 @@ def evaluate_allow(consent, requester_jurisdiction="AU", now=None, verify_sig=No
 
 
 def decision_matrix(consent, context="AU", now=None, verify_sig=None, verify_did=None, requester_did=None,
-                    request_purpose=None, request_scope=None, va_approvals_only=False):
+                    request_purpose=None, request_scope=None, va_approvals_only=False, requester_claims=None):
     """Algorithm 6.1, the decision: the same rule as evaluate_allow, always with the keys VI, VA, VP, VT, VL, ALLOW,
-    VU, VS, VX and DENY. A purpose or a scope that the request does not give is not compared."""
+    VU, VS, VX and DENY. A purpose or a scope that the request does not give is not compared.
+    requester_claims: the claims of the requester's verified credential (decision D8). With them VX compares the
+    context claim of the credential and not `context`, and Treatment needs the treating-clinician claim for the
+    patient of C. None keeps the rule without them."""
     return _decide(consent, context, now, verify_sig, verify_did, requester_did, request_purpose, request_scope, True,
-                   va_approvals_only)
+                   va_approvals_only, requester_claims)
 
 
 def evaluate_request(consent, request, context="AU", now=None, verify_sig=None, verify_did=None, va_approvals_only=False):

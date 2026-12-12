@@ -11,6 +11,8 @@ The chain is an in-memory EVM with the real bytecode of blockchain/abi (no netwo
 helpers are those of tests/test_refusals_on_screens.py."""
 from datetime import datetime, timedelta
 
+from request_signing import submit_signed
+
 from test_refusals_on_screens import (app_test, base, chain, onchain,                       # fixtures
                                       CLINICIAN, RECORDED, _anchored, _click, _clinician_screen, _code_fields,
                                       _consent, _failed, _rows, _scope, _source)
@@ -48,6 +50,7 @@ def test_clinician_screen_judges_the_credential_of_the_requester_at_the_block_ti
     assert check["metadata"]["time"]["source"] == "block-timestamp" and check["metadata"]["time"]["unix"] >= block.timestamp
     m = access["metadata"]
     assert (access["result"], m["deny_code"], m["deny_codes"], m["failed_checks"]) == ("DENIED", None, [], ["VI"])
+    assert m["request_signature"]["verified"] is True                 # signed by her key: the credential fails VI
     assert m["time_source"] == "block-timestamp" and m["modules_released"] == [] and m["proof_reference"] is None
     assert _code_fields(check) == [] and _code_fields(access) == []
     assert not [e for e in _rows(c.consent_id, "IDENTITY_VERIFICATION") if e["actor_did"] == CLINICIAN and e["result"] == "VALID"]
@@ -55,11 +58,11 @@ def test_clinician_screen_judges_the_credential_of_the_requester_at_the_block_ti
 
 
 def test_request_path_judges_the_credential_of_the_requester_at_the_block_time(onchain):
-    from services import request_service
     c, block = _chain_in_2031(onchain)
     blocks = onchain.w3.eth.block_number
-    out = request_service.submit_request(c, CLINICIAN, ["Observation"], "Treatment", "AU", source=_source)
+    out = submit_signed(c, CLINICIAN, ["Observation"], "Treatment", source=_source)
     assert (out["outcome"], out["failed_checks"], out["deny_code"], out["data"]) == ("DENIED", ["VI"], None, {})
+    assert out["request_signature"]["verified"] is True
     assert out["time"]["source"] == "block-timestamp" and out["time"]["time"] > END_OF_THE_CREDENTIALS
     assert out["identity"].valid is False and out["identity"].reason == "CREDENTIAL_TIME_INVALID"
     assert out["decision"]["VT"] is True and out["decision"]["VL"] is True and out["decision"]["VA"] is True

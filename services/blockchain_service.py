@@ -11,6 +11,9 @@ their place. Without CONTRACT_V4_ADDRESS the ConsentSBTv3 path of before is used
 The time of a decision is read here as well (chain_time): the timestamp of the latest block when a chain is
 configured, and the labelled server clock in demo mode. The decision proof is made against the two trees of the
 consent contract (chain_trees, decision_proof) and verified by the verifier contract (verify_decision).
+2026-12-12: the proof step in two calls (decision D5): request_statement builds the statement that the requester
+signs, and prove_statement proves that same statement, against the consent tree as it stood at the root the statement
+was built with (chain_trees with the root, consent_tree_at).
 '''
 import logging
 import os
@@ -127,27 +130,68 @@ def chain_time():
     return time_source.read_time(latest_block, allow_fallback=False)
 
 
-def chain_trees():
+def chain_trees(consent_root=None):
     '''The consent tree and the revocation tree, built again from the chain: one read of consents(i) for each
-    issued token. The prover takes the two Merkle paths of a consent from them (Algorithm 7.2).'''
+    issued token. The prover takes the two Merkle paths of a consent from them (Algorithm 7.2).
+    consent_root: the consent root of a statement. The consent tree is then the tree as it stood when that root was
+    read (consent_tree_at), so that a mint made after the roots were read does not void the proof while the consent
+    contract still accepts the root. The revocation tree is always the current one: the verifier contract accepts the
+    current revocation root only.'''
     from services import merkle_service
     client = token_client(read_only=True)
     leaves = [client.consent_of(i) for i in range(1, client.consent_count() + 1)]
-    return (merkle_service.ConsentTree([leaf["commitment"] for leaf in leaves]),
-            merkle_service.RevocationTree([i for i, leaf in enumerate(leaves) if leaf["revoked"]]))
+    commitments = [leaf["commitment"] for leaf in leaves]
+    consent_tree = (merkle_service.ConsentTree(commitments) if consent_root is None
+                    else consent_tree_at(commitments, consent_root))
+    return consent_tree, merkle_service.RevocationTree([i for i, leaf in enumerate(leaves) if leaf["revoked"]])
+
+
+def consent_tree_at(commitments, consent_root):
+    '''The consent tree as it stood when `consent_root` was its root: the first commitments of the issued ones, in the
+    order of their mint. The consent contract accepts its current root and the RECENT_ROOTS roots before it, so the
+    trees after each of the last RECENT_ROOTS mints are looked at. When none of them has the root, the current tree is
+    returned: the path of the consent then does not lead to the root of the statement and the proof fails at ISSUED,
+    as the verifier contract would refuse the root as not recent.'''
+    from services import merkle_service
+    try:
+        root = int(consent_root)
+    except (TypeError, ValueError):
+        root = None
+    first = max(0, len(commitments) - merkle_service.RECENT_ROOTS)
+    tree = merkle_service.ConsentTree(commitments[:first])
+    for commitment in commitments[first:]:
+        if tree.root == root:
+            return tree
+        tree.append(commitment)
+    return tree
+
+
+def request_statement(consent, requester_did, purpose, context, scope, now_ts):
+    '''Algorithm 7.1 for one request, before the requester signs it (decision D5): the statement with the time t of
+    the decision (now_ts, the block time in Unix seconds), a fresh nonce for the request tag and the two roots read
+    from the consent contract. The requester signs its public inputs, and prove_statement proves this same statement.'''
+    from services import zk_decision_service
+    return zk_decision_service.build_statement(consent, token_client(read_only=True).read_roots,
+                                               requester_did=requester_did, purpose=purpose, context=context,
+                                               scope=scope, now_ts=now_ts)
+
+
+def prove_statement(statement):
+    '''Algorithm 7.2 for a statement of request_statement: the two trees built again from the chain, the consent tree
+    as it stood at the consent root of the statement, then the Groth16 proof. The verifier contract accepts the roots
+    of the statement only while they are recent: any revoke on the consent contract, or more than eight mints, between
+    the reading of the roots and the inclusion of the verification makes the request fail, and it is made again.
+    Raises zk_decision_service.DecisionProofError when the statement does not hold (ISSUED after more than eight mints,
+    NOT_REVOKED after a revoke) and ProofUnavailable when the circuit is not built on this machine.'''
+    from services import zk_decision_service
+    consent_tree, revocation_tree = chain_trees(statement["public"]["consentRoot"])
+    return zk_decision_service.prove_decision(statement, consent_tree, revocation_tree)
 
 
 def decision_proof(consent, requester_did, purpose, context, scope, now_ts):
-    '''Algorithms 7.1 and 7.2 for one request: the statement with the two roots read from the consent contract and
-    the time t of the decision (now_ts, the block time in Unix seconds), then the Groth16 proof. Raises
-    zk_decision_service.DecisionProofError when the statement does not hold and ProofUnavailable when the circuit
-    is not built on this machine.'''
-    from services import zk_decision_service
-    statement = zk_decision_service.build_statement(consent, token_client(read_only=True).read_roots,
-                                                    requester_did=requester_did, purpose=purpose, context=context,
-                                                    scope=scope, now_ts=now_ts)
-    consent_tree, revocation_tree = chain_trees()
-    return zk_decision_service.prove_decision(statement, consent_tree, revocation_tree)
+    '''Algorithms 7.1 and 7.2 for one request in one call: prove_statement(request_statement(...)). The request path
+    of the application calls the two steps apart, so that the requester signs the statement before it is proved.'''
+    return prove_statement(request_statement(consent, requester_did, purpose, context, scope, now_ts))
 
 
 def verify_decision(proof):

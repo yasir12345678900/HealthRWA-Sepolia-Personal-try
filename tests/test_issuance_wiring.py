@@ -18,6 +18,7 @@ from web3.logs import DISCARD
 from datetime import datetime, timedelta
 from types import SimpleNamespace
 import pytest
+from request_signing import submit_signed
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 TEST_KEY_LABEL = "halah issuance wiring test owner"            # the owner key is derived from this label (not a secret)
@@ -38,11 +39,12 @@ def app_test(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
-def wards(guardian_of):
+def wards(guardian_of, treating_clinician_of):
     """The demonstration guardians are also the guardians of the test patients (Algorithm 5.1, line 18). The tests of
-    this file name all five of them in G, the uncle included."""
+    this file name all five of them in G, the uncle included. The named clinician treats the test patient (D8)."""
     guardian_of(PATIENT, "did:patient:layan",
                 guardians=("did:parent:A", "did:parent:B", "did:parent:C", "did:parent:D", "did:parent:E"))
+    treating_clinician_of(PATIENT)
 
 
 @pytest.fixture()
@@ -643,10 +645,9 @@ def _approved_locally(guardians=("did:parent:A", "did:parent:B")):
 def _refused_while_pending(c):
     """A request on the consent is refused by VL with the pending code, and no proof is asked for."""
     from database import consent_db
-    from services import request_service
     record = consent_db.get(c.consent_id)
     m = _decision(record)
-    out = request_service.submit_request(record, CLINICIAN, ["Observation"], "Treatment", "AU")
+    out = submit_signed(record, CLINICIAN, ["Observation"], "Treatment")
     return (m["VA"], m["VL"], m["ALLOW"], m["DENY"]) == (True, False, False, ["TOKEN-PENDING"]) \
         and (out["outcome"], out["state"], out["failed_checks"]) == ("DENIED", "PENDING_TOKEN", ["VL"]) \
         and out["lifecycle"]["deny_code"] == "TOKEN-PENDING" and out["proof_error"] is None and out["verification"] is None

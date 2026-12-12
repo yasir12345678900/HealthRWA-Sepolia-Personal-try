@@ -17,6 +17,7 @@ import os, re, threading
 from datetime import datetime, timedelta
 from types import SimpleNamespace
 import pytest
+from request_signing import submit_signed
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 TEST_KEY_LABEL = "halah revocation wiring test owner"          # the owner key is derived from this label (not a secret)
@@ -44,6 +45,12 @@ def patients():
     list "My Consents" of a test shows the consents of that test."""
     import database.repository as repository
     return repository.SyntheaRepository(os.path.join(ROOT, "data", "synthea")).get_patient_dids()["DID"].tolist()[3:]
+
+
+@pytest.fixture(autouse=True)
+def treated(treating_clinician_of, patients):
+    """The named clinician treats the patients of these tests (decision D8: Treatment needs the claim)."""
+    treating_clinician_of(*patients)
 
 
 @pytest.fixture(scope="module")
@@ -144,14 +151,14 @@ def _source(patient_did, scope):
 
 
 def _ask(c, requester=CLINICIAN, scope=("Observation",), **kw):
-    """One request through the function the clinician screen calls."""
-    from services import request_service
-    return request_service.submit_request(c, requester, list(scope), "Treatment", "AU", **kw)
+    """One request through the function the clinician screen calls, prepared and signed by the requester first."""
+    return submit_signed(c, requester, list(scope), "Treatment", **kw)
 
 
 def _mock_verifier(chain, monkeypatch):
     """A wrapper whose Groth16 verifier is MockDecisionVerifier, and a prover that gives the one "proof" the mock accepts
-    for the public inputs of the request. It proves nothing: it lets a request be granted on chain without the circuit."""
+    for the public inputs of the signed statement. It proves nothing: it lets a request be granted on chain without the
+    circuit."""
     from eth_abi import encode
     from eth_utils import keccak
     from services import blockchain_service as bc, commitment_service as cs
@@ -160,17 +167,13 @@ def _mock_verifier(chain, monkeypatch):
     monkeypatch.setattr(bc, "verifier_client", lambda read_only=False: chain.v4.DecisionVerifierContract(
         w3=chain.w3, address=wrapper, private_key=None if read_only else chain.key, read_only=read_only))
 
-    def decision_proof(consent, requester_did, purpose, context, scope, now_ts):
-        roots = bc.token_client(read_only=True).read_roots()
-        tag, nonce = cs.request_tag(requester_did)
-        public = [int(now_ts), cs.role_code("doctor"), cs.purpose_code(purpose), cs.context_code(context), tag,
-                  roots["consent_root"], roots["revocation_root"]]
+    def prove_statement(statement):
+        public = [int(x) for x in statement["publicSignals"]]
         b, c = ((21, 22), (23, 24)), (31, 32)
         digest = keccak(encode(["uint256[7]", "uint256", "uint256[2][2]", "uint256[2]"], [public, 11, b, c]))
         return {"mode": "groth16", "circuit": "mock", "proof": ([int.from_bytes(digest, "big") % cs.FIELD, 11], [list(b[0]), list(b[1])], list(c)),
-                "publicSignals": [str(x) for x in public], "tag": str(tag),
-                "audit": {"requester_did": requester_did, "nonce": str(nonce), "tag": str(tag)}}
-    monkeypatch.setattr(bc, "decision_proof", decision_proof)
+                "publicSignals": [str(x) for x in public], "tag": statement["public"]["tag"], "audit": dict(statement["audit"])}
+    monkeypatch.setattr(bc, "prove_statement", prove_statement)
     return wrapper
 
 
@@ -727,10 +730,10 @@ def test_take_over_in_on_chain_mode_mints_the_reissue_on_consentsbtv4_and_revoke
     assert any(s.value == f"Consent re-issued to the patient: {new.consent_id} (guardian set: the patient, threshold 1)." for s in at.success)
     assert any(x.value == f"New token #{count + 1} minted in block {mint['block_number']} (tx {mint['tx_hash']}). "
                f"Old token revoked in block {revoke['block_number']} (tx {revoke['tx_hash']})." for x in at.caption)
-    # the decision rule allows the named clinician on the re-issued consent at the time of the chain
+    # the decision rule allows the named clinician on the re-issued consent at the time of the chain, for a request she signed
     t, _ = request_service.decision_time()
-    assert request_service.decide(new, CLINICIAN, ["Observation"], "Treatment", "AU", t["time"])["ALLOW"] is True
-    assert request_service.decide(old, CLINICIAN, ["Observation"], "Treatment", "AU", t["time"])["DENY"] == ["REVOKED"]
+    assert request_service.decide(new, CLINICIAN, ["Observation"], "Treatment", "AU", t["time"], signed=True)["ALLOW"] is True
+    assert request_service.decide(old, CLINICIAN, ["Observation"], "Treatment", "AU", t["time"], signed=True)["DENY"] == ["REVOKED"]
 
 
 def test_take_over_waits_in_on_chain_mode_until_the_token_of_the_old_consent_is_confirmed(app_test, onchain, patients):

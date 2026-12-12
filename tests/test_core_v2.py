@@ -774,3 +774,29 @@ def test_services_do_not_replace_the_names_the_interface_imports():
     for old in ("create_consent", "lifecycle_state", "evaluate_state", "guardian_approvals", "check_scope", "authorize",
                 "evaluate_allow", "ALLOWED_PURPOSES"):
         assert old in names
+
+
+# ---------------------------------------------------------------------------
+# The context and the purpose from the requester's credential (decision D8)
+# ---------------------------------------------------------------------------
+
+def test_requester_claims_give_the_context_of_vx_and_open_treatment_only_to_the_treating_clinician():
+    treating = {"role": "doctor", "context": "AU", "guardianOf": [], "treatingClinicianOf": [PATIENT]}
+    request = dict(request_purpose="Treatment", request_scope=["Observation"])
+    c = consent(jurisdiction="AU")
+    assert decide(c, "US", requester_claims=treating, **request)["ALLOW"] is True       # the typed context is not compared
+    m = decide(c, "AU", requester_claims=dict(treating, context="US"), **request)         # a credential issued for US
+    assert (m["ALLOW"], m["VX"], m["VU"], m["DENY"]) == (False, False, True, ["CONTEXT-MISMATCH"])
+    m = decide(c, "AU", requester_claims=dict(treating, context=None), **request)         # a credential without a context
+    assert (m["VX"], m["DENY"]) == (False, ["CONTEXT-MISMATCH"])
+    assert decide(consent(jurisdiction=""), requester_claims=dict(treating, context=None), **request)["VX"] is True
+    # Treatment needs the claim for the patient of the consent; another patient, or no claim, is refused with the purpose code
+    for claims in (dict(treating, treatingClinicianOf=["did:patient:someone-else"]), dict(treating, treatingClinicianOf=[]), {}):
+        m = decide(c, requester_claims=claims, **request)
+        assert m["VU"] is False and "PURPOSE-MISMATCH" in m["DENY"], claims
+    # another purpose keeps the rule without the claim
+    research = consent(jurisdiction="AU", purpose="Research")
+    m = decide(research, requester_claims=dict(treating, treatingClinicianOf=[]), request_purpose="Research", request_scope=["Observation"])
+    assert m["ALLOW"] is True
+    # without claims the rule is the rule of before: the context argument is compared and no claim is asked for
+    assert decide(c, "US", **request)["DENY"] == ["CONTEXT-MISMATCH"] and decide(c, "AU", **request)["ALLOW"] is True

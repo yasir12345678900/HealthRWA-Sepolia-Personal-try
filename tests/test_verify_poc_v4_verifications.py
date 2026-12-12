@@ -5,7 +5,7 @@ the proof read back from that transaction must hold against the Groth16 verifier
 The chain is an in-memory EVM with the real bytecode of blockchain/abi (no network, no Sepolia). The fixtures and the
 helpers are those of tests/test_verify_poc_v4.py. The granted request of these tests is verified by a wrapper whose
 Groth16 verifier is MockDecisionVerifier, which proves nothing."""
-from test_verify_poc_v4 import base, onchain, _granted, _issued, _ledger, _mock_verifier, _run      # fixtures and helpers
+from test_verify_poc_v4 import base, onchain, treated, _granted, _issued, _ledger, _mock_verifier, _run      # fixtures and helpers
 
 
 def test_verification_that_went_to_another_contract_than_the_configured_verifier_fails(onchain, monkeypatch):

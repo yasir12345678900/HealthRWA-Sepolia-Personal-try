@@ -13,7 +13,9 @@ verify_identity(did, role=None, now=None, patient=None)
                                           step requires, for a guardian match the ward claim to the patient of the
                                           consent (line 18), and record the evidence. Returns an IdentityResult, VALID or
                                           INVALID with one reason code, that can be passed as verify_did to evaluate_allow
-credential_claims(credential)          -> the claims beside role and organisation: guardianOf (the patients a guardian
+record_verification(result, record)    -> line 21 for a verification made without `record`, once the caller knows that
+                                          it enters the ledger (a signed access request)
+credential_claims(credential)         -> the claims beside role and organisation: guardianOf (the patients a guardian
                                           is the guardian of), context (the jurisdiction code of a clinician) and
                                           treatingClinicianOf (the patients a clinician treats), signed with the credential
 evidence_claims(claims, patient=None)  -> the claims as the evidence of line 21 keeps them: of guardianOf and
@@ -29,6 +31,12 @@ approval_typed_data(did, consent_id, commitment) -> the JSON a wallet signs (eth
 approval_verifier(consent)             -> the same check for one consent, as the verify_sig argument of evaluate_allow
 approval_check(consent)                -> the approval check that fits a stored record: over the commitment for an
                                           approval recorded with version 2, over the consent identifier for an older one
+request_typed_data(did, consent_id, scope, nonce, public_signals)
+                                       -> the access request a requester signs once (Algorithm 6.1, line 1): the
+                                          requester, the consent, the scope, the nonce of the tag and the seven public
+                                          inputs of the decision proof
+sign_request(did, typed_data) | recover_request_signer(typed_data, signature) | requester_address(did)
+verify_request_signature(did, typed_data, signature) -> bool  (ecrecover of the request == the key bound to did)
 refusal_words(result)                  -> a refused verification of Algorithm 5.1 in plain words, for a screen
 DEMO KEY MODEL: the guardian key is derived from its DID so the prototype can sign without wallets.
 In production the guardian's own wallet signs the SAME typed data; only verify_signature() is used.
@@ -45,9 +53,9 @@ verifier only needs the issuer's registered address (TRUSTED_ISSUERS). Like the 
 key can be reproduced from the source, so the credential check demonstrates the verification, not the secrecy of the
 issuer key. The claims guardianOf, context and treatingClinicianOf are attested by the same issuer, so the relationship
 of a guardian to a patient and of a clinician to a patient rests on that issuer. DID resolution is implemented for the
-did:key method, and the demonstration identifiers resolve through a local resolver. Proof that a requester controls
-the DID they enter (holder binding by challenge and response) is not implemented yet; a guardian shows control of a
-wallet key through the approval signature.
+did:key method, and the demonstration identifiers resolve through a local resolver. A guardian shows control of a
+wallet key through the approval signature, and a requester through the signature of each access request: the key of a
+did:key requester is the key of its identifier, and a demonstration identifier has the derived demonstration key.
 """
 import json
 import os
@@ -409,9 +417,8 @@ def sign_consent_v2(did, consent_id, commitment, signer=None, chain_id=None, act
     return sig, signer.address
 
 
-def recover_signer_v2(did, consent_id, commitment, signature, chain_id=None, action="APPROVE"):
-    """The recovery step of Algorithm 5.2: the address whose key signed this approval, or None when the approval or
-    the signature is malformed."""
+def _recover(signable, signature):
+    """The address whose key signed `signable`, or None when the signature is malformed."""
     try:
         if isinstance(signature, str):
             raw = bytes.fromhex(signature[2:] if signature[:2] in ("0x", "0X") else signature)
@@ -420,12 +427,22 @@ def recover_signer_v2(did, consent_id, commitment, signature, chain_id=None, act
         if len(raw) != 65:
             return None
         r, s = int.from_bytes(raw[:32], "big"), int.from_bytes(raw[32:64], "big")
-        # One approval has one encoding: the second signature that ECDSA allows for the same message (high s) is refused.
+        # One message has one encoding: the second signature that ECDSA allows for the same message (high s) is refused.
         if not (0 < r < _SECP256K1_N and 0 < s <= _SECP256K1_N // 2):
             return None
-        return Account.recover_message(_signable_v2(did, consent_id, commitment, chain_id, action), signature=raw)
+        return Account.recover_message(signable, signature=raw)
     except Exception:
         return None
+
+
+def recover_signer_v2(did, consent_id, commitment, signature, chain_id=None, action="APPROVE"):
+    """The recovery step of Algorithm 5.2: the address whose key signed this approval, or None when the approval or
+    the signature is malformed."""
+    try:
+        signable = _signable_v2(did, consent_id, commitment, chain_id, action)
+    except Exception:
+        return None
+    return _recover(signable, signature)
 
 
 def verify_signature_v2(did, consent_id=None, commitment=None, signature=None, address=None, chain_id=None, action="APPROVE",
@@ -497,6 +514,99 @@ def approval_check(consent, chain_id=None, allow_demo_key=True):
             return bool(getattr(consent, "revoked", False))
         return verify_signature(did, consent_id, signature)
     return verify
+
+
+# ---------------------------------------------------------------------------
+# EIP-712 access requests signed by the requester (Algorithm 6.1, line 1)
+# ---------------------------------------------------------------------------
+# The requester signs each request once (decision D5): the requester identifier, the consent identifier, the requested
+# scope, the fresh nonce of the request tag and the seven public inputs of the decision proof. The time t and the two
+# roots are read, and the nonce is drawn, before the signature, so the tag the requester signs is the tag that goes on
+# chain. The chain identifier is in the domain, where a wallet compares it with its network. The signature is kept in E
+# beside the nonce, so an auditor who opens the tag can also check that the requester asked for this access.
+REQUEST_DOMAIN = {"name": "HALAH Access Request", "version": "1"}
+# The public inputs, in the order of services/zk_decision_service.PUBLIC_SIGNALS (the circuit and the verifier contract).
+REQUEST_PUBLIC_INPUTS = ("t", "role", "purpose", "context", "tag", "consentRoot", "revocationRoot")
+REQUEST_TYPES = {"EIP712Domain": [{"name": "name", "type": "string"}, {"name": "version", "type": "string"},
+                                  {"name": "chainId", "type": "uint256"}],
+                 "AccessRequest": [{"name": "requester", "type": "string"}, {"name": "consentId", "type": "string"},
+                                   {"name": "scope", "type": "string[]"}, {"name": "nonce", "type": "uint256"}]
+                                  + [{"name": name, "type": "uint256"} for name in REQUEST_PUBLIC_INPUTS]}
+
+
+def _uint256(value):
+    """A value of the typed data as the decimal string of a number in 0 .. 2^256 - 1. Anything else raises ValueError."""
+    if isinstance(value, bool) or not isinstance(value, (int, str)):
+        raise ValueError("not a number: %r" % (value,))
+    number = int(value)
+    if not 0 <= number < 2 ** 256:
+        raise ValueError("a number of the request is outside 0 .. 2^256 - 1")
+    return str(number)
+
+
+def request_typed_data(requester_did, consent_id, scope, nonce, public_signals, chain_id=None):
+    """The typed data a requester signs for one access request: the requester identifier, the consent identifier, the
+    requested modules, the nonce of the request tag and the seven public inputs of the statement, given in their order
+    or by name. The dictionary is the JSON a wallet takes in eth_signTypedData_v4, so a wallet-held key and the test
+    harness sign the same bytes. A malformed value raises ValueError."""
+    if isinstance(public_signals, dict):
+        public_signals = [public_signals[name] for name in REQUEST_PUBLIC_INPUTS]
+    signals = list(public_signals)
+    if len(signals) != len(REQUEST_PUBLIC_INPUTS):
+        raise ValueError("a request carries the seven public inputs of its statement")
+    if not isinstance(scope, (list, tuple)) or not all(isinstance(m, str) for m in scope):
+        raise ValueError("the scope of a request is a list of module names")
+    chain = int(CHAIN_ID if chain_id is None else chain_id)
+    message = {"requester": str(requester_did), "consentId": str(consent_id), "scope": list(scope), "nonce": _uint256(nonce)}
+    message.update({name: _uint256(value) for name, value in zip(REQUEST_PUBLIC_INPUTS, signals)})
+    return {"types": {name: [dict(f) for f in fields] for name, fields in REQUEST_TYPES.items()},
+            "primaryType": "AccessRequest", "domain": dict(REQUEST_DOMAIN, chainId=chain), "message": message}
+
+
+def sign_request(requester_did, typed_data, signer=None):
+    """Sign the typed data of an access request. Returns (signature, signer address). `signer` (an eth_account
+    LocalAccount) stands for the requester's wallet. Without it the derived demonstration key signs, which is kept for
+    the automated test harness and the demonstration without a chain. A did:key requester has no derived key."""
+    if signer is None:
+        if str(requester_did).startswith("did:key:"):
+            raise ValueError("a did:key requester signs with the wallet that holds its key: pass it as signer")
+        signer = guardian_account(requester_did)
+    sig = signer.sign_message(encode_typed_data(full_message=typed_data)).signature.hex()
+    return (sig if sig.startswith("0x") else "0x" + sig), signer.address
+
+
+def recover_request_signer(typed_data, signature):
+    """The address whose key signed this access request, or None when the request or the signature is malformed."""
+    try:
+        signable = encode_typed_data(full_message=typed_data)
+    except Exception:
+        return None
+    return _recover(signable, signature)
+
+
+def requester_address(did, allow_demo_key=True):
+    """The address of the key bound to a requester identifier: for a did:key, the address of its secp256k1 key (None
+    for a key that is not secp256k1); for a demonstration identifier, the derived demonstration key, as the approvals
+    use it (test harness and demonstration only). allow_demo_key=False refuses the derived key."""
+    if str(did).startswith("did:key:"):
+        from services import did_resolver                     # imported here: did_resolver imports this module
+        try:
+            return did_resolver.ethereum_address(did_resolver.resolve(did))
+        except Exception:
+            return None
+    return guardian_address(did) if allow_demo_key and is_valid_did(did) else None
+
+
+def verify_request_signature(did, typed_data, signature, allow_demo_key=True):
+    """Algorithm 6.1, line 1: True only if `signature` is a signature of this access request by the key bound to the
+    requester identifier `did`, and the request names `did` as its requester."""
+    try:
+        named = typed_data["message"]["requester"]
+    except (KeyError, TypeError):
+        return False
+    expected = requester_address(did, allow_demo_key=allow_demo_key) if named == did else None
+    recovered = recover_request_signer(typed_data, signature) if expected else None
+    return recovered is not None and recovered.lower() == expected.lower()
 
 
 # ---------------------------------------------------------------------------
@@ -633,6 +743,23 @@ def verify_identity(did, role=None, now=None, credential=None, resolver=None, re
         except Exception:
             return finish(IdentityReason.EVIDENCE_NOT_RECORDED)
     # Line 22: return VALID.
+    return result
+
+
+def record_verification(result, record):
+    """Line 21 of Algorithm 5.1 for a verification made without `record`, once the caller knows that it enters the
+    ledger: the evidence of a VALID result is passed to `record`. Returns the result, or, when the evidence cannot be
+    recorded, the result INVALID with EVIDENCE_NOT_RECORDED, as verify_identity returns it. A result that is not
+    VALID is returned as it is: only a valid verification is recorded."""
+    if not result.valid or record is None:
+        return result
+    try:
+        record(dict(result.evidence))
+    except Exception:
+        reason = IdentityReason.EVIDENCE_NOT_RECORDED
+        evidence = dict(result.evidence, result=IdentityResult.INVALID, reason=reason)
+        return IdentityResult(result.did, result.role, IdentityResult.INVALID, reason, dict(result.checks),
+                              dict(result.claims), evidence)
     return result
 
 

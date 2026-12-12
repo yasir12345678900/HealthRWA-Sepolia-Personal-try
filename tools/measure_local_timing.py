@@ -11,7 +11,12 @@ Added for the thesis design: the identity verification of Algorithm 5.1 (one par
 signed over the consent commitment, and the request path of the clinician screen (identity, triggers, decision matrix,
 lifecycle check, the local proof and the release from a sealed copy) on a consent made for the measurement, with a
 ledger, a vault and a store of its own in memory. The chain is not used: the request path is timed in the mode without
-a chain, so the proof is the local one and no transaction is sent."""
+a chain, so the proof is the local one and no transaction is sent.
+2026-12-12: a request is signed by its requester before it is submitted (decision D5). The requests of the measurement
+are prepared and signed with the derived demonstration key before the timing starts, one for each timed submission, so
+the figure is still the submission of a request, which now checks its signature (Algorithm 6.1, line 1). The consent of
+the measurement is for a patient whom the requester's credential names as treated, since Treatment needs that claim
+(decision D8)."""
 import json, os, sys, time, statistics, datetime
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 os.chdir(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -49,7 +54,8 @@ if sd:
 # A consent made for the measurement, as the form and the guardian screen leave it: committed, approved by both
 # guardians over the commitment, with a token of the local ledger. Nothing of it is stored.
 _now = datetime.datetime.now()
-probe = create_consent("did:patient:timing", cons.requester_did, ["did:parent:A", "did:parent:B"], ["Observation"], "Treatment",
+_treated = identity_service.verify_identity(cons.requester_did, role="doctor").claims.get("treatingClinicianOf") or ["did:patient:timing"]
+probe = create_consent(_treated[0], cons.requester_did, ["did:parent:A", "did:parent:B"], ["Observation"], "Treatment",
                        (_now - datetime.timedelta(days=1)).isoformat(), (_now + datetime.timedelta(days=30)).isoformat(),
                        threshold=2, context="AU")
 commitment_service.commit_consent(probe)
@@ -71,9 +77,22 @@ class _Ledger:                                     # the rows of the measurement
 _vault = data_vault.DataVault(key_store.KeyStore(None), None)
 _vault.seal(probe, {"Observation": [{"code": "8302-2", "value": 170}]})
 _g0 = probe.guardian_dids[0]
-_request = lambda: request_service.submit_request(probe, probe.requester_did, ["Observation"], "Treatment", "AU",
-                                                  time=time_source.read_time(None), vault=_vault, audit=_Ledger(),
-                                                  save=lambda c: None)
+
+
+def _signed():
+    """One request prepared and signed by its requester (decision D5), with the demonstration key of this process."""
+    prepared = request_service.prepare_request(probe, probe.requester_did, ["Observation"], "Treatment",
+                                               time=time_source.read_time(None))
+    return prepared, identity_service.sign_request(probe.requester_did, prepared["typed_data"])[0]
+
+
+def _submit(prepared, signature):
+    return request_service.submit_request(probe, probe.requester_did, ["Observation"], "Treatment", prepared=prepared,
+                                          signature=signature, vault=_vault, audit=_Ledger(), save=lambda c: None)
+
+
+_requests = [_signed() for _ in range(N + 1)]                   # prepared and signed before the timing starts
+_request = lambda: _submit(*_requests.pop())                    # each signed request is submitted once
 assert _request()["outcome"] == "GRANTED"
 timing["identity_verification_algorithm_5_1_s"] = timed(lambda: identity_service.verify_identity(cons.requester_did, role="doctor"), N)
 timing["eip712_recover_over_commitment_s"] = timed(lambda: identity_service.verify_signature_v2(

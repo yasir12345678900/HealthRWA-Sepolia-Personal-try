@@ -1,6 +1,7 @@
 """App-level checks with Streamlit's test runner (no browser): the patient form and the clinician screen."""
 import os, shutil, tempfile
 import pytest
+from request_signing import sign_on_screen
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -63,11 +64,12 @@ def test_patient_form_refuses_a_guardian_of_another_child_for_layan(app_test):
     assert consent_db.get(cid).patient_did == LAYAN
 
 
-def test_doctor_screen_refuses_another_doctor_and_records_it(app_test):
+def test_doctor_screen_refuses_another_doctor_and_records_it(app_test, treating_clinician_of):
     from database import consent_db, audit_db
     from services.consent_service import create_consent
     from services.identity_service import sign_consent
     from datetime import datetime, timedelta
+    treating_clinician_of("did:patient:x")                            # Treatment needs the treating-clinician claim (D8)
     c = create_consent("did:patient:x", "did:hospital:001", ["did:parent:A", "did:parent:B"], ["Observation"], "Treatment",
                        (datetime.now() - timedelta(days=1)).isoformat(), (datetime.now() + timedelta(days=30)).isoformat())
     for g in c.guardian_dids:
@@ -86,6 +88,7 @@ def test_doctor_screen_refuses_another_doctor_and_records_it(app_test):
     [t for t in at.text_input if t.label == "Your Clinician DID (requester)"][0].set_value("did:hospital:001").run()
     assert not any("(VI) failed" in e.value for e in at.error)
     assert any(s.value == "Authorised Data Scope" for s in at.subheader)
+    sign_on_screen(at)                                                # the request is signed with her key (D5)
     [b for b in at.button if b.label.startswith("Request Data Access")][0].click().run()     # no module selected
     rows = [e for e in audit_db.get() if e["consent_id"] == c.consent_id and e["action"] == "DATA_ACCESS"]
     assert rows[-1]["result"] == "DENIED" and rows[-1]["metadata"]["deny_code"] == "OUT-OF-SCOPE"     # the empty scope
