@@ -959,21 +959,33 @@ def test_refusal_of_the_verifier_contract_is_named_in_its_own_words_and_nothing_
     assert _code_fields(out["audit_event"]) == []
 
 
-def test_request_at_the_local_token_is_refused_naming_the_proof(app_test, onchain):
+def test_request_at_the_local_token_is_refused_by_vl_until_the_receipt_of_the_mint_is_confirmed(app_test, onchain, monkeypatch):
+    """Decision D9: in on-chain mode the consent becomes ACTIVE when the receipt of its mint is confirmed. With the local
+    identifier alone it is PENDING_TOKEN, and a request is refused by VL with the pending code, before any proof."""
+    from services import request_service, state_service
     c = _consent()                                                    # the threshold is met and the mint is not confirmed yet
     blocks = onchain.w3.eth.block_number
+    proofs = []
+    monkeypatch.setattr(request_service, "_decision_proof", lambda *a: proofs.append(a))
     at = _clinician_screen(app_test, c.consent_id)
-    assert _failed(at) == []
+    assert _failed(at) == ["VL"] and _matrix(at)["VA"] == "PASS"
+    assert any(e.value == "Consent is not active. Current state: PENDING_TOKEN" for e in at.error)
     at = _submit(_declare(at, scope=["Observation"]))
-    assert any(e.value == "Access Denied. Failed checks: proof." + RECORDED for e in at.error)
-    assert any(x.value == "No proof could be made: the token of this consent is not confirmed on chain yet. "
-               "Repeat the request when the anchoring is confirmed." for x in at.caption)
-    _, access = _last(c.consent_id)
+    assert any(e.value == "Access Denied. Failed checks: VL. Consent state: PENDING_TOKEN." + RECORDED for e in at.error)
+    assert not any(x.value.startswith("No proof could be made") for x in at.caption)
+    check, access = _last(c.consent_id)
     m = access["metadata"]
-    assert access["result"] == "DENIED" and m["failed_checks"] == ["proof"] and m["deny_code"] is None and m["modules_released"] == []
-    assert m["proof_reference"] == {"reference": {"error": "the token of this consent is not confirmed on chain yet", "predicates": ["ISSUED"]}}
-    assert m["time_source"] == "block-timestamp" and m["zk_proof_verified"] is False
-    assert onchain.w3.eth.block_number == blocks                      # nothing was sent
+    assert check["result"] == "PENDING_TOKEN" and "PENDING_TOKEN" in check["metadata"]["lifecycle"]["reason"]
+    assert access["result"] == "DENIED" and m["failed_checks"] == ["VL"] and m["deny_code"] is None and m["modules_released"] == []
+    assert m["proof_reference"] is None and m["time_source"] == "block-timestamp"
+    out = _ask(c, source=_source)
+    assert out["state"] == "PENDING_TOKEN" and out["failed_checks"] == ["VL"] and out["lifecycle"]["deny_code"] == "TOKEN-PENDING"
+    assert request_service.decide(c, CLINICIAN, ["Observation"], "Treatment", "AU", out["time"]["time"])["DENY"] == ["TOKEN-PENDING"]
+    assert proofs == [] and onchain.w3.eth.block_number == blocks     # no proof was asked for and nothing was sent
+    # the receipt of the mint is confirmed: the record holds the token number with its per-consent address
+    _anchored(c)
+    assert state_service.lifecycle_state(c, out["time"]["time"]) == "ACTIVE"
+    assert _failed(_clinician_screen(app_test, c.consent_id)) == []
 
 
 def test_request_is_refused_naming_the_proof_when_the_circuit_is_not_built(onchain, monkeypatch):

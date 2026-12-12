@@ -130,7 +130,9 @@ def test_two_approvals_reach_the_threshold_and_start_anchoring_once(app_test, an
     stored = _stored(c.consent_id)
     assert stored["signatures"] == ["did:parent:A", "did:parent:B"] and stored["token_id"] == f"SBT-LOCAL-{c.consent_id[:8]}"
     assert anchor_calls == [c.consent_id]
-    # the page of the approval that reaches the threshold shows the token and the state of the record at that moment
+    # the page of the approval that reaches the threshold shows the token and the state of the record at that moment.
+    # This is demo mode, which keeps the rule of the build: the local identifier issues the consent. In on-chain mode
+    # the consent stays PENDING_TOKEN until the receipt of the mint is confirmed (tests/test_issuance_wiring.py).
     assert any("[SBT MINTED - LOCAL LEDGER]" in m.value for m in at.markdown)
     assert _state_lines(at) == ["Found consent for Patient: `did:patient:x` (state: ACTIVE)"]
 

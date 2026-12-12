@@ -2,8 +2,9 @@
 # Consent State Machine for HALAH
 History Access Link for Authorised Healthcare Version 1
 Authors: Charles, Yasir, Daniel, Kejia, Yasmin, Farookh
-Date: 2026-06-22, 2026-08-01, 2026-10-11, 2026-11-11
+Date: 2026-06-22, 2026-08-01, 2026-10-11, 2026-11-11, 2026-12-12
 '''
+import os
 from datetime import datetime
 # guardian_approvals is not used below any more. It stays in this import because the interface and the tools
 # have been able to import it from this module.
@@ -24,7 +25,7 @@ TERMINAL_STATES = ("EXPIRED", "REVOKED")
 TRANSITION_POLICY = {
     "CREATED": ("PENDING_SIGNATURE", "REVOKED"),
     "PENDING_SIGNATURE": ("PENDING_TOKEN", "REVOKED"),                             # the threshold N is reached
-    "PENDING_TOKEN": ("NOT_STARTED", "ACTIVE", "SUSPENDED", "EXPIRED", "REVOKED"),  # the token is recorded
+    "PENDING_TOKEN": ("NOT_STARTED", "ACTIVE", "SUSPENDED", "EXPIRED", "REVOKED"),  # the token is confirmed
     "NOT_STARTED": ("ACTIVE", "SUSPENDED", "REVOKED"),                             # the window opens
     "ACTIVE": ("SUSPENDED", "EXPIRED", "REVOKED"),
     "SUSPENDED": ("ACTIVE", "EXPIRED", "REVOKED"),                                 # the trigger or the transition is met
@@ -54,6 +55,37 @@ def reentry_refused(recorded, derived):
     """True when the consent was recorded as EXPIRED or REVOKED and the state derived now is one that the policy
     does not let it reach. This is the check that no REVOKED or EXPIRED consent re-enters ACTIVE."""
     return recorded in TERMINAL_STATES and not state_reachable(recorded, derived)
+
+
+# The setting that names ConsentSBTv4. With it a chain holds the tokens of the consents (on-chain mode).
+ONCHAIN_SETTING = "CONTRACT_V4_ADDRESS"
+
+
+def onchain_mode():
+    """ConsentSBTv4 is configured. The setting is read, not the key of the signer, so that the application, the
+    run tool and the read-only tools, which hold no key, derive the same state from the same record."""
+    return bool(os.environ.get(ONCHAIN_SETTING))
+
+
+def chain_token_recorded(consent):
+    """The record holds a token of ConsentSBTv4: an on-chain token number SBT-<n> with its per-consent address.
+    Only a confirmed mint writes the two (the anchoring job on a receipt of status 1, or the lookup that finds the
+    mint by the commitment of the record)."""
+    token = str(getattr(consent, "token_id", None) or "")
+    return token.startswith("SBT-") and token[4:].isdigit() and bool(getattr(consent, "token_address", None))
+
+
+def token_confirmed(consent):
+    """The token condition of the lifecycle (Algorithm 5.3, thesis Section 5.2.3). In on-chain mode the consent
+    becomes ACTIVE when the receipt of its mint is confirmed: the local identifier that the Guardian screen records
+    at the N-th approval is the record that the mint was submitted, and it does not issue the consent. Until the
+    receipt is confirmed the consent stays PENDING_TOKEN, and a request is refused by VL. A raised, reverted or
+    missing receipt leaves it there.
+    Demo mode (no chain configured) keeps the rule of the build: no receipt can come, so the local identifier
+    issues the consent. The older ConsentSBTv3 mode follows the same rule."""
+    if not getattr(consent, "token_id", None):
+        return False
+    return chain_token_recorded(consent) or not onchain_mode()
 
 
 def _local(moment):
@@ -98,7 +130,8 @@ def suspension_codes(consent, now=None):
 def lifecycle_state(consent, now=None):
     """The consent's lifecycle state at `now`, without changing the consent (used by VL).
     The state is derived from the distinct approvals of members of G, the token identifier, the revocation flag,
-    the triggers, the transitions and the time (thesis Section 6.4.1). SUSPENDED is the state of a consent that
+    the triggers, the transitions and the time (thesis Section 6.4.1). In on-chain mode the token counts once the
+    receipt of its mint is confirmed (token_confirmed). SUSPENDED is the state of a consent that
     would be ACTIVE and has a trigger that is not satisfied or a transition that is due and not done.
     The state recorded in the consent (written by evaluate_state) is read as well: a consent recorded as REVOKED
     or EXPIRED keeps that state, whatever its other fields say now. A consent without triggers and transitions
@@ -118,7 +151,9 @@ def lifecycle_state(consent, now=None):
     # count distinct approvals from members of G only, as in the decision function, against the threshold N (k-of-n)
     if not threshold_met(consent):
         state = "PENDING_SIGNATURE"
-    elif not consent.token_id:
+    elif not token_confirmed(consent):
+        # the threshold is met and no confirmed token is recorded: in on-chain mode this is the interval between
+        # the N-th approval and the receipt of the mint, and the time after a failed mint
         state = "PENDING_TOKEN"
     elif now < start:
         state = "NOT_STARTED"

@@ -94,21 +94,59 @@ def render_onchain_mint(consent, audit_db):
     return r
 
 
+def _no_mint_here():
+    """True, with the line the screen shows, when no mint can be submitted from here. ConsentSBTv4 configured without
+    the key that signs its mints is not demo mode: the consent waits for a mint that this application cannot send."""
+    if bc.onchain_enabled():
+        return False
+    from services import state_service
+    if state_service.onchain_mode():
+        st.warning("ConsentSBTv4 is configured without the key that signs its mints: the mint is not submitted from "
+                   "here, and the consent stays PENDING_TOKEN until its receipt is confirmed.")
+    else:
+        st.caption("Demo mode - on-chain anchoring skipped")
+    return True
+
+
+def _render_job(job):
+    """The state of an anchoring job, as the Guardian screen shows it."""
+    from services import state_service
+    if job.get("status") == "running":
+        st.info(f"Anchoring on {network_label()} in the background (15-30 s). You may navigate away - the result is written to the ledger automatically. Refresh or open Auditor to see it."
+                + (" The consent stays PENDING_TOKEN until the receipt of the mint is confirmed." if state_service.onchain_mode() else ""))
+    elif job.get("status") == "done":
+        r = job["result"]
+        if job.get("found_on_chain"):
+            st.success(f"The mint is on {network_label()} already: token #{r.get('token_id')} - block {r.get('block_number')} - "
+                       "found by the commitment of the record and recorded. No new mint was sent.")
+        else:
+            st.success(f"On-chain anchor confirmed - token #{r.get('token_id')} - block {r.get('block_number')}")
+        if has_explorer() and r.get("explorer_tx"):
+            st.markdown(f"[View transaction on Etherscan]({r.get('explorer_tx')})")
+        elif r.get("tx_hash"):
+            st.caption(f"Tx {r.get('tx_hash')}")
+    elif job.get("status") == "failed":
+        st.warning(f"On-chain anchoring failed: {job.get('error')}"
+                   + (" The consent stays PENDING_TOKEN." if state_service.onchain_mode() else ""))
+    return job
+
+
 def render_onchain_anchor_async(consent, audit_db, consent_db):
+    """The mint of Algorithm 5.3, submitted at the N-th approval as a background job."""
     from services import anchor_service
-    if not bc.onchain_enabled():
-        st.caption("Demo mode - on-chain anchoring skipped"); return None
+    if _no_mint_here():
+        return None
     job = anchor_service.job_status(consent.consent_id)
     if job is None or job.get("status") == "failed":
         job = anchor_service.anchor_async(consent, audit_db, consent_db)
-    if job.get("status") == "running":
-        st.info(f"Anchoring on {network_label()} in the background (15-30 s). You may navigate away - the result is written to the ledger automatically. Refresh or open Auditor to see it.")
-    elif job.get("status") == "done":
-        r = job["result"]; st.success(f"On-chain anchor confirmed - token #{r.get('token_id')} - block {r.get('block_number')}")
-        if has_explorer():
-            st.markdown(f"[View transaction on Etherscan]({r.get('explorer_tx')})")
-        else:
-            st.caption(f"Tx {r.get('tx_hash')}")
-    elif job.get("status") == "failed":
-        st.warning(f"On-chain anchoring failed: {job.get('error')}")
-    return job
+    return _render_job(job)
+
+
+def render_anchor_again(consent, audit_db, consent_db):
+    """The button "Anchor on <network> now" of the Guardian screen: the mint submitted again. With ConsentSBTv4 the
+    chain is asked first for the token of the commitment of the record (anchor_service.anchor_again): a token that is
+    found is recorded, and only when none is found is the mint sent."""
+    from services import anchor_service
+    if _no_mint_here():
+        return None
+    return _render_job(anchor_service.anchor_again(consent, audit_db, consent_db))

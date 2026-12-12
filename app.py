@@ -533,7 +533,8 @@ if role == "Guardian":
         elif len(guardian_approvals(consent)) >= consent.threshold and not getattr(consent, "revoked", False):
             # (a revoked consent is not anchored again: its revocation deleted the link to the token)
             st.warning(f"Threshold {len(guardian_approvals(consent))}/{consent.threshold} reached but NOT anchored on {onchain_ui.network_label()} yet (token: {consent.token_id or '-'}). "
-                       "Click below and wait ~30 s without touching anything.")
+                       + ("The consent stays PENDING_TOKEN until the receipt of its mint is confirmed. " if onchain_mode() else "")
+                       + "Click below and wait ~30 s without touching anything.")
             _c1, _c2 = st.columns(2)
             if _c1.button(f"Sync from {onchain_ui.network_label()} (find existing mint)", key=f"sync_{consent.consent_id}"):
                 from services import anchor_service
@@ -548,13 +549,17 @@ if role == "Guardian":
                 except Exception as _e:
                     st.warning(f"Sync failed: {_e}")
             if _c2.button(f"Anchor on {onchain_ui.network_label()} now (background)", type="primary", key=f"anchor_{consent.consent_id}"):
-                onchain_ui.render_onchain_anchor_async(consent, audit_db, consent_db)
+                # a mint submitted again: the chain is asked first for the token of the commitment (decision D9)
+                onchain_ui.render_anchor_again(consent, audit_db, consent_db)
             from services import anchor_service as _as
             _j = _as.job_status(consent.consent_id)
             if _j and _j.get("status") == "done":
                 st.success(f"Anchored - token #{_j['result'].get('token_id')} block {_j['result'].get('block_number')}")
             elif _j and _j.get("status") == "running":
                 st.info("Anchoring in progress - refresh in ~30 s.")
+            elif _j and _j.get("status") == "failed":
+                # a raised, reverted or missing receipt: the failure is in the ledger and the consent stays pending
+                st.warning(f"The last mint of this consent was not confirmed: {_j.get('error')}.")
         did = st.selectbox("Select Your Guardian DID Identity", consent.guardian_dids)
 
         if st.button("Sign Consent via VC"):
@@ -644,8 +649,11 @@ if role == "Guardian":
             st.success(f"Guardian identity and credential verified; EIP-712 signature{_over} verified (signer {_addr[:10]}...). Multi-sig: {len(guardian_approvals(consent))}/{consent.threshold}")
 
             # 如果多签满足阈值，铸造SBT令牌
-            # The threshold N decides activation (Algorithm 5.2): the N-th distinct valid approval from a member
-            # of G issues the consent. A later approval is recorded and mints nothing, and a revoked consent is
+            # The threshold N decides issuance (Algorithm 5.2): the N-th distinct valid approval from a member of G
+            # submits the mint. The local identifier and its MINT_SBT row are the record that the mint was
+            # submitted. In on-chain mode the consent stays PENDING_TOKEN until the receipt of the mint is confirmed
+            # (decision D9, state_service.token_confirmed). In demo mode no receipt can come, and the local identifier
+            # issues the consent as before. A later approval is recorded and mints nothing, and a revoked consent is
             # not issued.
             if threshold_met(consent) and not consent.token_id and lifecycle_state(consent) != "REVOKED":
                 consent.token_id = f"SBT-LOCAL-{consent.consent_id[:8]}"
@@ -668,14 +676,24 @@ if role == "Guardian":
                     data_vault.default_vault().seal_from_source(consent, repo.query_patient)
                 except Exception:
                     pass
-                st.balloons()
-                st.markdown(f"""
-                <div class="blockchain-badge" style="border-left-color: #00f5d4;">
-                    <b>[SBT MINTED - LOCAL LEDGER]</b><br>
-                    • <b>Soulbound Token ID:</b> {consent.token_id}<br>
-                    • <b>Status:</b> {len(guardian_approvals(consent))}/{consent.threshold} guardian approval reached - on-chain anchoring result shown below.
-                </div>
-                """, unsafe_allow_html=True)
+                if onchain_mode():
+                    # nothing is minted yet: the token exists once the receipt of the mint is confirmed
+                    st.markdown(f"""
+                    <div class="blockchain-badge" style="border-left-color: #00f5d4;">
+                        <b>[THRESHOLD REACHED - MINT SUBMITTED]</b><br>
+                        • <b>Local identifier:</b> {consent.token_id} (the record that the mint was submitted)<br>
+                        • <b>Status:</b> {len(guardian_approvals(consent))}/{consent.threshold} guardian approval reached - the consent stays PENDING_TOKEN until the receipt of the mint on {onchain_ui.network_label()} is confirmed, and until then a request is refused.
+                    </div>
+                    """, unsafe_allow_html=True)
+                else:
+                    st.balloons()
+                    st.markdown(f"""
+                    <div class="blockchain-badge" style="border-left-color: #00f5d4;">
+                        <b>[SBT MINTED - LOCAL LEDGER]</b><br>
+                        • <b>Soulbound Token ID:</b> {consent.token_id}<br>
+                        • <b>Status:</b> {len(guardian_approvals(consent))}/{consent.threshold} guardian approval reached - on-chain anchoring result shown below.
+                    </div>
+                    """, unsafe_allow_html=True)
                 onchain_ui.render_onchain_anchor_async(consent, audit_db, consent_db)
             elif len(guardian_approvals(consent)) > consent.threshold:
                 st.caption("The threshold was reached before this approval: it is recorded, and no new token is minted.")

@@ -30,7 +30,7 @@ DENY_CODES = (DENY_OUT_OF_SCOPE, DENY_PURPOSE_MISMATCH, DENY_CONTEXT_MISMATCH, D
 # never has an empty list of codes.
 DENY_IDENTITY_INVALID = "IDENTITY-INVALID"        # VI: requester, credential, named clinician or an approval signature
 DENY_APPROVAL_PENDING = "APPROVAL-PENDING"        # VA: fewer than N distinct approvals from members of G
-DENY_TOKEN_PENDING = "TOKEN-PENDING"              # VL: PENDING_TOKEN, the threshold is met and no token is recorded yet
+DENY_TOKEN_PENDING = "TOKEN-PENDING"              # VL: PENDING_TOKEN, the threshold is met and no confirmed token yet
 DENY_RECORD_INVALID = "RECORD-INVALID"            # the window cannot be read or the state cannot be derived (fail closed)
 DENY_TRANSITION_NOT_PERMITTED = "TRANSITION-NOT-PERMITTED"   # Algorithm 6.2, lines 16 to 20 (a requested transition)
 DENY_CODES_OTHER = (DENY_IDENTITY_INVALID, DENY_APPROVAL_PENDING, DENY_TOKEN_PENDING, DENY_RECORD_INVALID,
@@ -191,7 +191,8 @@ def _decide(consent, context, now, verify_sig, verify_did, requester_did, reques
         deny.extend(state_codes)
     elif not vt:
         deny.append(window_code)
-    # A consent that is not issued yet: the threshold is not met (VA), or it is met and the token is not recorded.
+    # A consent that is not issued yet: the threshold is not met (VA), or it is met and the token is not confirmed
+    # (in on-chain mode, the receipt of the mint is not confirmed yet: state_service.token_confirmed).
     if not met:
         deny.append(DENY_APPROVAL_PENDING)
     elif state == "PENDING_TOKEN":

@@ -4,6 +4,10 @@ A1 the guardian is verified with Algorithm 5.1 before an approval is accepted, a
 A2 the approval is an EIP-712 signature over the consent commitment c, not over the consent identifier.
 A3 the threshold N decides activation: the N-th distinct valid approval from a member of G reaches it.
 A4 the mint is the mint of ConsentSBTv4: a per-consent address and the commitment, nothing else, as a background job.
+   Decision D9: in on-chain mode the consent becomes ACTIVE when the receipt of its mint is confirmed. From the N-th
+   approval to the receipt it is PENDING_TOKEN and a request is refused by VL. A raised, reverted or missing receipt
+   is recorded and leaves it pending, and "Anchor now" looks for the commitment on chain before it submits again.
+   (The tests of A3 run in demo mode, which keeps the rule of the build: the local identifier issues the consent.)
 E  the deployment command deploys the four contracts, reads them back and writes their addresses into the env file.
 
 The chain is an in-memory EVM with the real bytecode of blockchain/abi (no network, no Sepolia). The key of the owner is
@@ -621,6 +625,175 @@ def test_sync_finds_a_consentsbtv4_token_by_the_commitment_of_the_record(app_tes
     assert row["metadata"]["reconciled_from_chain"] is True and row["metadata"]["token_id"] == sent["token_id"]
     assert anchor_service.reconcile(consent_db.get(c.consent_id), audit_db, consent_db)["status"] == "already"
     assert len(_rows(c.consent_id, "ONCHAIN_MINT")) == 1
+
+
+def _approved_locally(guardians=("did:parent:A", "did:parent:B")):
+    """A consent as the Guardian screen leaves it at the N-th approval: committed, approved over the commitment, and
+    with the local identifier, the record that the mint was submitted."""
+    from database import consent_db
+    from services import identity_service as ids
+    c = _consent(list(guardians), threshold=len(guardians))
+    for g in c.guardian_dids:
+        sig, addr = ids.sign_consent_v2(g, c.consent_id, c.commitment)
+        c.signatures.append(g); c.signature_data[g] = {"scheme": "EIP-712", "version": 2, "signer": addr, "signature": sig}
+    c.token_id = f"SBT-LOCAL-{c.consent_id[:8]}"; consent_db.save(c)
+    return c
+
+
+def _refused_while_pending(c):
+    """A request on the consent is refused by VL with the pending code, and no proof is asked for."""
+    from database import consent_db
+    from services import request_service
+    record = consent_db.get(c.consent_id)
+    m = _decision(record)
+    out = request_service.submit_request(record, CLINICIAN, ["Observation"], "Treatment", "AU")
+    return (m["VA"], m["VL"], m["ALLOW"], m["DENY"]) == (True, False, False, ["TOKEN-PENDING"]) \
+        and (out["outcome"], out["state"], out["failed_checks"]) == ("DENIED", "PENDING_TOKEN", ["VL"]) \
+        and out["lifecycle"]["deny_code"] == "TOKEN-PENDING" and out["proof_error"] is None and out["verification"] is None
+
+
+def test_consent_is_pending_token_from_the_nth_approval_to_the_receipt_and_active_after_it(app_test, onchain, monkeypatch):
+    """Decision D9 (thesis Section 5.2.3): the consent becomes ACTIVE when the receipt of its mint is confirmed. Between
+    the N-th approval and the receipt it is PENDING_TOKEN, the screen says that the mint is submitted, not that a token
+    is minted, and a request is refused by VL with the pending code."""
+    from database import consent_db
+    from services import blockchain_service as bc, state_service
+    c = _consent(["did:parent:A", "did:parent:B"])
+    gate, mint = threading.Event(), bc.mint_consent
+
+    def held_mint(consent):                                           # the receipt of the mint has not come back yet
+        gate.wait(60)
+        return mint(consent)
+    monkeypatch.setattr(bc, "mint_consent", held_mint)
+    at = _approve(_approve(_guardian_screen(app_test, c.consent_id), "did:parent:A"), "did:parent:B")
+    assert not at.error and any("Multi-sig: 2/2" in s.value for s in at.success)
+    assert [i.value for i in at.info if i.value.startswith("Found consent for Patient")] == \
+        [f"Found consent for Patient: `{PATIENT}` (state: PENDING_TOKEN)"]
+    (badge,) = [m.value for m in at.markdown if "[THRESHOLD REACHED - MINT SUBMITTED]" in m.value]
+    assert "stays PENDING_TOKEN until the receipt of the mint" in badge and "ACTIVE" not in badge
+    assert not any("[SBT MINTED" in m.value for m in at.markdown)
+    assert any("Anchoring on" in i.value and "PENDING_TOKEN until the receipt" in i.value for i in at.info)
+    stored = _stored(c.consent_id)
+    assert stored["token_id"] == f"SBT-LOCAL-{c.consent_id[:8]}" and not stored["token_address"]
+    assert len(_rows(c.consent_id, "MINT_SBT")) == 1 and not _rows(c.consent_id, "ONCHAIN_MINT")   # the mint is submitted
+    assert onchain.token.consent_count() == 0
+    blocks = onchain.w3.eth.block_number
+    assert _refused_while_pending(c) and onchain.w3.eth.block_number == blocks                     # nothing was sent for it
+    # the receipt is confirmed: the record holds the token number with its per-consent address
+    gate.set()
+    _wait_for_anchor(c.consent_id)
+    stored = _stored(c.consent_id)
+    assert stored["token_id"] == "SBT-1" and onchain.Web3.is_checksum_address(stored["token_address"])
+    assert [r["result"] for r in _rows(c.consent_id, "ONCHAIN_MINT")] == ["SUCCESS"]
+    record = consent_db.get(c.consent_id)
+    assert state_service.lifecycle_state(record) == "ACTIVE" and _decision(record)["ALLOW"] is True
+    at = _guardian_screen(app_test, c.consent_id)
+    assert any(i.value == f"Found consent for Patient: `{PATIENT}` (state: ACTIVE)" for i in at.info)
+    assert any(f"Already anchored on chain {onchain.chain_id} - token #1" in s.value for s in at.success)
+
+
+@pytest.mark.parametrize("failure", ["raised", "reverted", "no receipt"])
+def test_failed_mint_leaves_the_consent_pending_and_anchor_now_looks_on_chain_before_it_submits_again(app_test, onchain, monkeypatch, failure):
+    """Decision D9: a raised submission, a reverted receipt and a missing receipt are recorded FAILED and leave the
+    consent PENDING_TOKEN. "Anchor now" asks the chain for the token of the commitment first and records what it found.
+    A mint that is on chain, whose receipt was lost, is recorded without a second transaction. Otherwise the mint is
+    submitted again. The consent is ACTIVE once its token is recorded."""
+    from web3.exceptions import TimeExhausted
+    from database import audit_db, consent_db
+    from services import anchor_service, blockchain_service as bc, state_service
+    c = _approved_locally()
+    mint, owner, wait = bc.mint_consent, bc.token_client, onchain.w3.eth.wait_for_transaction_receipt
+    if failure == "raised":
+        def down(consent):
+            raise RuntimeError("rpc down")
+        monkeypatch.setattr(bc, "mint_consent", down)
+    elif failure == "reverted":
+        # sent from a key that does not own the contract, with a gas limit: mined, and reverted on chain
+        stranger = onchain.Web3.keccak(text=TEST_KEY_LABEL + " stranger")
+        onchain.w3.eth.send_transaction({"from": onchain.w3.eth.accounts[0], "value": 10 ** 18, "gas": 21000,
+                                         "to": onchain.w3.eth.account.from_key(stranger).address})
+        monkeypatch.setattr(bc, "token_client", lambda read_only=False: owner(read_only=True) if read_only else
+                            onchain.v4.ConsentContractV4(w3=onchain.w3, address=onchain.stack["token"], private_key=stranger,
+                                                         gas_limit=1_000_000))
+    else:
+        def lost(tx_hash, timeout=120, poll_latency=0.1):              # the transaction is mined, its receipt never comes back
+            raise TimeExhausted(f"Transaction {onchain.Web3.to_hex(tx_hash)} is not in the chain after {timeout} seconds")
+        monkeypatch.setattr(onchain.w3.eth, "wait_for_transaction_receipt", lost)
+    job = anchor_service.anchor_async(consent_db.get(c.consent_id), audit_db, consent_db)
+    _wait_for_anchor(c.consent_id)
+    assert job["status"] == "failed"
+    (row,) = _rows(c.consent_id, "ONCHAIN_MINT")
+    assert row["result"] == "FAILED" and row["metadata"]["error"] == job["error"]
+    expected = {"raised": "rpc down", "reverted": "the mint transaction reverted (receipt status 0)",
+                "no receipt": "is not in the chain after 240 seconds"}[failure]
+    assert expected in job["error"]
+    if failure == "reverted":
+        assert onchain.w3.eth.get_transaction_receipt(row["tx_hash"])["status"] == 0
+    assert onchain.token.consent_count() == (1 if failure == "no receipt" else 0)
+    stored = _stored(c.consent_id)
+    assert stored["token_id"] == f"SBT-LOCAL-{c.consent_id[:8]}" and not stored["token_address"]
+    assert state_service.lifecycle_state(consent_db.get(c.consent_id)) == "PENDING_TOKEN" and _refused_while_pending(c)
+    # the Guardian screen names the state and the failure, and offers the anchoring again
+    at = _guardian_screen(app_test, c.consent_id)
+    assert any(i.value == f"Found consent for Patient: `{PATIENT}` (state: PENDING_TOKEN)" for i in at.info)
+    assert any("reached but NOT anchored" in w.value and "stays PENDING_TOKEN" in w.value for w in at.warning)
+    assert any(w.value == f"The last mint of this consent was not confirmed: {job['error']}." for w in at.warning)
+    monkeypatch.setattr(bc, "mint_consent", mint)                    # the endpoint answers again
+    monkeypatch.setattr(bc, "token_client", owner)
+    monkeypatch.setattr(onchain.w3.eth, "wait_for_transaction_receipt", wait)
+    blocks = onchain.w3.eth.block_number
+    [b for b in at.button if b.label.startswith("Anchor on")][0].click().run()
+    (lookup,) = _rows(c.consent_id, "ONCHAIN_LOOKUP")
+    assert lookup["metadata"]["before"] == "resubmission" and lookup["tx_hash"] is None
+    if failure == "no receipt":
+        # the mint is on chain: it is found by the commitment of the record and recorded, and nothing is sent
+        assert lookup["result"] == "FOUND" and lookup["metadata"]["token_id"] == 1
+        assert any(s.value.startswith(f"The mint is on chain {onchain.chain_id} already: token #1") for s in at.success)
+        assert onchain.w3.eth.block_number == blocks and onchain.token.consent_count() == 1
+        assert _rows(c.consent_id, "ONCHAIN_MINT")[-1]["metadata"]["reconciled_from_chain"] is True
+    else:
+        # nothing is on chain: the mint is submitted again
+        assert lookup["result"] == "NOT_FOUND" and lookup["metadata"]["token_id"] is None
+        assert any("Anchoring on" in i.value for i in at.info)
+        _wait_for_anchor(c.consent_id)
+        assert onchain.token.consent_count() == 1
+    assert [r["result"] for r in _rows(c.consent_id, "ONCHAIN_MINT")] == ["FAILED", "SUCCESS"]
+    stored = _stored(c.consent_id)
+    assert stored["token_id"] == "SBT-1" and stored["token_address"] == onchain.token.contract.functions.ownerOf(1).call()
+    record = consent_db.get(c.consent_id)
+    assert state_service.lifecycle_state(record) == "ACTIVE" and _decision(record)["ALLOW"] is True
+    at = _guardian_screen(app_test, c.consent_id)
+    assert any(i.value == f"Found consent for Patient: `{PATIENT}` (state: ACTIVE)" for i in at.info)
+
+
+def test_resubmission_is_sent_when_the_chain_cannot_be_asked_and_cannot_issue_a_second_token(onchain, monkeypatch):
+    """A lookup that fails is recorded and does not hold the mint back. ConsentSBTv4 refuses a second mint of the same
+    commitment, so a resubmission of a mint that is on chain already is refused and the consent stays pending until the
+    lookup can be made."""
+    from database import audit_db, consent_db
+    from services import anchor_service, blockchain_service as bc, state_service
+    c = _approved_locally()
+    address, _ = onchain.v4.derive_consent_address(c.patient_did, c.consent_id)
+    assert bc.token_client().mint_consent(address, c.commitment)["status"] == 1          # on chain, and not recorded
+
+    find = anchor_service.find_onchain_token_v4
+
+    def unreadable(consent, lookback_blocks=60000):
+        raise RuntimeError("the node did not answer")
+    monkeypatch.setattr(anchor_service, "find_onchain_token_v4", unreadable)
+    anchor_service.anchor_again(consent_db.get(c.consent_id), audit_db, consent_db)
+    _wait_for_anchor(c.consent_id)
+    (lookup,) = _rows(c.consent_id, "ONCHAIN_LOOKUP")
+    assert lookup["result"] == "FAILED" and lookup["metadata"]["error"] == "the node did not answer"
+    (row,) = _rows(c.consent_id, "ONCHAIN_MINT")
+    assert row["result"] == "FAILED" and "commitment already issued" in row["metadata"]["error"]
+    assert onchain.token.consent_count() == 1 and _stored(c.consent_id)["token_id"].startswith("SBT-LOCAL-")
+    assert state_service.lifecycle_state(consent_db.get(c.consent_id)) == "PENDING_TOKEN"
+    monkeypatch.setattr(anchor_service, "find_onchain_token_v4", find)    # the node answers again: the token is found
+    job = anchor_service.anchor_again(consent_db.get(c.consent_id), audit_db, consent_db)
+    assert job["status"] == "done" and job["found_on_chain"] is True and job["result"]["token_id"] == 1
+    assert [r["result"] for r in _rows(c.consent_id, "ONCHAIN_LOOKUP")] == ["FAILED", "FOUND"]
+    assert state_service.lifecycle_state(consent_db.get(c.consent_id)) == "ACTIVE"
 
 
 # ---- E: the deployment command -----------------------------------------------------------------------------------------

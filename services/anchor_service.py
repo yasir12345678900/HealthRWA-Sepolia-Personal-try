@@ -1,5 +1,9 @@
 """Navigation-proof anchoring + chain reconciliation. anchor_async(): background mint that writes the
-ledger itself. reconcile(): back-fills a consent that was minted on-chain but never recorded locally."""
+ledger itself. reconcile(): back-fills a consent that was minted on-chain but never recorded locally.
+anchor_again(): a mint submitted again ("Anchor now"), after a lookup of the commitment on chain.
+2026-12-12 (decision D9): in on-chain mode a consent becomes ACTIVE when the receipt of its mint is confirmed
+(state_service.token_confirmed). A raised, reverted or missing receipt is recorded FAILED with its reason, the
+job is marked failed, and the record keeps the local identifier, so the consent stays PENDING_TOKEN."""
 import logging, os, threading
 from services import blockchain_service as bc
 log = logging.getLogger("halah.anchor")
@@ -12,6 +16,17 @@ def _is_real(token_id):
 def job_status(consent_id):
     return _JOBS.get(consent_id)
 
+def receipt_failure(r):
+    """Why the result of a mint does not confirm a token, or None for a confirmed mint: a missing receipt, a
+    reverted receipt (status 0), or a receipt that names no token."""
+    if not isinstance(r, dict) or r.get("status") is None:
+        return "no receipt of the mint transaction was returned"
+    if r.get("status") != 1:
+        return f"the mint transaction reverted (receipt status {r.get('status')})"
+    if r.get("token_id") is None:
+        return "the receipt of the mint names no token"
+    return None
+
 def anchor_async(consent, audit_db, consent_db):
     cid = consent.consent_id
     with _LOCK:
@@ -21,13 +36,22 @@ def anchor_async(consent, audit_db, consent_db):
     def run():
         try:
             r = bc.mint_consent(consent)
-            if r.get("token_id") is not None: consent.token_id = f"SBT-{r['token_id']}"
-            consent_db.update(consent)
+            failure = receipt_failure(r)
+            if failure is None:                    # Algorithm 5.3: the token is recorded on a confirmed receipt only
+                consent.token_id = f"SBT-{r['token_id']}"
+                consent_db.update(consent)
+            r = r if isinstance(r, dict) else {}
+            meta = {"token_id": r.get("token_id"), "gas_used": r.get("gas_used"), "explorer_tx": r.get("explorer_tx"), "async": True}
+            if failure is not None:
+                meta["error"] = failure
             audit_db.log(actor_did="Blockchain", actor_role="SmartContract", action="ONCHAIN_MINT",
                          patient_did=consent.patient_did, consent_id=cid, scope=consent.scope, purpose=consent.purpose,
-                         result="SUCCESS" if r.get("status") == 1 else "FAILED", tx_hash=r.get("tx_hash"),
-                         block_number=r.get("block_number"),
-                         metadata={"token_id": r.get("token_id"), "gas_used": r.get("gas_used"), "explorer_tx": r.get("explorer_tx"), "async": True})
+                         result="SUCCESS" if failure is None else "FAILED", tx_hash=r.get("tx_hash"),
+                         block_number=r.get("block_number"), metadata=meta)
+            if failure is not None:
+                # a failed job can be submitted again from the Guardian screen
+                job.update(status="failed", result=r, error=failure)
+                return
             job.update(status="done", result=r)
         except Exception as e:
             log.warning("async anchor failed for %s: %s", cid, e)
@@ -81,8 +105,8 @@ def find_onchain_token_v4(consent, lookback_blocks=60000):
         log.warning("could not read the ConsentIssued event of token %s: %s", tid, e)
     return tid, c.contract.functions.ownerOf(tid).call(), tx, blk
 
-def _reconcile_v4(consent, audit_db, consent_db):
-    found = find_onchain_token_v4(consent)
+def _reconcile_v4(consent, audit_db, consent_db, found=None):
+    found = found or find_onchain_token_v4(consent)
     if not found: return {"status": "none"}
     tid, address, tx, blk = found
     consent.token_id = f"SBT-{tid}"; consent.token_address = address; consent_db.update(consent)
@@ -102,3 +126,37 @@ def reconcile(consent, audit_db, consent_db):
                  consent_id=consent.consent_id, scope=consent.scope, purpose=consent.purpose, result="SUCCESS", tx_hash=tx, block_number=blk,
                  metadata={"token_id": tid, "reconciled_from_chain": True, "explorer_tx": f"https://sepolia.etherscan.io/tx/{tx}", "duplicates": len(found) - 1})
     return {"status": "reconciled", "token_id": tid, "tx_hash": tx, "block_number": blk, "duplicates": len(found) - 1}
+
+def anchor_again(consent, audit_db, consent_db):
+    """A mint submitted again, from "Anchor on <network> now" on the Guardian screen (decision D9, Algorithm 5.3).
+    A mint whose receipt was lost may be on chain all the same, so with ConsentSBTv4 the chain is asked first for the
+    token of the commitment of the record, and the answer is recorded as an ONCHAIN_LOOKUP row: FOUND, NOT_FOUND, or
+    FAILED when the chain could not be asked. A token that is found is recorded as the mint of the consent (the
+    ONCHAIN_MINT row of reconcile) and nothing is sent. Otherwise the mint is submitted as a background job. A failed
+    lookup does not hold the mint back: ConsentSBTv4 refuses a second mint of the same commitment, so a resubmission
+    cannot issue a second token. Returns the job. A token found on chain gives a job that is done and is marked
+    found_on_chain."""
+    cid = consent.consent_id
+    j = _JOBS.get(cid)
+    if j and j.get("status") == "running": return j         # the mint is under way: nothing is sent twice
+    if not bc.v4_enabled(): return anchor_async(consent, audit_db, consent_db)
+    found = error = None
+    try:
+        found = find_onchain_token_v4(consent)
+    except Exception as e:
+        error = str(e)[:300]
+        log.warning("the chain could not be asked for the token of %s: %s", cid, e)
+    meta = {"lookup": "token of the commitment of the record", "before": "resubmission", "token_id": found[0] if found else None,
+            "mint_tx": found[2] if found else None, "mint_block": found[3] if found else None}
+    if error: meta["error"] = error
+    audit_db.log(actor_did="Blockchain", actor_role="SmartContract", action="ONCHAIN_LOOKUP", patient_did=consent.patient_did,
+                 consent_id=cid, scope=consent.scope, purpose=consent.purpose,
+                 result="FAILED" if error else "FOUND" if found else "NOT_FOUND", metadata=meta)
+    if found:
+        r = _reconcile_v4(consent, audit_db, consent_db, found)
+        job = {"status": "done", "consent_id": cid, "found_on_chain": True,
+               "result": {"token_id": r["token_id"], "tx_hash": r["tx_hash"], "block_number": r["block_number"],
+                          "explorer_tx": bc.explorer_tx(r["tx_hash"]) if r["tx_hash"] else None}}
+        with _LOCK: _JOBS[cid] = job
+        return job
+    return anchor_async(consent, audit_db, consent_db)
