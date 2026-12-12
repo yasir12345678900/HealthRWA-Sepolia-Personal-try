@@ -21,6 +21,18 @@ def no_chain_settings(monkeypatch):
         monkeypatch.delenv(name, raising=False)
 
 
+@pytest.fixture(autouse=True)
+def demo_keys_in_tests(monkeypatch):
+    """The automated tests sign with the keys derived from the demonstration identifiers, also on the chains they
+    start (decisions D3 and D4): the setting of the test harness that keeps them. The application refuses them
+    whenever a chain is configured. A test of that refusal sets the setting back to False."""
+    try:
+        from services import identity_service as ids
+    except ImportError:                 # eth_account not installed: the tests that need it are skipped
+        return
+    monkeypatch.setattr(ids, "DEMO_KEYS_IN_TESTS", True)
+
+
 @pytest.fixture()
 def guardian_of(tmp_path_factory, monkeypatch):
     """Further wards for the demonstration guardians, for one test. Algorithm 5.1 checks at line 18 that a guardian's

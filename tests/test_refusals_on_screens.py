@@ -14,7 +14,7 @@ import os
 from datetime import datetime, timedelta
 from types import SimpleNamespace
 import pytest
-from request_signing import sign_on_screen, submit_signed
+from request_signing import sign_on_screen, sign_steps, submit_signed
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 TEST_KEY_LABEL = "halah refusals on screens test owner"        # the owner key is derived from this label (not a secret)
@@ -181,6 +181,7 @@ def _patient_screen(AppTest, patient):
 def _click(at, label):
     if label.startswith("Request Data Access"):
         sign_on_screen(at)                                            # the requester signs the request first (D5)
+    sign_steps(at)                                                    # every party signs in its wallet first (D3)
     [b for b in at.button if b.label.startswith(label)][0].click().run()
     assert not at.exception
     return at
@@ -403,7 +404,7 @@ def test_majority_is_judged_at_the_block_time_on_the_guardian_and_the_patient_sc
     # the patient: the take-over is offered and carried out at the time of the chain
     at = _patient_screen(app_test, patient)
     assert f"tr_{c.consent_id}" in [b.key for b in at.button]
-    at.button(key=f"tr_{c.consent_id}").click().run()
+    sign_steps(at).button(key=f"tr_{c.consent_id}").click().run()
     assert not at.exception
     old = consent_db.get(c.consent_id)
     new = consent_db.get(old.successor_id)

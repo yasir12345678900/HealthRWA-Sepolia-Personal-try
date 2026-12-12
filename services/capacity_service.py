@@ -26,8 +26,12 @@ Date: 2026-11-11, 2026-11-17
 #
 # The patient's signature is checked with identity_service.verify_signature. With the default signer it is made
 # with the demonstration key which identity_service derives from the identifier, and anyone can rebuild that key
-# from the source. A wallet-held key signs the consent that prepare_successor returns, and the signature is passed
-# to execute_transition together with the check that fits it.
+# from the source: the check accepts it only in demo mode without a chain and in the automated tests
+# (identity_service.demo_key_allowed). The patient signs in her own wallet (decisions D3 and D4): the wallet signs the
+# consent that prepare_successor returns, committed, over its commitment, and the signature is passed to
+# execute_transition together with the check that fits it, identity_service.approval_verifier of the prepared
+# consent. That check requires the wallet address registered for the patient in the record (patient_address), which
+# the re-issued consent carries over.
 import copy
 import uuid
 from dataclasses import fields
@@ -228,8 +232,9 @@ def evaluate_conditions(consent, now=None, verify_sig=None, audit=None, save=Non
 def prepare_successor(consent, now=None):
     """The consent as it is re-issued at the capacity transition that is due at `now`: a new consent identifier,
     the patient as the sole guardian, a threshold of one, no approval and no token yet, and a link back to the
-    consent it replaces. The requester, the purpose, the scope, the validity window, the context, the triggers and
-    the recorded attestations are carried over unchanged, and the transition is marked done in the new consent.
+    consent it replaces. The requester, the purpose, the scope, the validity window, the context, the triggers,
+    the recorded attestations and the wallet address registered for the patient are carried over unchanged, and the
+    transition is marked done in the new consent.
     Nothing is stored and `consent` is not changed. Raises ValueError when no majority transition is due."""
     now = _local(now or datetime.now())
     due = _due_majority(consent, now)
@@ -246,7 +251,7 @@ def prepare_successor(consent, now=None):
                    triggers=copy.deepcopy(consent.triggers or []), transitions=transitions,
                    attestations=copy.deepcopy(consent.attestations or []),
                    patient_birth_date=consent.patient_birth_date, majority_age=consent.majority_age,
-                   predecessor_id=consent.consent_id)
+                   predecessor_id=consent.consent_id, patient_address=getattr(consent, "patient_address", None))
 
 
 def _successor_mismatch(consent, successor, now):
@@ -306,7 +311,9 @@ def execute_transition(consent, mint, revoke, now=None, successor=None, signatur
     sign(patient_did, consent_id) -> (signature, address): produces the signature when none is given. The default
         is identity_service.sign_consent with the demonstration key.
     verify_sig(patient_did, consent_id, signature): the signature check, identity_service.verify_signature by
-        default. The default knows only the demonstration key, so it refuses a patient with a did:key identifier.
+        default. The default knows only the demonstration key, so it refuses a patient with a did:key identifier, and
+        it refuses every signature where the derived keys are refused (a chain is configured). The application passes
+        identity_service.approval_verifier of the prepared consent, which checks the patient's registered address.
 
     Returns a dict with status (COMPLETED, REFUSED, MINT-FAILED or REVOKE-PENDING), reason, transition_id,
     predecessor_id, successor_id, successor, mint and revoke (the two receipts).

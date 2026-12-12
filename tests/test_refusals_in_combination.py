@@ -17,7 +17,7 @@ import os
 from datetime import datetime, timedelta
 from types import SimpleNamespace
 import pytest
-from request_signing import sign_on_screen, submit_signed
+from request_signing import sign_on_screen, sign_steps, submit_signed
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 TEST_KEY_LABEL = "halah refusals in combination test owner"    # the owner key is derived from this label (not a secret)
@@ -156,6 +156,7 @@ def _clinician_screen(AppTest, cid, requester=CLINICIAN, purpose=None, scope=("O
 def _click(at, label):
     if label.startswith("Request Data Access"):
         sign_on_screen(at)                                            # the requester signs the request first (D5)
+    sign_steps(at)                                                    # every party signs in its wallet first (D3)
     [b for b in at.button if b.label.startswith(label)][0].click().run()
     assert not at.exception
     return at

@@ -2,6 +2,7 @@
 import os
 from datetime import datetime, timedelta
 import pytest
+from request_signing import sign_steps
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -51,6 +52,7 @@ def _guardian_screen(AppTest, cid):
 
 def _approve(at, did):
     [s for s in at.selectbox if s.label == "Select Your Guardian DID Identity"][0].set_value(did).run()
+    sign_steps(at)                                                    # the guardian signs in the wallet first (D3)
     [b for b in at.button if b.label == "Sign Consent via VC"][0].click().run()
     return at
 
@@ -154,3 +156,55 @@ def test_only_the_named_guardians_can_be_chosen(app_test):
     at = _guardian_screen(app_test, c.consent_id)
     sel = [s for s in at.selectbox if s.label == "Select Your Guardian DID Identity"][0]
     assert list(sel.options) == c.guardian_dids and "did:parent:C" not in sel.options   # the selector offers no other DID
+
+
+def test_guardian_signs_the_approval_in_the_wallet_of_its_did_key(app_test, anchor_calls, tmp_path, monkeypatch):
+    """Decisions D3 and D4 on the Guardian screen: the typed data of the approval is shown with the wallet control and a
+    field for the signature. An approval without a signature, or signed in another wallet, is refused, and the one
+    signed in the wallet of the did:key guardian is accepted and recorded with its signer. The demonstration key is
+    offered only without a chain, labelled as such, and never to a did:key guardian."""
+    import json
+    from eth_account import Account
+    from eth_account.messages import encode_typed_data
+    from eth_keys import keys
+    from web3 import Web3
+    from services import did_resolver, identity_service as ids
+    held, other = (Account.from_key(Web3.keccak(text=f"test wallet: {n}")) for n in ("guardian", "someone else"))
+    guardian = did_resolver.did_key(keys.PrivateKey(held.key).public_key.to_compressed_bytes())
+    with open(ids.CREDENTIALS_PATH, encoding="utf-8") as f:
+        data = json.load(f)
+    path = tmp_path / "credentials.json"
+    path.write_text(json.dumps(dict(data, credentials=data["credentials"] + [
+        ids.issue_credential(guardian, "guardian", guardian_of=["did:patient:x"])])), encoding="utf-8")
+    monkeypatch.setattr(ids, "CREDENTIALS_PATH", str(path))
+    c = _consent([guardian, "did:parent:B"])
+    at = _guardian_screen(app_test, c.consent_id)
+    [s for s in at.selectbox if s.label == "Select Your Guardian DID Identity"][0].set_value(guardian).run()
+    typed = ids.approval_typed_data(guardian, c.consent_id, c.commitment)
+    assert json.dumps(typed, indent=2) in [x.value for x in at.code]                  # the typed data the wallet signs
+    assert not any("demonstration key" in b.label for b in at.button)                 # a did:key has no derived key
+
+    def field():
+        return [t for t in at.text_input if t.label == "Signature of the approval (0x...)"][0]
+
+    def sign(account):
+        return "0x" + bytes(account.sign_message(encode_typed_data(full_message=typed)).signature).hex()
+
+    [b for b in at.button if b.label == "Sign Consent via VC"][0].click().run()
+    assert any(e.value.startswith("The approval is not signed") for e in at.error)
+    field().set_value(sign(other))
+    [b for b in at.button if b.label == "Sign Consent via VC"][0].click().run()
+    assert any(e.value == "EIP-712 signature verification failed - approval rejected." for e in at.error)
+    assert not [r for r in _rows(c.consent_id, "SIGN_CONSENT") if r["result"] == "SUCCESS"]
+    field().set_value(sign(held))
+    [b for b in at.button if b.label == "Sign Consent via VC"][0].click().run()
+    assert not at.error and any("Multi-sig: 1/2" in s.value for s in at.success)
+    row = _rows(c.consent_id, "SIGN_CONSENT")[-1]
+    assert row["result"] == "SUCCESS" and row["metadata"]["guardian_address"] == held.address
+    # the other guardian has a demonstration identifier: without a chain the labelled demonstration key signs for it
+    [s for s in at.selectbox if s.label == "Select Your Guardian DID Identity"][0].set_value("did:parent:B").run()
+    (demo,) = [b for b in at.button if b.label.startswith("Sign the approval with the demonstration key")]
+    assert demo.label == "Sign the approval with the demonstration key (demonstration only: no chain is configured)"
+    demo.click().run()
+    [b for b in at.button if b.label == "Sign Consent via VC"][0].click().run()
+    assert not at.error and any("Multi-sig: 2/2" in s.value for s in at.success)

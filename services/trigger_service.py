@@ -9,6 +9,7 @@ Date: 2026-11-11, 2026-11-17
 # clinician-signed attestation that the patient has lost capacity. This module is the trigger part of
 # Algorithm 6.3 (Section 6.3.4):
 #   add_trigger(consent, event, attester_role)       a trigger is added to the consent
+#   prepare_attestation(attester_did, consent, event) the attestation as the attester signs it, without its signature
 #   sign_attestation(attester_did, consent, event)   the attester signs the attestation (EIP-712 typed data)
 #   present_attestation(consent, attestation)        the attestation is verified, the trigger is marked satisfied
 #                                                    and the event is recorded in the consent and in the ledger
@@ -19,10 +20,12 @@ Date: 2026-11-11, 2026-11-17
 #
 # An event is attested by a credential and is not asserted at the interface (Section 6.2.5). The credential of
 # the attester and its role claim are verified with identity_service.check_credential, and the signature must
-# recover to the key of the attester. In this prototype that key is the demonstration key which identity_service
-# derives from the identifier. Anyone can rebuild it from the source, so the check demonstrates the verification
-# and not the secrecy of the key. A wallet-held key is checked by passing its address to
-# verify_attestation_signature, or by passing another check as verify_sig.
+# recover to the key of the attester. The attester signs in its own wallet, and the server holds no key of a party
+# (decisions D3 and D4): an attesting clinician has a did:key identifier, and the signature must recover to the key of
+# that identifier (identity_service.bound_address). A key that identity_service derives from a demonstration
+# identifier is accepted only in demo mode without a chain and in the automated tests (demo_key_allowed). Anyone can
+# rebuild that key from the source, so it demonstrates the verification and not control of a key. Another binding is
+# checked by passing an address to verify_attestation_signature, or another check as verify_sig.
 import uuid
 from datetime import datetime, timedelta
 from eth_account import Account
@@ -194,6 +197,19 @@ def _signable(attestation, patient_did, chain_id=None):
     return encode_typed_data(full_message=attestation_typed_data(attestation, patient_did, chain_id))
 
 
+def prepare_attestation(attester_did, consent, event, signed_at=None, attestation_id=None):
+    """The attestation that `event` has occurred for the patient of `consent`, as the attester signs it: id, event,
+    attester_did, signed_at and consent_id, without its signature. attestation_typed_data gives the typed data that
+    the attester's wallet signs, and the signature is added as `signature` before the attestation is presented."""
+    if isinstance(signed_at, str):
+        when = signed_at
+    else:
+        when = _local(signed_at or datetime.now()).isoformat(timespec="seconds")
+    return {"id": str(attestation_id) if attestation_id else "att-" + uuid.uuid4().hex[:12],
+            "event": str(event), "attester_did": str(attester_did), "signed_at": when,
+            "consent_id": consent.consent_id}
+
+
 def sign_attestation(attester_did, consent, event, signed_at=None, attestation_id=None, signer=None, chain_id=None):
     """The attester's side: sign the statement that `event` has occurred for the patient of `consent`.
     Returns the attestation as it is presented: id, event, attester_did, signed_at, signature and consent_id.
@@ -202,13 +218,7 @@ def sign_attestation(attester_did, consent, event, signed_at=None, attestation_i
     identifier has no derived key, because the identifier names the key itself: the wallet that holds it signs."""
     if signer is None and str(attester_did).startswith("did:key:"):
         raise ValueError("a did:key attester signs with the wallet that holds its key: pass it as signer")
-    if isinstance(signed_at, str):
-        when = signed_at
-    else:
-        when = _local(signed_at or datetime.now()).isoformat(timespec="seconds")
-    attestation = {"id": str(attestation_id) if attestation_id else "att-" + uuid.uuid4().hex[:12],
-                   "event": str(event), "attester_did": str(attester_did), "signed_at": when,
-                   "consent_id": consent.consent_id}
+    attestation = prepare_attestation(attester_did, consent, event, signed_at, attestation_id)
     account = signer or ids.guardian_account(attester_did)
     signature = account.sign_message(_signable(attestation, consent.patient_did, chain_id)).signature.hex()
     attestation["signature"] = signature if signature.startswith("0x") else "0x" + signature
@@ -221,28 +231,26 @@ def _well_formed(attestation):
             and isinstance(attestation.get("consent_id", ""), str))
 
 
-def verify_attestation_signature(attestation, consent, address=None, chain_id=None, allow_demo_key=True):
-    """True only if the attestation was signed by its attester for this consent, this patient and this chain.
-    address: the wallet address of the attester. When it is given, the recovered signer must equal it. Without it
-    the signer must be the demonstration key derived from the attester's identifier. That key is never accepted
-    for a did:key identifier, which names its own key, and allow_demo_key=False switches it off altogether, so
-    that only a signature from a registered wallet address is accepted.
+def verify_attestation_signature(attestation, consent, address=None, chain_id=None, allow_demo_key=None):
+    """True only if the attestation was signed by its attester for this consent, this patient and this chain, with
+    the key bound to the attester (identity_service.bound_address, decision D3): the key of a did:key attester, or
+    `address`, the wallet address of the attester, when it is given. Without an address the signer of any other
+    identifier must be the demonstration key derived from it, which is accepted only where the derived keys are
+    (identity_service.demo_key_allowed); allow_demo_key=False refuses it and True accepts it for one call.
     An attestation that the consent took over at its re-issue (capacity transition) was signed for the consent it
     replaces, so the identifier of the predecessor is accepted as well."""
     try:
         bound = attestation.get("consent_id") or consent.consent_id
         if bound not in {consent.consent_id, getattr(consent, "predecessor_id", None)} - {None}:
             return False
-        attester = attestation["attester_did"]
-        if address is None:
-            if not allow_demo_key or str(attester).startswith("did:key:"):
-                return False
-            address = ids.guardian_address(attester)
+        expected = ids.bound_address(attestation["attester_did"], address, allow_demo_key)
+        if expected is None:
+            return False
         signable = _signable(dict(attestation, consent_id=bound), consent.patient_did, chain_id)
         recovered = Account.recover_message(signable, signature=attestation["signature"])
     except Exception:
         return False
-    return isinstance(address, str) and recovered.lower() == address.lower()
+    return isinstance(expected, str) and recovered.lower() == expected.lower()
 
 
 def _attester_valid(did, role, now, verify_did):

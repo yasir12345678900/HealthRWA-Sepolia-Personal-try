@@ -41,3 +41,4 @@ class Consent:
     successor_id:str=None               # consent that replaces this one
     revoked_at:str=None
     revoked_by:str=None
+    patient_address:str=None            # wallet address of the patient, which the patient's signatures recover to

@@ -27,6 +27,8 @@ The three limits of the claim, in the words of Section 6.2.4:
 # after it. There is no threshold, because revoking only narrows access, and Article 7(3) of the GDPR requires
 # withdrawal to be as easy as giving consent. The revoker shows control of a key by an EIP-712 signature over the
 # revocation request. The typed data has its own primary type, so an approval signature is not a revocation.
+# The revoker signs in its own wallet, and the server holds no key of a party (decisions D3 and D4): the signature must
+# recover to the key of a did:key guardian, or to the wallet address registered for the patient in the consent record.
 #
 # What revoke() does, in the order of Algorithm 6.4:
 #   1. authenticates the revocation request and checks the authority of the revoker
@@ -123,28 +125,30 @@ def _signable(did, consent_id, chain_id):
 def sign_revocation(did, consent_id, signer=None, chain_id=None):
     """Sign the request of `did` to revoke `consent_id`. Returns (signature, signer address). `signer` (an
     eth_account LocalAccount) stands for the wallet of the revoker. Without it the demonstration key derived from
-    the identifier signs, which is kept for the test harness and the demonstration interface only."""
+    the identifier signs, which is kept for the test harness and the demonstration interface only. A did:key revoker
+    has no derived key: the wallet that holds the key of the identifier signs."""
+    if signer is None and str(did).startswith("did:key:"):
+        raise ValueError("a did:key revoker signs with the wallet that holds its key: pass it as signer")
     signer = signer or identity_service.guardian_account(did)
     signature = signer.sign_message(_signable(did, consent_id, chain_id)).signature.hex()
     return (signature if signature.startswith("0x") else "0x" + signature), signer.address
 
 
-def verify_revocation_signature(did, consent_id=None, signature=None, address=None, chain_id=None, allow_demo_key=True):
-    """True only if `signature` is a valid EIP-712 request of `did` to revoke `consent_id` on this chain.
-    `address` is the wallet address registered for the revoker (consent.guardian_addresses): when it is given, the
-    recovered signer must equal it. Without an address the demonstration key derived from the identifier is
-    accepted, unless allow_demo_key is False or the identifier is a did:key, which has no derived key."""
+def verify_revocation_signature(did, consent_id=None, signature=None, address=None, chain_id=None, allow_demo_key=None):
+    """True only if `signature` is a valid EIP-712 request of `did` to revoke `consent_id` on this chain, signed by the
+    key bound to the revoker (identity_service.bound_address, decision D3): the key of a did:key, or the wallet address
+    registered for the revoker in the consent record (identity_service.party_address: a guardian's, or the patient's),
+    which `address` gives. Without an address the demonstration key derived from the identifier is accepted only where
+    the derived keys are (identity_service.demo_key_allowed); allow_demo_key=False refuses it and True accepts it for
+    one call. A did:key has no derived key."""
     if not (isinstance(did, str) and did and consent_id and signature):
         return False
     try:
         recovered = Account.recover_message(_signable(did, consent_id, chain_id), signature=signature)
     except Exception:
         return False
-    if address is not None:
-        return isinstance(address, str) and recovered.lower() == address.lower()
-    if not allow_demo_key or did.startswith("did:key:"):
-        return False
-    return recovered == identity_service.guardian_address(did)
+    expected = identity_service.bound_address(did, address, allow_demo_key)
+    return isinstance(expected, str) and recovered.lower() == expected.lower()
 
 
 # ---------------------------------------------------------------------------
@@ -372,7 +376,7 @@ def _carry_out(consent, now, onchain_revoke, vault, delete_link, send, ledger, s
 
 
 def revoke(consent, revoker_did, signature=None, now=None, time_label=None, authenticate=None, onchain_revoke=None,
-           vault=None, delete_link=None, send=None, audit=None, consent_store=None, allow_demo_key=True):
+           vault=None, delete_link=None, send=None, audit=None, consent_store=None, allow_demo_key=None):
     """Algorithm 6.4: revoke a consent by crypto-shredding.
 
     consent         the stored consent
@@ -389,7 +393,8 @@ def revoke(consent, revoker_did, signature=None, now=None, time_label=None, auth
     send            the transport of the notices (default: the inbox inside the Controller)
     audit           the audit ledger (default: database.audit_db)
     consent_store   the consent store (default: database.consent_db)
-    allow_demo_key  False refuses a signature made with the key derived from the identifier
+    allow_demo_key  None follows identity_service.demo_key_allowed(): with a chain configured a signature made with
+                    the key derived from the identifier is refused. False refuses it and True accepts it for one call
 
     Returns a dict: result (REVOKED, ALREADY_REVOKED or DENIED), revoked, reason, the revoker with role and basis,
     revoked_at, onchain, shredded, link, recipients, notifications, complete, pending and audit_event. A refused
@@ -408,9 +413,9 @@ def revoke(consent, revoker_did, signature=None, now=None, time_label=None, auth
         if authenticate is not None:
             signed = authenticate(revoker_did, consent, signature) is True
         else:
-            addresses = getattr(consent, "guardian_addresses", None) or {}
+            # the key bound to the revoker: the key of a did:key, or the address registered for the party
             signed = verify_revocation_signature(revoker_did, consent.consent_id, signature,
-                                                 address=addresses.get(revoker_did) if isinstance(addresses, dict) else None,
+                                                 address=identity_service.party_address(consent, revoker_did),
                                                  allow_demo_key=allow_demo_key)
         if not signed:
             reason = REFUSED_SIGNATURE_INVALID

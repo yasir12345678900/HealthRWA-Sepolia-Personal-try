@@ -328,8 +328,13 @@ def test_attester_key_held_in_a_wallet():
         trg.sign_attestation(did_key, c, EVENT, signed_at=NOW)
     forged = trg.sign_attestation(did_key, c, EVENT, signed_at=NOW, signer=ids.guardian_account(did_key))
     assert trg.verify_attestation_signature(forged, c) is False        # the key rebuilt from the identifier string
-    by_holder = trg.sign_attestation(did_key, c, EVENT, signed_at=NOW, signer=wallet)
-    assert trg.verify_attestation_signature(by_holder, c, address=wallet.address) is True
+    # decision D3: a did:key attester signs with the key of its identifier (the key of the specification vector), and
+    # no registered address can put the key of another wallet in its place
+    holder = Account.from_key("0x9085d2bef69286a6cbb51623c8fa258629945cd55ca705cc4e66700396894e0c")
+    by_holder = trg.sign_attestation(did_key, c, EVENT, signed_at=NOW, signer=holder)
+    assert trg.verify_attestation_signature(by_holder, c, allow_demo_key=False) is True
+    by_other = trg.sign_attestation(did_key, c, EVENT, signed_at=NOW, signer=wallet)
+    assert trg.verify_attestation_signature(by_other, c, address=wallet.address) is False
 
 
 # ---------------------------------------------------------------------------

@@ -18,7 +18,7 @@ from web3.logs import DISCARD
 from datetime import datetime, timedelta
 from types import SimpleNamespace
 import pytest
-from request_signing import submit_signed
+from request_signing import sign_steps, submit_signed
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 TEST_KEY_LABEL = "halah issuance wiring test owner"            # the owner key is derived from this label (not a secret)
@@ -130,6 +130,7 @@ def _guardian_screen(AppTest, cid):
 
 def _approve(at, did):
     [s for s in at.selectbox if s.label == "Select Your Guardian DID Identity"][0].set_value(did).run()
+    sign_steps(at)                                                    # the guardian signs in the wallet first (D3)
     [b for b in at.button if b.label == "Sign Consent via VC"][0].click().run()
     return at
 
@@ -458,6 +459,7 @@ def test_consent_revoked_before_any_approval_is_not_committed_again_by_a_click_o
     assert _stored(c.consent_id)["commitment"] and _stored(c.consent_id)["commitment_opening"]
     at = _guardian_screen(app_test, c.consent_id)
     [s for s in at.selectbox if s.label == "Select Your Guardian DID Identity"][0].set_value("did:parent:A").run()
+    sign_steps(at)                                                    # the revoker signs in the wallet first (D3)
     [b for b in at.button if b.label == "Revoke Consent (as guardian)"][0].click().run()
     assert any(s.value.startswith("Consent revoked by guardian did:parent:A.") for s in at.success)
     revoked = _stored(c.consent_id)

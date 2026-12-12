@@ -25,7 +25,7 @@ from datetime import datetime, timedelta
 from types import SimpleNamespace
 import pytest
 from web3.logs import DISCARD
-from request_signing import sign, sign_on_screen, submit_signed
+from request_signing import sign, sign_on_screen, sign_steps, submit_signed
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 TEST_KEY_LABEL = "halah request path test owner"               # the owner key is derived from this label (not a secret)
@@ -164,6 +164,7 @@ def _guardian_screen(AppTest, cid):
 
 def _approve(at, did):
     [s for s in at.selectbox if s.label == "Select Your Guardian DID Identity"][0].set_value(did).run()
+    sign_steps(at)                                                    # the guardian signs in the wallet first (D3)
     [b for b in at.button if b.label == "Sign Consent via VC"][0].click().run()
     return at
 
@@ -1481,6 +1482,7 @@ def test_attestation_is_signed_at_the_trusted_time_and_its_answer_is_shown_after
     at = _clinician_screen(app_test, c.consent_id)
     assert _failed(at) == ["VL"] and any(x.value == "Failed checks: VL | Deny code: AWAITING-TRIGGER" for x in at.caption)
     assert any(x.value == "Event: **Hospital admission confirmed** (attester role: clinician)" for x in at.markdown)
+    sign_steps(at)                                                    # the attester signs in the wallet first (D3)
     [b for b in at.button if b.label == f"Attest this event as {CLINICIAN}"][0].click().run()
     assert not at.exception
     assert any(s.value == "Attestation verified and recorded. The trigger is satisfied." for s in at.success)

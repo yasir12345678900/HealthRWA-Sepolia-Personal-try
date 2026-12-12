@@ -17,7 +17,7 @@ import os, re, threading
 from datetime import datetime, timedelta
 from types import SimpleNamespace
 import pytest
-from request_signing import submit_signed
+from request_signing import sign_steps, submit_signed
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 TEST_KEY_LABEL = "halah revocation wiring test owner"          # the owner key is derived from this label (not a secret)
@@ -201,6 +201,7 @@ def _clinician_screen(AppTest, cid, requester=CLINICIAN):
 
 
 def _click(at, label=None, key=None):
+    sign_steps(at)                                                    # every party signs in its wallet first (D3)
     button = at.button(key=key) if key else [b for b in at.button if b.label == label][0]
     button.click().run()
     assert not at.exception
@@ -400,7 +401,8 @@ def test_clinician_screen_shows_the_withdrawal_notice_to_the_recipient_only(app_
     other = _consent(patient)                                         # another consent, on whose page the notice is read
     at = _clinician_screen(app_test, other.consent_id)
     before = len(notification_service.inbox(CLINICIAN))
-    assert [e.label for e in at.expander] == ([f"Withdrawal notices for this clinician ({before})"] if before else [])
+    # (the sidebar holds the wallet identifier of decision D3, so the expanders of the page itself are compared)
+    assert [e.label for e in at.main.expander] == ([f"Withdrawal notices for this clinician ({before})"] if before else [])
     _click(_patient_screen(app_test, patient), key=f"rv_{c.consent_id}")
     at = _clinician_screen(app_test, other.consent_id)
     box = [e for e in at.expander if e.label == f"Withdrawal notices for this clinician ({before + 1})"]

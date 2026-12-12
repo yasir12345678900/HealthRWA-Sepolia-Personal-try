@@ -6,7 +6,6 @@ Date (YYYY-MM-DD): 2026-06-08, 2026-08-02, 2026-11-17, 2026-12-12
 '''
 from datetime import datetime, date, time
 import functools
-import json
 import streamlit as st
 from blockchain import onchain_ui  # on-chain mode (Sepolia)
 from services import blockchain_service as bc
@@ -23,7 +22,7 @@ import database.audit_db as audit_db
 from services import capacity_service, trigger_service, time_source
 from services import commitment_service, identity_service
 from services import data_vault, request_service
-from services import notification_service, revocation_service
+from services import notification_service, revocation_service, wallet_signing
 
 # ==========================================
 # MEDICAL & BLOCKCHAIN THEME CSS INJECTION
@@ -148,6 +147,12 @@ role = st.sidebar.selectbox(
     ["Patient", "Guardian", "Clinician", "Auditor"]
 )
 onchain_ui.render_chain_badge()
+# Decision D3: a guardian, a clinician or an attesting clinician learns the did:key identifier of its wallet from one
+# signature over a statement that approves nothing. The credential of the party is issued to that identifier.
+with st.sidebar.expander("Wallet identifier (did:key)"):
+    st.caption("Sign the statement with your wallet: the did:key identifier of the wallet is made from its public key, "
+               "which the signature reveals. Your credential is issued to this identifier.")
+    wallet_signing.wallet_identifier()
 
 # ==========================
 # Revocation (Algorithm 6.4) and capacity transition (Algorithm 6.3), as the Patient and Guardian screens call them
@@ -197,13 +202,14 @@ def _onchain_revoke(_c):
     return revocation_service.NO_CHAIN
 
 
-def _revoke(_c, _did, _t):
+def _revoke(_c, _did, _t, _sig):
     """One click of Revoke (Algorithm 6.4). The requested transition to REVOKED is checked against the transition
-    policy and recorded first (Algorithm 6.2, lines 16 to 20). The revoker signs the request, and the service checks
-    the authority of the revoker, submits the on-chain revoke, deletes the consent-bound copy, destroys its keys,
-    deletes the link to the token and notifies every requester who received data. `_t` is the trusted time."""
+    policy and recorded first (Algorithm 6.2, lines 16 to 20). `_sig` is the revoker's signature of the revocation
+    request, made in the revoker's wallet (or None): the service verifies it against the key bound to the revoker,
+    checks the authority of the revoker, submits the on-chain revoke, deletes the consent-bound copy, destroys its
+    keys, deletes the link to the token and notifies every requester who received data. A request that is not signed
+    by that key is refused and recorded. `_t` is the trusted time."""
     request_service.lifecycle_check(_c, _t, target="REVOKED", requested_by=_did)
-    _sig, _addr = revocation_service.sign_revocation(_did, _c.consent_id)
     _how = _onchain_revoke(_c)
     if _how == revocation_service.NO_CHAIN:
         return revocation_service.revoke(_c, _did, signature=_sig, now=_t["time"], time_label=_t["source"], onchain_revoke=_how)
@@ -233,11 +239,38 @@ def _revocation_notes(_r):
     return _notes
 
 
-def _take_over(_c, _patient, _t):
+def _revocation_step(_c, _did):
+    """The signing step of a revocation request (Algorithm 6.4, line 1): the typed data of the request of `_did` to
+    revoke `_c`, signed in the revoker's wallet. Returns the signature, or None."""
+    return wallet_signing.signing_step(
+        revocation_service.revocation_typed_data(_did, _c.consent_id), _did, f"wallet_sig:revoke:{_c.consent_id}:{_did}",
+        demo_label="Sign the revocation request with the demonstration key (demonstration only: no chain is configured)",
+        field_label="Signature of the revocation request (0x...)", wallet_label="Sign the revocation request with wallet")
+
+
+def _prepared_successor(_c, _t):
+    """The consent as it is re-issued at majority (Algorithm 6.3), prepared and committed once and kept for this
+    session, so that the patient's wallet signs the consent that is then minted: the typed data names its identifier
+    and its commitment. None when no transition is due or the record cannot be committed."""
+    _key = f"successor_{_c.consent_id}"
+    _new = st.session_state.get(_key)
+    if _new is None or getattr(_new, "predecessor_id", None) != _c.consent_id:
+        try:
+            _new = capacity_service.prepare_successor(_c, _t["time"])
+            commitment_service.commit_consent(_new)
+        except ValueError:
+            return None                            # no transition is due, or a record that cannot be committed
+        st.session_state[_key] = _new
+    return _new
+
+
+def _take_over(_c, _patient, _t, _successor=None, _signature=None):
     """One click of the take-over at majority (Algorithm 6.3). The retirement of the old consent is a requested
     transition to REVOKED, checked and recorded first (Algorithm 6.2, lines 16 to 20). The re-issued consent has the
-    patient as its sole guardian and a threshold of one. It is committed like every consent, the patient signs over
-    its commitment, and with ConsentSBTv4 configured it is minted on chain and the old token is revoked on chain."""
+    patient as its sole guardian and a threshold of one. `_successor` is that consent as _prepared_successor gave it,
+    committed like every consent, and `_signature` the patient's signature over its commitment, made in her wallet:
+    it is verified against the wallet address registered for the patient, and nothing is signed here. With
+    ConsentSBTv4 configured the new consent is minted on chain and the old token is revoked on chain."""
     _now = _t["time"]
     if bc.v4_enabled() and str(_c.token_id or "").startswith("SBT-LOCAL-") and not getattr(_c, "successor_id", None):
         # the mint of the old consent may still arrive, and its token would then stay valid on chain
@@ -255,22 +288,17 @@ def _take_over(_c, _patient, _t):
         _how = _onchain_revoke(_old)
         return {"token_id": _old.token_id, "status": 1} if _how == revocation_service.NO_CHAIN else _how(_old)
 
-    _prepared = {}
-    if not getattr(_c, "successor_id", None):
-        try:
-            _new = capacity_service.prepare_successor(_c, _now)
-            commitment_service.commit_consent(_new)
-            _prepared = {"successor": _new, "verify_sig": identity_service.approval_verifier(_new),
-                         "sign": lambda _d, _i: identity_service.sign_consent_v2(_d, _i, _new.commitment)}
-        except ValueError:
-            pass                                   # no transition is due, or a record that cannot be committed
+    # The signature is always passed, so the service never signs in the patient's place: a missing one is refused.
+    _prepared = {"signature": _signature or ""}
+    if not getattr(_c, "successor_id", None) and _successor is not None:
+        _prepared.update(successor=_successor, verify_sig=identity_service.approval_verifier(_successor))
     if bc.v4_enabled():
         with st.spinner(f"Re-issuing on {onchain_ui.network_label()} - waiting for block confirmation (mint, then revoke)..."):
             _tr = capacity_service.execute_transition(_c, _mint, _revoke_old, now=_now, **_prepared)
     else:
         _tr = capacity_service.execute_transition(_c, _mint, _revoke_old, now=_now, **_prepared)
     _new = _tr.get("successor")
-    if _prepared and _new is not None and _patient in (_new.signature_data or {}):
+    if "successor" in _prepared and _new is not None and _patient in (_new.signature_data or {}):
         _new.signature_data[_patient]["version"] = 2          # signed over the commitment, like every approval
         consent_db.update(_new)
     return _tr
@@ -307,6 +335,10 @@ if role == "Patient":
     with col1:
         patients = repo.get_patient_dids()
         patient_did = st.selectbox("Patient DID (Identity Pointer)", patients["DID"].tolist())
+        # The patient keeps the identifier of the record and signs with the wallet registered here (decision D3).
+        patient_wallet = st.text_input("Patient Wallet Address (0x..., for the patient's own signatures)", value="",
+                                       help="The patient's revocation and her signature of the consent re-issued at "
+                                            "majority must recover to this address.")
         clinician = st.text_input("Authorised Clinician DID", "did:hospital:001")
         # the context of the consent, which VP compares with the context of a request
         jurisdiction = st.selectbox("Consent Context (jurisdiction code)", ["AU", "SA", "GB", "US"], index=0)
@@ -380,6 +412,18 @@ if role == "Patient":
         if len(set(guardian_list)) != len(guardian_list):
             st.error("Each guardian DID may appear only once.")
             st.stop()
+        # With a chain configured every party signs with a key held in its own wallet (decisions D3 and D4): the
+        # guardians and the clinician have did:key identifiers made from their wallet keys, and the patient's wallet
+        # address is registered with the consent. A derived demonstration key would be refused at every signature.
+        if not identity_service.demo_key_allowed():
+            _no_key = [d for d in [clinician.strip()] + guardian_list if not d.startswith("did:key:")]
+            if _no_key:
+                st.error("With a chain configured the guardians and the clinician sign with their wallets: each must be "
+                         f"the did:key identifier of a wallet ({', '.join(_no_key)}).")
+                st.stop()
+            if not patient_wallet.strip():
+                st.error("With a chain configured the patient signs with her wallet: enter the patient's wallet address.")
+                st.stop()
         try:
             consent = create_consent(
                 patient_did,
@@ -391,7 +435,8 @@ if role == "Patient":
                 expiry_datetime.isoformat(),
                 threshold=int(threshold_n),
                 context=jurisdiction,
-                patient_birth_date=birth_date
+                patient_birth_date=birth_date,
+                patient_address=patient_wallet.strip() or None
             )
             # The consent commitment c (Section 7.2.3): the value the guardians sign and the token carries.
             # Its opening stays in the record, off chain.
@@ -480,11 +525,25 @@ if role == "Patient":
         if _due:
             st.caption(f"`{_c.consent_id[:8]}...`: the patient has reached the age of majority. "
                        "The consent is suspended until the patient takes it over.")
+            # the patient signs the re-issued consent, over its commitment, in her wallet
+            _succ, _tsig = _prepared_successor(_c, _pt), None
+            if _succ is not None:
+                with st.expander(f"Sign the re-issued consent of `{_c.consent_id[:8]}...` before taking it over"):
+                    _tsig = wallet_signing.signing_step(
+                        identity_service.approval_typed_data(patient_did, _succ.consent_id, _succ.commitment), patient_did,
+                        f"wallet_sig:reissue:{_succ.consent_id}",
+                        demo_label="Sign the re-issued consent with the demonstration key (demonstration only: no chain is configured)",
+                        field_label="Signature of the re-issued consent (0x...)",
+                        wallet_label="Sign the re-issued consent with wallet")
             if st.button("Take over this consent (age of majority)", key=f"tr_{_c.consent_id}"):
-                st.session_state["consent_notes"] = _transition_notes(_take_over(_c, patient_did, _pt))
+                st.session_state["consent_notes"] = _transition_notes(_take_over(_c, patient_did, _pt, _succ, _tsig))
+                # a consent re-issued or refused is not offered again: a new one is prepared, and signed again
+                st.session_state.pop(f"successor_{_c.consent_id}", None)
                 st.rerun()
+        with st.expander(f"Sign the revocation request of `{_c.consent_id[:8]}...` before revoking"):
+            _rsig = _revocation_step(_c, patient_did)
         if _cols[3].button("Revoke", key=f"rv_{_c.consent_id}"):
-            _r = _revoke(_c, patient_did, _pt)
+            _r = _revoke(_c, patient_did, _pt, _rsig)
             if _r["result"] == "DENIED":
                 st.session_state["consent_notes"] = [("error", f"Revocation refused: {revocation_service.refusal_words(_r['reason'])}. "
                                                                "The refused request is recorded in the audit ledger.")]
@@ -563,6 +622,24 @@ if role == "Guardian":
                 st.warning(f"The last mint of this consent was not confirmed: {_j.get('error')}.")
         did = st.selectbox("Select Your Guardian DID Identity", consent.guardian_dids)
 
+        # Algorithm 5.2: the approval is an EIP-712 signature over the consent commitment c, made in the guardian's own
+        # wallet (decisions D3 and D4): the signature must recover to the key of the guardian identifier. A record made
+        # before the commitment existed is committed before its first approval, so that the typed data names c. A record
+        # that already carries approvals over the consent identifier keeps that form, so that old records still open.
+        if not consent.commitment and not consent.signatures and not getattr(consent, "revoked", False):
+            try:
+                commitment_service.commit_consent(consent)
+                consent_db.update(consent)
+            except ValueError:
+                pass
+        _approval_sig = None
+        if consent.commitment:
+            _approval_sig = wallet_signing.signing_step(
+                identity_service.approval_typed_data(did, consent.consent_id, consent.commitment), did,
+                f"wallet_sig:approval:{consent.consent_id}:{did}",
+                demo_label="Sign the approval with the demonstration key (demonstration only: no chain is configured)",
+                field_label="Signature of the approval (0x...)", wallet_label="Sign the approval with wallet")
+
         if st.button("Sign Consent via VC"):
             if did in consent.signatures:
                 st.warning("This guardian has already signed this consent (one signature per guardian).")
@@ -591,21 +668,21 @@ if role == "Guardian":
                                        "time_source": _gt["source"]})
                 st.error(f"Guardian credential is not valid ({identity_service.refusal_words(_id)}) - approval rejected.")
                 st.stop()
-            # Algorithm 5.2: the approval is an EIP-712 signature over the consent commitment c. A record made
-            # before the commitment existed is committed at its first approval. A record that already carries
-            # approvals over the consent identifier keeps that form, so that old records still open.
-            if not consent.commitment and not consent.signatures:
-                try:
-                    commitment_service.commit_consent(consent)
-                except ValueError:
-                    pass
+            # Algorithm 5.2: the signature made in the guardian's wallet is verified against the key bound to the
+            # guardian identifier (the key of a did:key). The server signs nothing.
             try:
                 if consent.commitment:
-                    _sig, _addr = identity_service.sign_consent_v2(did, consent.consent_id, consent.commitment)
+                    if not _approval_sig:
+                        st.error(f"The approval is not signed: sign the typed data above with the wallet of {did} first.")
+                        st.stop()
+                    _sig = _approval_sig
+                    _addr = identity_service.recover_signer_v2(did, consent.consent_id, consent.commitment, _sig)
                     _signed = identity_service.verify_signature_v2(did, consent.consent_id, consent.commitment, _sig,
-                                                                   address=(consent.guardian_addresses or {}).get(did))
+                                                                   address=identity_service.party_address(consent, did))
                     _approval = {"scheme": "EIP-712", "version": 2, "signer": _addr, "signature": _sig}
                 else:
+                    # a record approved over its consent identifier before the commitment existed: that approval has
+                    # the derived demonstration key only, which verify_signature refuses when a chain is configured
                     _sig, _addr = sign_consent(did, consent.consent_id)
                     _signed = verify_signature(did, consent.consent_id, _sig)
                     _approval = {"scheme": "EIP-712", "signer": _addr, "signature": _sig}
@@ -707,8 +784,11 @@ if role == "Guardian":
                    "After it only the patient may revoke.")
         if _gt is None:
             st.caption("The time of the chain could not be read, so a revocation cannot be requested now.")
-        elif st.button("Revoke Consent (as guardian)", key=f"grv_{consent.consent_id}"):
-            _r = _revoke(consent, did, _gt)
+        else:
+            with st.expander("Sign the revocation request before revoking"):
+                _rv_sig = _revocation_step(consent, did)
+        if _gt is not None and st.button("Revoke Consent (as guardian)", key=f"grv_{consent.consent_id}"):
+            _r = _revoke(consent, did, _gt, _rv_sig)
             if _r["result"] == "DENIED":
                 st.session_state["guardian_notes"] = [("error", f"Revocation refused: {revocation_service.refusal_words(_r['reason'])}. "
                                                                 "The refused request is recorded in the audit ledger.")]
@@ -796,14 +876,6 @@ def _show_request_outcome(_out, _empty_scope=False):
             # a revoke on the consent contract, or more than eight mints, since the roots were read voids the proof
             st.caption(f"The verifier contract did not accept the proof: {_refused}. Repeat the request: prepare it, "
                        "sign it and submit it again.")
-
-
-def _sign_with_demo_key(_prepared, _key):
-    """Demonstration only, offered when no chain is configured and the requester identifier is not a did:key (which has
-    no demonstration key): the derived demonstration key of the requester identifier signs the typed data of the
-    prepared request, and the signature is put in the signature field. Anyone can derive that key from the source, so
-    this shows the path of a signed request, not control of a wallet."""
-    st.session_state[_key] = identity_service.sign_request(_prepared["requester_did"], _prepared["typed_data"])[0]
 
 
 if role == "Clinician":
@@ -903,10 +975,25 @@ if role == "Clinician":
                         _tev = _tr.get("event") if isinstance(_tr, dict) else str(_tr)
                         _trole = _tr.get("attester_role", "doctor") if isinstance(_tr, dict) else "doctor"
                         st.write(f"Event: **{_tev}** (attester role: {'clinician' if _trole == 'doctor' else _trole})")
-                        if st.button(f"Attest this event as {requester}", key=f"att_{_tr.get('id') if isinstance(_tr, dict) else _tev}"):
-                            # the attestation is signed and presented at the trusted time
-                            _att = trigger_service.sign_attestation(requester, consent, _tev, signed_at=_now)
-                            _pr = trigger_service.present_attestation(consent, _att, trigger_id=_tr.get("id"), now=_now,
+                        # The attestation is prepared at the trusted time and kept for this session, and the attester
+                        # signs its typed data in the wallet of the identifier (decisions D3 and D4). The signature
+                        # must recover to the key of the attester: the server signs nothing.
+                        _tid = _tr.get("id") if isinstance(_tr, dict) else _tev
+                        _akey = f"attestation_{consent.consent_id}_{_tid}"
+                        _att = st.session_state.get(_akey)
+                        if not (isinstance(_att, dict) and _att.get("attester_did") == requester and _att.get("event") == _tev):
+                            _att = trigger_service.prepare_attestation(requester, consent, _tev, signed_at=_now)
+                            st.session_state[_akey] = _att
+                        _asig = wallet_signing.signing_step(
+                            trigger_service.attestation_typed_data(_att, consent.patient_did), requester,
+                            f"wallet_sig:attestation:{_att['id']}",
+                            demo_label="Sign the attestation with the demonstration key (demonstration only: no chain is configured)",
+                            field_label="Signature of the attestation (0x...)", wallet_label="Sign the attestation with wallet")
+                        if st.button(f"Attest this event as {requester}", key=f"att_{_tid}"):
+                            # the signed attestation is presented at the trusted time; a new one is prepared after it
+                            st.session_state.pop(_akey, None)
+                            _pr = trigger_service.present_attestation(consent, dict(_att, signature=_asig or ""),
+                                                                      trigger_id=_tr.get("id"), now=_now,
                                                                       verify_did=identity_service.verify_identity)
                             if _pr["VALID"]:
                                 st.session_state["attestation_note"] = (True, "Attestation verified and recorded. The trigger is satisfied.")
@@ -995,13 +1082,12 @@ if role == "Clinician":
             else:
                 st.caption("Typed data of the request (EIP-712, eth_signTypedData_v4): the requester, the consent, the "
                            "scope, the nonce of the request tag and the seven public inputs of the decision proof.")
-                st.code(json.dumps(_prepared["typed_data"], indent=2), language="json")
-                _sig_key = f"request_signature_{_prepared['request_id']}"
-                # a did:key clinician has no demonstration key: the wallet that holds the key of the identifier signs
-                if not bc.onchain_enabled() and not requester.startswith("did:key:"):
-                    st.button("Sign with the demonstration key (demonstration only: no chain is configured)",
-                              key="sign_demo", on_click=_sign_with_demo_key, args=(_prepared, _sig_key))
-                _signature = st.text_input("Signature of the request (0x...)", key=_sig_key).strip() or None
+                # the requester's wallet signs (decisions D3 and D4). Without a chain the demonstration key is offered as
+                # well, except to a did:key clinician, which has no demonstration key
+                _signature = wallet_signing.signing_step(
+                    _prepared["typed_data"], requester, f"request_signature_{_prepared['request_id']}",
+                    demo_label="Sign with the demonstration key (demonstration only: no chain is configured)",
+                    field_label="Signature of the request (0x...)", wallet_label="Sign the request with wallet")
 
             def _request():
                 # One click: the request path runs once, from the signature of the request (line 1) and the lifecycle

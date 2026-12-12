@@ -10,7 +10,7 @@ local ledger, the proof is checked locally, no row carries a transaction, and a 
 codes of Section 6.3.1 or nothing."""
 import os
 import pytest
-from request_signing import sign_on_screen, submit_signed
+from request_signing import sign_on_screen, sign_steps, submit_signed
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CLINICIAN, REGISTRAR = "did:hospital:001", "did:hospital:002"
@@ -42,6 +42,7 @@ def _app(AppTest, role=None):
 def _click(at, label=None, key=None):
     if label and label.startswith("Request Data Access"):
         sign_on_screen(at)                                            # the requester signs the request first (D5)
+    sign_steps(at)                                                    # every party signs in its wallet first (D3)
     [b for b in at.button if (b.key == key if key else b.label.startswith(label))][0].click().run()
     assert not at.exception
     return at

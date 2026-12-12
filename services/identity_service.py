@@ -37,16 +37,29 @@ request_typed_data(did, consent_id, scope, nonce, public_signals)
                                           inputs of the decision proof
 sign_request(did, typed_data) | recover_request_signer(typed_data, signature) | requester_address(did)
 verify_request_signature(did, typed_data, signature) -> bool  (ecrecover of the request == the key bound to did)
+chain_configured() | demo_key_allowed() -> whether a chain is configured, and whether a signature made with a derived
+                                          demonstration key is accepted (decisions D3 and D4)
+bound_address(did, address=None)       -> the binding rule: the address a signature of `did` must recover to
+party_address(consent, did)            -> the wallet address registered in the consent record for a party
+sign_typed_data(did, typed_data, signer=None) -> (sig, addr)  any typed data of this module, signed
+recover_signer(typed_data, signature)  -> the address whose key signed any typed data, or None
+recover_public_key(typed_data, signature) | did_key_from_signature(typed_data, signature)
+                                       -> the public key of a wallet, recovered once from a first signature, and the
+                                          did:key identifier made from it
+identifier_typed_data()                -> the typed data a wallet signs to learn its did:key
 refusal_words(result)                  -> a refused verification of Algorithm 5.1 in plain words, for a screen
-DEMO KEY MODEL: the guardian key is derived from its DID so the prototype can sign without wallets.
-In production the guardian's own wallet signs the SAME typed data; only verify_signature() is used.
-WALLET-HELD KEYS: verify_signature_v2 takes the guardian's wallet address (consent.guardian_addresses) and accepts only
-a signature that recovers to it, so the server cannot produce the approval. Without an address, a did:key guardian is
-checked against the key in its own identifier, and any other identifier against the derived key. The derived key can
-be rebuilt by anyone from the identifier, and it is kept for the automated test harness only: a caller outside the
-harness passes allow_demo_key=False, and an approval without a registered wallet address or a did:key is then refused.
-The address registered for a demonstration identifier is a field of the consent record, which the server holds, so
-that binding rests on the server. The binding of a did:key guardian is the identifier itself and rests on nobody.
+DEMO KEY MODEL: a key derived from each demonstration identifier lets the automated tests sign without wallets. Anyone
+can rebuild it from the identifier, so it shows the path of a signature and not control of a key.
+WALLET-HELD KEYS (decisions D3 and D4): every party signs the typed data of this module with a key held in its own
+wallet, and the server holds no key of a party. Guardians, clinicians and attesting clinicians use did:key identifiers
+made from the public key of their wallet (recovered once from a first signature), and a signature must recover to the
+key of the identifier: the binding is the identifier itself and rests on nobody. The patient keeps did:patient:<record
+id>, the identifier of the Synthea record, and the wallet address of the patient is registered in the consent record
+(consent.patient_address): the patient's signatures must recover to it. A registered address is a field of the record,
+which the server holds, so that binding rests on the server. With a chain configured a signature made with a derived
+key is refused wherever it is verified (demo_key_allowed). Demo mode without a chain keeps the derived keys behind a
+button labelled as a demonstration, and the automated test suite keeps them on its own chain through a setting of the
+test harness (DEMO_KEYS_IN_TESTS).
 DEMO ISSUER MODEL: the credentials in data/credentials/demo_credentials.json are signed by one demo issuer whose key is
 derived from a fixed tag (tools/issue_demo_credentials.py). In production the issuer signs with its own key and the
 verifier only needs the issuer's registered address (TRUSTED_ISSUERS). Like the guardian demo keys, the demo issuer
@@ -55,7 +68,8 @@ issuer key. The claims guardianOf, context and treatingClinicianOf are attested 
 of a guardian to a patient and of a clinician to a patient rests on that issuer. DID resolution is implemented for the
 did:key method, and the demonstration identifiers resolve through a local resolver. A guardian shows control of a
 wallet key through the approval signature, and a requester through the signature of each access request: the key of a
-did:key requester is the key of its identifier, and a demonstration identifier has the derived demonstration key.
+did:key requester is the key of its identifier, and a demonstration identifier has the derived demonstration key, which
+only demo mode and the test harness accept.
 """
 import json
 import os
@@ -315,6 +329,37 @@ def verify_vc(did, role=None, credential=None, now=None):
 
 
 # ---------------------------------------------------------------------------
+# Where the derived demonstration keys are accepted (decisions D3 and D4)
+# ---------------------------------------------------------------------------
+# With a chain configured every party signs with a key held in its own wallet, and a signature made with a key derived
+# from an identifier is refused wherever it is verified: the approval of a guardian, the patient's signature of a
+# re-issued consent, the attestation, the revocation request and the access request, when they are given and when
+# they are checked again at a request. Every verification below takes allow_demo_key=None for this rule; True or False
+# overrides it for one call. Demo mode without a chain keeps the derived keys, offered on the screens by a button
+# labelled as a demonstration. The automated test suite keeps them on its own chain as well: tests/conftest.py sets
+# DEMO_KEYS_IN_TESTS, a setting of the test harness that no setting of the environment can make.
+CHAIN_SETTINGS = ("CONTRACT_V4_ADDRESS", "CONTRACT_ADDRESS")
+DEMO_KEYS_IN_TESTS = False
+
+
+def chain_configured():
+    """A consent contract is configured. The setting is read and not the key of a signer, so that a process that
+    holds no key, a read-only tool or a screen, applies the same rule."""
+    return any(os.environ.get(name) for name in CHAIN_SETTINGS)
+
+
+def demo_key_allowed():
+    """True when a signature made with a derived demonstration key is accepted: in demo mode, with no chain
+    configured, and in the automated test suite."""
+    return DEMO_KEYS_IN_TESTS is True or not chain_configured()
+
+
+def _demo(allow_demo_key):
+    """allow_demo_key as the verifications take it: None follows demo_key_allowed()."""
+    return demo_key_allowed() if allow_demo_key is None else bool(allow_demo_key)
+
+
+# ---------------------------------------------------------------------------
 # EIP-712 guardian approvals
 # ---------------------------------------------------------------------------
 def _demo_private_key(did):
@@ -325,6 +370,40 @@ def guardian_account(did):
 
 def guardian_address(did):
     return guardian_account(did).address
+
+
+def bound_address(did, address=None, allow_demo_key=None):
+    """The binding rule of decision D3: the address that a signature of `did` must recover to, or None when no key is
+    bound to the identifier. For a did:key, the address of the secp256k1 key the identifier names: a registered address
+    cannot put another key in its place, and one that differs binds nothing. Otherwise the wallet address registered for
+    the party (party_address), and without one, where the derived demonstration keys are accepted, the derived key."""
+    if str(did).startswith("did:key:"):
+        from services import did_resolver                     # imported here: did_resolver imports this module
+        try:
+            own = did_resolver.ethereum_address(did_resolver.resolve(did))      # None for a key that is not secp256k1
+        except Exception:
+            return None
+        if own is not None:
+            same = address is None or (isinstance(address, str) and address.lower() == own.lower())
+            return own if same else None
+        return address if isinstance(address, str) else None
+    if address is not None:
+        return address if isinstance(address, str) else None
+    return guardian_address(did) if _demo(allow_demo_key) else None
+
+
+def party_address(consent, did):
+    """The wallet address registered in the consent record for a party: a guardian's in consent.guardian_addresses, the
+    patient's in consent.patient_address. None when the record registers none for `did`."""
+    if not isinstance(did, str):
+        return None
+    addresses = getattr(consent, "guardian_addresses", None) or {}
+    if isinstance(addresses, dict) and addresses.get(did) is not None:
+        return addresses[did]
+    if did == getattr(consent, "patient_did", None):
+        return getattr(consent, "patient_address", None) or None
+    return None
+
 
 def _signable(consent_id, did):
     return encode_typed_data(domain_data=DOMAIN, message_types=TYPES,
@@ -337,9 +416,10 @@ def sign_consent(did, consent_id):
         sig = "0x" + sig
     return sig, acct.address
 
-def verify_signature(did, consent_id=None, signature=None):
-    """True only if `signature` is a valid EIP-712 approval of `consent_id` by guardian `did`."""
-    if not (consent_id and signature):
+def verify_signature(did, consent_id=None, signature=None, allow_demo_key=None):
+    """True only if `signature` is a valid EIP-712 approval of `consent_id` by guardian `did`. This approval is made
+    with the derived demonstration key only, so it is refused where the derived keys are (demo_key_allowed)."""
+    if not (consent_id and signature) or not _demo(allow_demo_key):
         return False
     try:
         recovered = Account.recover_message(_signable(consent_id, did), signature=signature)
@@ -446,58 +526,42 @@ def recover_signer_v2(did, consent_id, commitment, signature, chain_id=None, act
 
 
 def verify_signature_v2(did, consent_id=None, commitment=None, signature=None, address=None, chain_id=None, action="APPROVE",
-                        allow_demo_key=True):
+                        allow_demo_key=None):
     """True only if `signature` is a valid EIP-712 approval of `consent_id` and `commitment` by guardian `did` on this
-    chain. `address` is the guardian's wallet address (consent.guardian_addresses): when it is given, the recovered
-    signer must equal it. A did:key guardian with a secp256k1 key must always have signed with the key of its own
-    identifier, and an address registered for it that is not the address of that key refuses the approval. Without an
-    address, any other guardian is checked against the derived demonstration key (test harness only).
-    `allow_demo_key=False` switches the derived key off: an approval is then accepted only from a registered wallet
-    address or from the key of a did:key."""
+    chain, signed by the key bound to `did` (bound_address). `address` is the wallet address registered for the signer
+    (party_address: consent.guardian_addresses, or consent.patient_address for the patient): when it is given, the
+    recovered signer must equal it. A did:key guardian with a secp256k1 key must always have signed with the key of its
+    own identifier, and an address registered for it that is not the address of that key refuses the approval. Without
+    an address, any other identifier is checked against the derived demonstration key, where demo_key_allowed() accepts
+    it; allow_demo_key=False switches the derived key off and True on for one call."""
     if not (did and consent_id and signature) or commitment is None:
         return False
     recovered = recover_signer_v2(did, consent_id, commitment, signature, chain_id, action)
     if recovered is None:
         return False
-    is_did_key, own = str(did).startswith("did:key:"), None
-    if is_did_key:
-        from services import did_resolver                     # imported here: did_resolver imports this module
-        try:
-            own = did_resolver.ethereum_address(did_resolver.resolve(did))      # None for a key that is not secp256k1
-        except Exception:
-            return False
-    if own is not None:
-        # The identifier is the key. No registered address can put another key in its place.
-        if address is not None and not (isinstance(address, str) and address.lower() == own.lower()):
-            return False
-        expected = own
-    elif address is not None:
-        expected = address
-    elif allow_demo_key and not is_did_key:
-        expected = guardian_address(did)
-    else:
-        return False
+    expected = bound_address(did, address, allow_demo_key)
     return isinstance(expected, str) and recovered.lower() == expected.lower()
 
 
-def approval_verifier(consent, commitment=None, chain_id=None, allow_demo_key=True):
+def approval_verifier(consent, commitment=None, chain_id=None, allow_demo_key=None):
     """The approval check of one consent, in the form evaluate_allow takes as its verify_sig argument: a function
-    (did, consent_id, signature) -> bool. Each approval is verified over the consent commitment and against the wallet
-    address registered for that guardian in consent.guardian_addresses. `commitment` defaults to consent.commitment as
-    it is stored when the check runs. Pass the commitment recomputed from the current fields of the consent and its
-    stored opening, and an approval given before a change of scope, purpose, requester, expiry or context no longer
-    verifies. An approval presented for another consent identifier is refused."""
+    (did, consent_id, signature) -> bool. Each approval is verified over the consent commitment and against the key
+    bound to the signer: the key of a did:key, or the wallet address registered for the party in the record
+    (party_address). `commitment` defaults to consent.commitment as it is stored when the check runs. Pass the
+    commitment recomputed from the current fields of the consent and its stored opening, and an approval given before a
+    change of scope, purpose, requester, expiry or context no longer verifies. An approval presented for another consent
+    identifier is refused."""
     def verify(did, consent_id=None, signature=None):
         c = getattr(consent, "commitment", None) if commitment is None else commitment
         addresses = getattr(consent, "guardian_addresses", None) or {}
         if consent_id is None or str(consent_id) != str(getattr(consent, "consent_id", "")) or not isinstance(addresses, dict):
             return False
-        address = addresses.get(did) if isinstance(did, str) else None
+        address = party_address(consent, did)
         return verify_signature_v2(did, consent_id, c, signature, address=address, chain_id=chain_id, allow_demo_key=allow_demo_key)
     return verify
 
 
-def approval_check(consent, chain_id=None, allow_demo_key=True):
+def approval_check(consent, chain_id=None, allow_demo_key=None):
     """The approval check that fits one stored consent, as the verify_sig argument of the decision function.
     A record with a commitment carries approvals signed over that commitment (Algorithm 5.2), and every one of them
     is verified over it. A record without a commitment was made before the commitment existed, and its approvals
@@ -512,7 +576,7 @@ def approval_check(consent, chain_id=None, allow_demo_key=True):
         entry = (getattr(consent, "signature_data", None) or {}).get(did) if isinstance(did, str) else None
         if isinstance(entry, dict) and entry.get("version") == 2:
             return bool(getattr(consent, "revoked", False))
-        return verify_signature(did, consent_id, signature)
+        return verify_signature(did, consent_id, signature, allow_demo_key=allow_demo_key)
     return verify
 
 
@@ -563,20 +627,30 @@ def request_typed_data(requester_did, consent_id, scope, nonce, public_signals, 
             "primaryType": "AccessRequest", "domain": dict(REQUEST_DOMAIN, chainId=chain), "message": message}
 
 
-def sign_request(requester_did, typed_data, signer=None):
-    """Sign the typed data of an access request. Returns (signature, signer address). `signer` (an eth_account
-    LocalAccount) stands for the requester's wallet. Without it the derived demonstration key signs, which is kept for
-    the automated test harness and the demonstration without a chain. A did:key requester has no derived key."""
+def sign_typed_data(did, typed_data, signer=None):
+    """Sign typed data of this prototype (the JSON a wallet takes in eth_signTypedData_v4) for the party `did`.
+    Returns (signature, signer address). `signer` (an eth_account LocalAccount) stands for the party's wallet. Without
+    it the derived demonstration key of `did` signs, which is kept for the automated test harness and the
+    demonstration without a chain. A did:key has no derived key: the wallet that holds its key signs."""
     if signer is None:
-        if str(requester_did).startswith("did:key:"):
-            raise ValueError("a did:key requester signs with the wallet that holds its key: pass it as signer")
-        signer = guardian_account(requester_did)
+        if str(did).startswith("did:key:"):
+            raise ValueError("a did:key signs with the wallet that holds its key: pass it as signer")
+        signer = guardian_account(did)
     sig = signer.sign_message(encode_typed_data(full_message=typed_data)).signature.hex()
     return (sig if sig.startswith("0x") else "0x" + sig), signer.address
 
 
-def recover_request_signer(typed_data, signature):
-    """The address whose key signed this access request, or None when the request or the signature is malformed."""
+def sign_request(requester_did, typed_data, signer=None):
+    """Sign the typed data of an access request. Returns (signature, signer address). `signer` (an eth_account
+    LocalAccount) stands for the requester's wallet. Without it the derived demonstration key signs, which is kept for
+    the automated test harness and the demonstration without a chain. A did:key requester has no derived key."""
+    if signer is None and str(requester_did).startswith("did:key:"):
+        raise ValueError("a did:key requester signs with the wallet that holds its key: pass it as signer")
+    return sign_typed_data(requester_did, typed_data, signer)
+
+
+def recover_signer(typed_data, signature):
+    """The address whose key signed this typed data, or None when the typed data or the signature is malformed."""
     try:
         signable = encode_typed_data(full_message=typed_data)
     except Exception:
@@ -584,20 +658,21 @@ def recover_request_signer(typed_data, signature):
     return _recover(signable, signature)
 
 
-def requester_address(did, allow_demo_key=True):
-    """The address of the key bound to a requester identifier: for a did:key, the address of its secp256k1 key (None
-    for a key that is not secp256k1); for a demonstration identifier, the derived demonstration key, as the approvals
-    use it (test harness and demonstration only). allow_demo_key=False refuses the derived key."""
-    if str(did).startswith("did:key:"):
-        from services import did_resolver                     # imported here: did_resolver imports this module
-        try:
-            return did_resolver.ethereum_address(did_resolver.resolve(did))
-        except Exception:
-            return None
-    return guardian_address(did) if allow_demo_key and is_valid_did(did) else None
+def recover_request_signer(typed_data, signature):
+    """The address whose key signed this access request, or None when the request or the signature is malformed."""
+    return recover_signer(typed_data, signature)
 
 
-def verify_request_signature(did, typed_data, signature, allow_demo_key=True):
+def requester_address(did, allow_demo_key=None):
+    """The address of the key bound to a requester identifier (bound_address): for a did:key, the address of its
+    secp256k1 key (None for a key that is not secp256k1); for a demonstration identifier, the derived demonstration
+    key, as the approvals use it, where demo_key_allowed() accepts it. allow_demo_key=False refuses the derived key."""
+    if not str(did).startswith("did:key:") and not is_valid_did(did):
+        return None
+    return bound_address(did, None, allow_demo_key)
+
+
+def verify_request_signature(did, typed_data, signature, allow_demo_key=None):
     """Algorithm 6.1, line 1: True only if `signature` is a signature of this access request by the key bound to the
     requester identifier `did`, and the request names `did` as its requester."""
     try:
@@ -607,6 +682,54 @@ def verify_request_signature(did, typed_data, signature, allow_demo_key=True):
     expected = requester_address(did, allow_demo_key=allow_demo_key) if named == did else None
     recovered = recover_request_signer(typed_data, signature) if expected else None
     return recovered is not None and recovered.lower() == expected.lower()
+
+
+# ---------------------------------------------------------------------------
+# The did:key of a wallet, from a first signature (decision D3)
+# ---------------------------------------------------------------------------
+# A wallet shows its address and keeps its public key to itself, and a did:key identifier is made from the public key.
+# The key is recovered once from a signature the wallet makes (ECDSA recovery, as ecrecover does for the address), and
+# the identifier is did:key over the compressed secp256k1 key. From then on every signature of the party must recover
+# to the key of that identifier (bound_address), and the credential of the party is issued to it.
+IDENTIFIER_DOMAIN = {"name": "HALAH Identifier", "version": "1"}
+IDENTIFIER_TYPES = {"EIP712Domain": [{"name": "name", "type": "string"}, {"name": "version", "type": "string"},
+                                     {"name": "chainId", "type": "uint256"}],
+                    "Identifier": [{"name": "statement", "type": "string"}, {"name": "chainId", "type": "uint256"}]}
+IDENTIFIER_STATEMENT = "Show the did:key identifier of this wallet to HALAH. This signature approves nothing."
+
+
+def identifier_typed_data(chain_id=None):
+    """The typed data a wallet signs to learn its did:key identifier. It names no consent and no party, so the
+    signature cannot stand for an approval, a request or a revocation."""
+    chain = int(CHAIN_ID if chain_id is None else chain_id)
+    return {"types": {name: [dict(f) for f in fields] for name, fields in IDENTIFIER_TYPES.items()},
+            "primaryType": "Identifier", "domain": dict(IDENTIFIER_DOMAIN, chainId=chain),
+            "message": {"statement": IDENTIFIER_STATEMENT, "chainId": chain}}
+
+
+def recover_public_key(typed_data, signature):
+    """The public key whose key signed the typed data, as 33 compressed secp256k1 bytes, or None when the typed data or
+    the signature is malformed (the second signature of high s is refused, as in _recover)."""
+    from eth_account.messages import _hash_eip191_message
+    from eth_keys import keys
+    try:
+        signable = encode_typed_data(full_message=typed_data)
+        if _recover(signable, signature) is None:
+            return None
+        raw = bytes.fromhex(signature[2:] if signature[:2] in ("0x", "0X") else signature) if isinstance(signature, str) \
+            else bytes(signature)
+        v = raw[64] - 27 if raw[64] >= 27 else raw[64]
+        key = keys.Signature(vrs=(v, int.from_bytes(raw[:32], "big"), int.from_bytes(raw[32:64], "big")))
+        return key.recover_public_key_from_msg_hash(_hash_eip191_message(signable)).to_compressed_bytes()
+    except Exception:
+        return None
+
+
+def did_key_from_signature(typed_data, signature):
+    """The did:key identifier of the wallet that made `signature` over `typed_data`, or None."""
+    from services import did_resolver                         # imported here: did_resolver imports this module
+    public_key = recover_public_key(typed_data, signature)
+    return did_resolver.did_key(public_key, "secp256k1") if public_key else None
 
 
 # ---------------------------------------------------------------------------

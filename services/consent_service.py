@@ -45,7 +45,8 @@ def create_consent(
     expiry,
     threshold=None,
     context=None,
-    patient_birth_date=None
+    patient_birth_date=None,
+    patient_address=None
 
 ):
     """Algorithm 4.1, construction of the consent object in the PENDING state, with the authorisation
@@ -56,7 +57,11 @@ def create_consent(
     the consent model.
     patient_birth_date: date of birth (ISO string or date), from which the capacity transition at the age of
     majority is scheduled. It is stored as YYYY-MM-DD.
-    Raises ValueError for an empty guardian set, a guardian named twice, or a threshold outside the range."""
+    patient_address: the wallet address of the patient (decision D3). The patient keeps the identifier of the record,
+    and the patient's signatures (a revocation, the re-issue at majority) must recover to this address. It is stored
+    in its checksum form.
+    Raises ValueError for an empty guardian set, a guardian named twice, a threshold outside the range, or an address
+    that is not an Ethereum address."""
     if not isinstance(guardians, (list, tuple)) or len(guardians) == 0:
         raise ValueError("the guardian set G must name at least one guardian")
     if len(set(guardians)) != len(guardians):
@@ -99,4 +104,9 @@ def create_consent(
         except ValueError:
             raise ValueError("the date of birth must be an ISO date, for example 2008-11-20") from None
         consent.patient_birth_date = born.isoformat()
+    if patient_address is not None:
+        from eth_utils import is_address, to_checksum_address
+        if not (isinstance(patient_address, str) and is_address(patient_address)):
+            raise ValueError("the patient's wallet address must be an Ethereum address (0x and 40 hexadecimal digits)")
+        consent.patient_address = to_checksum_address(patient_address)
     return consent

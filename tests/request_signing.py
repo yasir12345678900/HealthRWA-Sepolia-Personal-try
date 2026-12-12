@@ -1,10 +1,15 @@
 """Signed access requests in the tests (decision D5): a request is prepared (services/request_service.prepare_request),
 the typed data of the prepared request is signed, and the request is submitted with the signature, through the
-function the clinician screen calls or on the screen itself.
+function the clinician screen calls or on the screen itself. The other signatures of the screens (the approval, the
+revocation request, the attestation and the re-issued consent) are signed the same way, through their signing steps
+(services/wallet_signing.signing_step, decisions D3 and D4): sign_steps.
 
-In the tests the derived demonstration key of an identifier signs, as in the test harness of the approvals. Anyone can
-derive it from the identifier, so it stands for a wallet and holds nothing."""
+In the tests the derived demonstration key of an identifier signs, as in the test harness of the approvals
+(tests/conftest.py, demo_keys_in_tests). Anyone can derive it from the identifier, so it stands for a wallet and holds
+nothing."""
 from services import identity_service as ids, request_service, time_source
+
+STEPS = "signing_steps"                 # services/wallet_signing.STEPS: field key -> typed data and signer
 
 PREPARE = "Prepare the request for signing"
 SIGN_DEMO = "Sign with the demonstration key"
@@ -46,4 +51,22 @@ def sign_on_screen(at, signer=None):
         demo[0].click().run()
     else:
         [t for t in at.text_input if t.label == SIGNATURE][0].set_value(sign(prepared, signer)).run()
+    return at
+
+
+def sign_steps(at, signers=None):
+    """On any screen: every signing step on the page whose field is empty is signed, as the wallet of its party would
+    sign it, and the signature is put in its field. The value is set without running the page, so the click that
+    follows submits it. `signers` maps an identifier to an eth_account LocalAccount that signs for it; any other
+    identifier signs with its derived demonstration key. A did:key without a signer is left unsigned. Returns the
+    page."""
+    steps = at.session_state[STEPS] if STEPS in at.session_state else {}
+    for field in at.text_input:
+        step = steps.get(field.key) if field.key else None
+        if not step or (field.value or "").strip() or not step.get("signer"):
+            continue
+        signer = (signers or {}).get(step["signer"])
+        if signer is None and str(step["signer"]).startswith("did:key:"):
+            continue
+        field.set_value(ids.sign_typed_data(step["signer"], step["typed_data"], signer)[0])
     return at
