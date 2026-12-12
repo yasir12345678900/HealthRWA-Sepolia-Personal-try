@@ -190,17 +190,25 @@ def test_guardian_signs_the_approval_in_the_wallet_of_its_did_key(app_test, anch
     def sign(account):
         return "0x" + bytes(account.sign_message(encode_typed_data(full_message=typed)).signature).hex()
 
+    # Algorithm 5.1, line 21: the identity of the guardian is recorded as verified only once the wallet signature,
+    # the proof that the guardian controls the identifier, has verified. A click without it, or with the signature of
+    # another wallet, leaves no IDENTITY_VERIFICATION row.
     [b for b in at.button if b.label == "Sign Consent via VC"][0].click().run()
     assert any(e.value.startswith("The approval is not signed") for e in at.error)
+    assert not _rows(c.consent_id, "IDENTITY_VERIFICATION")
     field().set_value(sign(other))
     [b for b in at.button if b.label == "Sign Consent via VC"][0].click().run()
     assert any(e.value == "EIP-712 signature verification failed - approval rejected." for e in at.error)
     assert not [r for r in _rows(c.consent_id, "SIGN_CONSENT") if r["result"] == "SUCCESS"]
+    assert not _rows(c.consent_id, "IDENTITY_VERIFICATION")
     field().set_value(sign(held))
     [b for b in at.button if b.label == "Sign Consent via VC"][0].click().run()
     assert not at.error and any("Multi-sig: 1/2" in s.value for s in at.success)
     row = _rows(c.consent_id, "SIGN_CONSENT")[-1]
     assert row["result"] == "SUCCESS" and row["metadata"]["guardian_address"] == held.address
+    (verified,) = _rows(c.consent_id, "IDENTITY_VERIFICATION")
+    assert (verified["actor_did"], verified["result"]) == (guardian, "VALID")
+    assert verified["metadata"]["key_address"] == held.address
     # the other guardian has a demonstration identifier: without a chain the labelled demonstration key signs for it
     [s for s in at.selectbox if s.label == "Select Your Guardian DID Identity"][0].set_value("did:parent:B").run()
     (demo,) = [b for b in at.button if b.label.startswith("Sign the approval with the demonstration key")]
@@ -208,3 +216,20 @@ def test_guardian_signs_the_approval_in_the_wallet_of_its_did_key(app_test, anch
     demo.click().run()
     [b for b in at.button if b.label == "Sign Consent via VC"][0].click().run()
     assert not at.error and any("Multi-sig: 2/2" in s.value for s in at.success)
+
+
+def test_guardian_approval_whose_evidence_cannot_be_recorded_is_refused(app_test, anchor_calls, monkeypatch):
+    """Algorithm 5.1, line 21, after the signature: the approval is signed and verified, and the evidence of the
+    verification cannot be written. The approval is refused with its reason, and nothing of it is kept."""
+    from services import identity_service as ids
+
+    def unwritable(evidence, **kw):
+        raise OSError("the ledger cannot be written")
+    monkeypatch.setattr(ids, "record_identity_evidence", unwritable)
+    c = _consent(["did:parent:A", "did:parent:B"])
+    at = _approve(_guardian_screen(app_test, c.consent_id), "did:parent:A")
+    assert [e.value for e in at.error] == ["Guardian credential is not valid (the verification could not be recorded) "
+                                           "- approval rejected."]
+    (row,) = _rows(c.consent_id, "SIGN_CONSENT")
+    assert row["result"] == "REJECTED" and row["metadata"]["reason"] == "EVIDENCE_NOT_RECORDED"
+    assert not _rows(c.consent_id, "IDENTITY_VERIFICATION") and _stored(c.consent_id)["signatures"] == []

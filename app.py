@@ -245,7 +245,8 @@ def _revocation_step(_c, _did):
     return wallet_signing.signing_step(
         revocation_service.revocation_typed_data(_did, _c.consent_id), _did, f"wallet_sig:revoke:{_c.consent_id}:{_did}",
         demo_label="Sign the revocation request with the demonstration key (demonstration only: no chain is configured)",
-        field_label="Signature of the revocation request (0x...)", wallet_label="Sign the revocation request with wallet")
+        field_label="Signature of the revocation request (0x...)", wallet_label="Sign the revocation request with wallet",
+        address=identity_service.party_address(_c, _did))
 
 
 def _prepared_successor(_c, _t):
@@ -534,7 +535,8 @@ if role == "Patient":
                         f"wallet_sig:reissue:{_succ.consent_id}",
                         demo_label="Sign the re-issued consent with the demonstration key (demonstration only: no chain is configured)",
                         field_label="Signature of the re-issued consent (0x...)",
-                        wallet_label="Sign the re-issued consent with wallet")
+                        wallet_label="Sign the re-issued consent with wallet",
+                        address=identity_service.party_address(_succ, patient_did))
             if st.button("Take over this consent (age of majority)", key=f"tr_{_c.consent_id}"):
                 st.session_state["consent_notes"] = _transition_notes(_take_over(_c, patient_did, _pt, _succ, _tsig))
                 # a consent re-issued or refused is not offered again: a new one is prepared, and signed again
@@ -638,7 +640,8 @@ if role == "Guardian":
                 identity_service.approval_typed_data(did, consent.consent_id, consent.commitment), did,
                 f"wallet_sig:approval:{consent.consent_id}:{did}",
                 demo_label="Sign the approval with the demonstration key (demonstration only: no chain is configured)",
-                field_label="Signature of the approval (0x...)", wallet_label="Sign the approval with wallet")
+                field_label="Signature of the approval (0x...)", wallet_label="Sign the approval with wallet",
+                address=identity_service.party_address(consent, did))
 
         if st.button("Sign Consent via VC"):
             if did in consent.signatures:
@@ -655,12 +658,11 @@ if role == "Guardian":
                 st.stop()
             # Algorithm 5.1: the guardian's identifier is resolved, the credential is verified with its status, the
             # role is matched and the credential must name the patient of this consent as a ward (line 18, against
-            # I of C) before the approval is accepted. A valid verification is recorded (line 21).
-            _record = functools.partial(identity_service.record_identity_evidence, consent_id=consent.consent_id,
-                                        patient_did=consent.patient_did, actor_role="Guardian")
-            _id = identity_service.verify_identity(did, role="guardian", now=_gt["time"], patient=consent.patient_did,
-                                                   record=_record)
-            if not _id.valid:
+            # I of C) before the approval is accepted. The evidence of a valid verification (line 21) is recorded
+            # only once the wallet signature below has verified: the signature is the proof that the guardian
+            # controls the identifier, so a click without it, or with the signature of another wallet, leaves no
+            # IDENTITY_VERIFICATION row.
+            def _identity_rejected(_id):
                 audit_db.log(actor_did=did, actor_role="Guardian", action="SIGN_CONSENT",
                              patient_did=consent.patient_did, consent_id=consent.consent_id,
                              scope=consent.scope, purpose=consent.purpose, result="REJECTED",
@@ -668,8 +670,13 @@ if role == "Guardian":
                                        "time_source": _gt["source"]})
                 st.error(f"Guardian credential is not valid ({identity_service.refusal_words(_id)}) - approval rejected.")
                 st.stop()
+
+            _id = identity_service.verify_identity(did, role="guardian", now=_gt["time"], patient=consent.patient_did)
+            if not _id.valid:
+                _identity_rejected(_id)
             # Algorithm 5.2: the signature made in the guardian's wallet is verified against the key bound to the
-            # guardian identifier (the key of a did:key). The server signs nothing.
+            # guardian identifier (the key of a did:key). The server signs nothing, except the approval over the
+            # consent identifier of a record made before the commitment existed, in demo mode only (below).
             try:
                 if consent.commitment:
                     if not _approval_sig:
@@ -682,7 +689,8 @@ if role == "Guardian":
                     _approval = {"scheme": "EIP-712", "version": 2, "signer": _addr, "signature": _sig}
                 else:
                     # a record approved over its consent identifier before the commitment existed: that approval has
-                    # the derived demonstration key only, which verify_signature refuses when a chain is configured
+                    # the derived demonstration key only, which the server signs here and verify_signature refuses
+                    # when a chain is configured, so this form is accepted in demo mode only
                     _sig, _addr = sign_consent(did, consent.consent_id)
                     _signed = verify_signature(did, consent.consent_id, _sig)
                     _approval = {"scheme": "EIP-712", "signer": _addr, "signature": _sig}
@@ -691,6 +699,13 @@ if role == "Guardian":
             if not _signed:
                 st.error("EIP-712 signature verification failed - approval rejected.")
                 st.stop()
+            # Line 21 of Algorithm 5.1, now that the approval is signed by the key bound to the guardian: the evidence
+            # of the verification is recorded, and an approval whose evidence cannot be recorded is refused.
+            _id = identity_service.record_verification(_id, functools.partial(
+                identity_service.record_identity_evidence, consent_id=consent.consent_id,
+                patient_did=consent.patient_did, actor_role="Guardian"))
+            if not _id.valid:
+                _identity_rejected(_id)
             if not hasattr(consent, "signature_data") or consent.signature_data is None:
                 consent.signature_data = {}
             consent.signature_data[did] = _approval

@@ -51,7 +51,6 @@ The three limits of the claim, in the words of Section 6.2.4:
 import copy
 from datetime import date, datetime
 
-from eth_account import Account
 from eth_account.messages import encode_typed_data
 
 from database import audit_db, consent_db
@@ -144,11 +143,12 @@ def verify_revocation_signature(did, consent_id=None, signature=None, address=No
     if not (isinstance(did, str) and did and consent_id and signature):
         return False
     try:
-        recovered = Account.recover_message(_signable(did, consent_id, chain_id), signature=signature)
+        # recovered as every signature of a party is: the second signature of high s is refused
+        recovered = identity_service.recover_address(_signable(did, consent_id, chain_id), signature)
     except Exception:
         return False
     expected = identity_service.bound_address(did, address, allow_demo_key)
-    return isinstance(expected, str) and recovered.lower() == expected.lower()
+    return isinstance(expected, str) and isinstance(recovered, str) and recovered.lower() == expected.lower()
 
 
 # ---------------------------------------------------------------------------

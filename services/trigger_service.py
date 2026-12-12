@@ -28,7 +28,6 @@ Date: 2026-11-11, 2026-11-17
 # checked by passing an address to verify_attestation_signature, or another check as verify_sig.
 import uuid
 from datetime import datetime, timedelta
-from eth_account import Account
 from eth_account.messages import encode_typed_data
 from services import identity_service as ids
 
@@ -247,10 +246,11 @@ def verify_attestation_signature(attestation, consent, address=None, chain_id=No
         if expected is None:
             return False
         signable = _signable(dict(attestation, consent_id=bound), consent.patient_did, chain_id)
-        recovered = Account.recover_message(signable, signature=attestation["signature"])
+        # recovered as every signature of a party is: the second signature of high s is refused
+        recovered = ids.recover_address(signable, attestation["signature"])
     except Exception:
         return False
-    return isinstance(expected, str) and recovered.lower() == expected.lower()
+    return isinstance(expected, str) and isinstance(recovered, str) and recovered.lower() == expected.lower()
 
 
 def _attester_valid(did, role, now, verify_did):

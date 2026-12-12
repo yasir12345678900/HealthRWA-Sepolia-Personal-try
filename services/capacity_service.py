@@ -417,7 +417,7 @@ def execute_transition(consent, mint, revoke, now=None, successor=None, signatur
         signed = False
     if not signed:
         return refuse(PATIENT_SIGNATURE_INVALID, successor_id=successor.consent_id)
-    address = address or (successor.guardian_addresses or {}).get(patient)
+    address = address or ids.party_address(successor, patient)          # the wallet address registered for the patient
     successor.signatures = [patient]
     successor.signature_data = {patient: {"scheme": "EIP-712", "signer": address, "signature": signature}}
     successor.state = "PENDING_TOKEN"

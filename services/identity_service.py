@@ -43,6 +43,8 @@ bound_address(did, address=None)       -> the binding rule: the address a signat
 party_address(consent, did)            -> the wallet address registered in the consent record for a party
 sign_typed_data(did, typed_data, signer=None) -> (sig, addr)  any typed data of this module, signed
 recover_signer(typed_data, signature)  -> the address whose key signed any typed data, or None
+recover_address(signable, signature)   -> the same recovery for an encoded message: one rule for every signature of a
+                                          party (the second signature of high s refused)
 recover_public_key(typed_data, signature) | did_key_from_signature(typed_data, signature)
                                        -> the public key of a wallet, recovered once from a first signature, and the
                                           did:key identifier made from it
@@ -394,14 +396,16 @@ def bound_address(did, address=None, allow_demo_key=None):
 
 def party_address(consent, did):
     """The wallet address registered in the consent record for a party: a guardian's in consent.guardian_addresses, the
-    patient's in consent.patient_address. None when the record registers none for `did`."""
+    patient's in consent.patient_address. None when the record registers none for `did`. For the patient the address
+    registered as patient_address comes first: an entry for the patient in guardian_addresses, which a re-issued consent
+    may carry, cannot put another key in its place."""
     if not isinstance(did, str):
         return None
+    if did == getattr(consent, "patient_did", None) and getattr(consent, "patient_address", None):
+        return consent.patient_address
     addresses = getattr(consent, "guardian_addresses", None) or {}
     if isinstance(addresses, dict) and addresses.get(did) is not None:
         return addresses[did]
-    if did == getattr(consent, "patient_did", None):
-        return getattr(consent, "patient_address", None) or None
     return None
 
 
@@ -513,6 +517,13 @@ def _recover(signable, signature):
         return Account.recover_message(signable, signature=raw)
     except Exception:
         return None
+
+
+def recover_address(signable, signature):
+    """The address whose key signed `signable` (an encoded EIP-712 message), or None when the signature is malformed.
+    Every signature of a party is recovered this way, the approval, the request, the revocation request and the
+    attestation, so that one message has one encoding wherever it is verified."""
+    return _recover(signable, signature)
 
 
 def recover_signer_v2(did, consent_id, commitment, signature, chain_id=None, action="APPROVE"):
@@ -710,7 +721,6 @@ def identifier_typed_data(chain_id=None):
 def recover_public_key(typed_data, signature):
     """The public key whose key signed the typed data, as 33 compressed secp256k1 bytes, or None when the typed data or
     the signature is malformed (the second signature of high s is refused, as in _recover)."""
-    from eth_account.messages import _hash_eip191_message
     from eth_keys import keys
     try:
         signable = encode_typed_data(full_message=typed_data)
@@ -720,7 +730,9 @@ def recover_public_key(typed_data, signature):
             else bytes(signature)
         v = raw[64] - 27 if raw[64] >= 27 else raw[64]
         key = keys.Signature(vrs=(v, int.from_bytes(raw[:32], "big"), int.from_bytes(raw[32:64], "big")))
-        return key.recover_public_key_from_msg_hash(_hash_eip191_message(signable)).to_compressed_bytes()
+        # the hash that was signed, as EIP-191 defines it: keccak(0x19 || version || header || body)
+        digest = Web3.keccak(b"\x19" + bytes(signable.version) + bytes(signable.header) + bytes(signable.body))
+        return key.recover_public_key_from_msg_hash(digest).to_compressed_bytes()
     except Exception:
         return None
 

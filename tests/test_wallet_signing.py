@@ -186,16 +186,24 @@ def test_revocation_request_signed_in_the_wallet_is_accepted_and_the_derived_key
         assert rows(c.consent_id, "REVOKE_CONSENT")[-1]["result"] == "DENIED"           # the refusal is recorded
         r = rev.revoke(c, revoker, signature=signed(account, typed), now=NOW, onchain_revoke=rev.NO_CHAIN, vault=vault)
         assert r["result"] == "REVOKED" and c.revoked and r["revoker_did"] == revoker
-    # a guardian of a demonstration identifier has the derived key only, which the application refuses
+    # a guardian of a demonstration identifier has the derived key only, which the application refuses because a chain
+    # is configured: the same signature is accepted where the derived keys are (a test may still use them)
     c = consent(guardians=(FATHER, "did:parent:B"))
     derived, _ = rev.sign_revocation("did:parent:B", c.consent_id)
     r = rev.revoke(c, "did:parent:B", signature=derived, now=NOW, onchain_revoke=rev.NO_CHAIN, vault=vault)
     assert r["result"] == "DENIED" and r["reason"] == rev.REFUSED_SIGNATURE_INVALID
-    # a patient without a registered address cannot sign on the application path at all
+    assert rev.verify_revocation_signature("did:parent:B", c.consent_id, derived, allow_demo_key=True) is True
+    # a patient without a registered address cannot sign on the application path at all: the derived key is refused
+    # because a chain is configured, not because of an address, as the call that accepts the derived keys shows
     c = consent(patient_address=None)
     typed = rev.revocation_typed_data(PATIENT, c.consent_id)
     for account in (PATIENT_WALLET, ids.guardian_account(PATIENT)):
         assert rev.verify_revocation_signature(PATIENT, c.consent_id, signed(account, typed)) is False
+    assert rev.verify_revocation_signature(PATIENT, c.consent_id, signed(ids.guardian_account(PATIENT), typed),
+                                           allow_demo_key=True) is True
+    r = rev.revoke(c, PATIENT, signature=signed(ids.guardian_account(PATIENT), typed), now=NOW,
+                   onchain_revoke=rev.NO_CHAIN, vault=vault)
+    assert r["result"] == "DENIED" and r["reason"] == rev.REFUSED_SIGNATURE_INVALID and not c.revoked
     with pytest.raises(ValueError):
         rev.sign_revocation(FATHER, c.consent_id)                               # a did:key has no derived key
 
@@ -219,6 +227,34 @@ def test_attestation_signed_in_the_clinician_wallet_is_accepted_and_the_derived_
     r = trg.present_attestation(c, dict(prepared, signature=signed(DOCTOR_WALLET, typed)), now=NOW)
     assert r["VALID"] is True and trigger["satisfied"] is True
     assert rows(c.consent_id, "PRESENT_ATTESTATION")[-1]["result"] == "SUCCESS"
+
+
+def test_every_signature_of_a_party_is_recovered_one_way(application, wallet_credentials):
+    """The revocation request and the attestation are recovered as the approval and the access request are
+    (identity_service.recover_address): the second signature that ECDSA allows for the same message, of high s, is
+    refused, so one message has one encoding wherever it is verified."""
+    def twin(signature):
+        raw = bytes.fromhex(signature[2:])
+        s = int.from_bytes(raw[32:64], "big")
+        return "0x" + (raw[:32] + (ids._SECP256K1_N - s).to_bytes(32, "big") + bytes([55 - raw[64]])).hex()
+
+    c = consent()
+    typed = rev.revocation_typed_data(FATHER, c.consent_id)
+    sig = signed(FATHER_WALLET, typed)
+    assert Account.recover_message(encode_typed_data(full_message=typed), signature=twin(sig)) == FATHER_WALLET.address
+    assert rev.verify_revocation_signature(FATHER, c.consent_id, sig) is True
+    assert rev.verify_revocation_signature(FATHER, c.consent_id, twin(sig)) is False
+    prepared = trg.prepare_attestation(DOCTOR, c, EVENT, signed_at=NOW)
+    typed = trg.attestation_typed_data(prepared, c.patient_did)
+    sig = signed(DOCTOR_WALLET, typed)
+    assert Account.recover_message(encode_typed_data(full_message=typed), signature=twin(sig)) == DOCTOR_WALLET.address
+    assert trg.verify_attestation_signature(dict(prepared, signature=sig), c) is True
+    assert trg.verify_attestation_signature(dict(prepared, signature=twin(sig)), c) is False
+    typed = ids.approval_typed_data(FATHER, c.consent_id, c.commitment)
+    sig = signed(FATHER_WALLET, typed)
+    assert ids.verify_signature_v2(FATHER, c.consent_id, c.commitment, twin(sig)) is False
+    assert ids.recover_address(encode_typed_data(full_message=typed), sig) == FATHER_WALLET.address
+    assert ids.recover_address(encode_typed_data(full_message=typed), twin(sig)) is None
 
 
 def test_wallet_approvals_and_attestation_still_verify_at_the_next_request(application, wallet_credentials):
@@ -245,8 +281,9 @@ def test_wallet_approvals_and_attestation_still_verify_at_the_next_request(appli
 
 
 def test_reissue_signed_in_the_patient_wallet_is_accepted_and_the_derived_key_refused(application, wallet_credentials):
-    def minor():
-        c = consent(patient_birth_date="2008-12-12")                        # Layan is eighteen on the day of the test
+    def minor(patient_address=PATIENT_WALLET.address):
+        # Layan is eighteen on the day of the test
+        c = consent(patient_birth_date="2008-12-12", patient_address=patient_address)
         approve(c, FATHER, FATHER_WALLET)
         approve(c, MOTHER, MOTHER_WALLET)
         assert cap.schedule_majority_transition(c, now=NOW - timedelta(days=30)) is not None
@@ -287,6 +324,32 @@ def test_reissue_signed_in_the_patient_wallet_is_accepted_and_the_derived_key_re
     sig = signed(wallet("someone else"), ids.approval_typed_data(PATIENT, new.consent_id, new.commitment))
     r = cap.execute_transition(old, mint, revoke, now=NOW, successor=new, signature=sig, verify_sig=ids.approval_verifier(new))
     assert r["status"] == cap.REFUSED and r["reason"] == cap.SUCCESSOR_MISMATCH
+    # nor can an entry for the patient in guardian_addresses put another key in the place of the registered address
+    old = minor()
+    new = cap.prepare_successor(old, NOW)
+    commitment_service.commit_consent(new)
+    new.guardian_addresses = {PATIENT: wallet("someone else").address}
+    assert ids.party_address(new, PATIENT) == PATIENT_WALLET.address
+    sig = signed(wallet("someone else"), ids.approval_typed_data(PATIENT, new.consent_id, new.commitment))
+    r = cap.execute_transition(old, mint, revoke, now=NOW, successor=new, signature=sig, verify_sig=ids.approval_verifier(new))
+    assert r["status"] == cap.REFUSED and r["reason"] == cap.PATIENT_SIGNATURE_INVALID and not old.revoked
+    sig = signed(PATIENT_WALLET, ids.approval_typed_data(PATIENT, new.consent_id, new.commitment))
+    r = cap.execute_transition(old, mint, revoke, now=NOW, successor=new, signature=sig, verify_sig=ids.approval_verifier(new))
+    assert r["status"] == cap.COMPLETED and new.signature_data[PATIENT]["signer"] == PATIENT_WALLET.address
+    # a patient with no registered address: the derived key is refused because a chain is configured, as the call
+    # that accepts the derived keys shows, and not because of an address
+    before = len(calls)
+    for allow, status in ((None, cap.REFUSED), (True, cap.COMPLETED)):
+        old = minor(patient_address=None)
+        new = cap.prepare_successor(old, NOW)
+        commitment_service.commit_consent(new)
+        assert new.patient_address is None and ids.party_address(new, PATIENT) is None
+        sig = signed(ids.guardian_account(PATIENT), ids.approval_typed_data(PATIENT, new.consent_id, new.commitment))
+        r = cap.execute_transition(old, mint, revoke, now=NOW, successor=new, signature=sig,
+                                   verify_sig=ids.approval_verifier(new, allow_demo_key=allow))
+        assert r["status"] == status
+        if status == cap.REFUSED:
+            assert r["reason"] == cap.PATIENT_SIGNATURE_INVALID and len(calls) == before
 
 
 def test_access_request_signed_in_the_clinician_wallet_is_accepted_and_the_derived_key_refused(application, wallet_credentials):

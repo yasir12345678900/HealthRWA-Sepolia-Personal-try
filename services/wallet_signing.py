@@ -14,6 +14,7 @@ Date: 2026-12-12
 #   - the field also takes a signature pasted by hand: the replay of a signature, and a run tool that signs with test
 #     wallets held outside the application, use it.
 #   - with no chain configured, a button labelled as a demonstration signs with the key derived from the identifier.
+#     It is offered only to a signer bound to that key: not a did:key, and no wallet address registered for it.
 #     Anyone can derive that key from the identifier, so it shows the path of a signature and not control of a key.
 #     With a chain configured the button is not offered and the derived keys are refused wherever a signature is
 #     verified (identity_service.demo_key_allowed).
@@ -29,6 +30,7 @@ Date: 2026-12-12
 # wallet_identifier()                         the did:key of a wallet, from a first signature (decision D3)
 import functools
 import json
+import re
 
 import streamlit as st
 
@@ -92,6 +94,22 @@ export default function (component) {
 _wallet = st.components.v2.component("halah_wallet_signing", html=_HTML, css=_CSS, js=_JS)
 
 
+def _plain(text):
+    """A string that came from the browser (the error of the wallet, the account it named), shown as it is: st.warning
+    renders Markdown, so every ASCII punctuation character is escaped and no link, image or emphasis is made of it."""
+    return re.sub(r"([!-/:-@\[-`{-~])", r"\\\1", str(text))
+
+
+def _demo_key_signs(signer_did, address=None):
+    """True when the key derived from `signer_did` is the key bound to it (identity_service.bound_address): the signer
+    is not a did:key, and no wallet address is registered for it, or the one registered is the derived key's. A
+    signature of the derived key would be refused for any other signer, so the button is not offered to it."""
+    if not signer_did or str(signer_did).startswith("did:key:"):
+        return False
+    bound = ids.bound_address(signer_did, address, allow_demo_key=True)
+    return isinstance(bound, str) and bound.lower() == ids.guardian_address(signer_did).lower()
+
+
 def _returned(key):
     """The wallet answered: its signature is put in the field of the step and the account it named is kept, or the
     error of the wallet is kept to be shown."""
@@ -121,29 +139,33 @@ def _show_signer(typed_data, signature, account):
         return
     st.caption(f"The signature recovers to {signer} (wallet identifier {ids.did_key_from_signature(typed_data, signature)}).")
     if isinstance(account, str) and account.lower() != signer.lower():
-        st.warning(f"The wallet named the account {account}, and the signature recovers to {signer}.")
+        st.warning(f"The wallet named the account {_plain(account)}, and the signature recovers to {signer}.")
 
 
-def signing_step(typed_data, signer_did, key, demo_label=None, field_label=FIELD_LABEL, wallet_label=WALLET_LABEL):
+def signing_step(typed_data, signer_did, key, demo_label=None, field_label=FIELD_LABEL, wallet_label=WALLET_LABEL,
+                 address=None):
     """Draw the step of one signature and return the signature in its field, or None.
     typed_data   the EIP-712 typed data that the services produce for this signature, as eth_signTypedData_v4 takes it
     signer_did   the identifier of the party who signs
     key          the key of the signature field. The wallet control and the demonstration button take keys made from
                  it, and the typed data is kept under it in st.session_state[STEPS]
     demo_label   the label of the button that signs with the derived demonstration key. It is offered only when no
-                 chain is configured and the signer has a derived key (not a did:key). None offers no button
+                 chain is configured and the derived key is the key bound to the signer (not a did:key, and no other
+                 wallet address registered for it). None offers no button
     field_label  the label of the field that holds the signature
-    wallet_label the label of the wallet control"""
+    wallet_label the label of the wallet control
+    address      the wallet address registered for the signer in the consent record (identity_service.party_address),
+                 or None"""
     st.session_state.setdefault(STEPS, {})[key] = {"typed_data": typed_data, "signer": signer_did}
     st.code(json.dumps(typed_data, indent=2), language="json")
     _wallet(key=f"{key}:wallet", data={"typedData": typed_data, "chainId": int(typed_data["domain"]["chainId"]),
                                        "label": wallet_label},
             on_signed_change=functools.partial(_returned, key))
-    if demo_label and not ids.chain_configured() and not str(signer_did).startswith("did:key:"):
+    if demo_label and not ids.chain_configured() and _demo_key_signs(signer_did, address):
         st.button(demo_label, key=f"{key}:demo", on_click=_sign_with_demo_key, args=(key, signer_did, typed_data))
     error = st.session_state.get(f"{key}:error")
     if error:
-        st.warning(f"The wallet gave no signature: {error}.")
+        st.warning(f"The wallet gave no signature: {_plain(error)}.")
     signature = (st.text_input(field_label, key=key) or "").strip() or None
     if signature:
         _show_signer(typed_data, signature, st.session_state.get(f"{key}:account"))
