@@ -201,12 +201,16 @@ def test_ledger_of_a_mint_a_verified_request_and_a_revocation_passes_without_a_k
     # the header names the CHAIN_ID under which the signatures are checked and the time zone the times of E are read in
     assert " | signatures checked under CHAIN_ID " in lines[0] and "| consentCount 2" in lines[1]
     assert lines[5].startswith("Times in E without a zone are local times of the run: the tool must run in the time zone of the run (it runs in ")
-    # the header says what the tool checks, in the words of Chapter 5, point 13 and Chapter 7, point 5
+    # the header says what the tool checks, in the words of Chapter 5, point 13 and Chapter 7, point 5, that a revoked
+    # token is recomputed by the check right after its mint, and which checks of the ledger stand beside them
     assert lines[6].startswith("What is checked (Chapter 5, point 13; Chapter 7, point 5): for every token of the contract, c "
-                               "recomputed from the opening held in E and compared with the commitment on the token, so that each "
-                               "token commits to the consent the guardians signed")
-    assert lines[6].endswith("for every DATA_ACCESS record with the outcome GRANTED, the ConsentVerified event it carries and the "
-                             "requester's signature kept in E, so that an auditor who opens the tag can also check that the requester asked")
+                               "recomputed from the opening held in E and compared with the commitment on the token (a revoked "
+                               "token by the check right after its mint, verify_token, since the revocation deletes the opening), "
+                               "so that each token commits to the consent the guardians signed")
+    assert ("for every DATA_ACCESS record with the outcome GRANTED, the ConsentVerified event it carries and the requester's "
+            "signature kept in E, so that an auditor who opens the tag can also check that the requester asked. ") in lines[6]
+    assert lines[6].endswith("Checked as well: the receipt of every transaction of the ledger, the revocation state of every "
+                             "token, the token that every revoke names and the time source of every decision")
 
 
 def test_changed_opening_or_a_changed_record_fails_the_commitment_check(onchain):
@@ -399,12 +403,15 @@ def test_token_is_checked_right_after_its_mint_and_a_changed_opening_fails_it_at
     lines = []
     assert verify_poc.verify_token(reader, consents[0], out=lines.append) is True and lines[0].endswith(f"token #{token}, checked at its mint")
     assert not any("ConsentIssued event" in line for line in lines)
-    # a receipt that is not a mint of this contract fails the check, and the token the record names is checked all the same
+    # a receipt that is not a mint of this contract fails the check (it went to another address and carries no
+    # ConsentIssued event of the contract), and the token the record names is checked all the same
     sent = onchain.w3.eth.send_transaction({"from": onchain.w3.eth.accounts[0], "to": onchain.signer, "value": 1, "gas": 21000})
     lines = []
     assert verify_poc.verify_token(reader, consents[0], mint=onchain.w3.eth.get_transaction_receipt(sent), out=lines.append) is False
-    assert lines[0] == f"  [XX] Consent {c.consent_id}: the mint receipt it was given carries no ConsentIssued event of {reader.address}"
-    assert lines[1].startswith(f"Consent {c.consent_id} -> token #{token} (mint in block ") and lines[-2] == "6 checks, 1 failed"
+    assert lines[0] == (f"  [XX] Consent {c.consent_id}: the mint receipt it was given went to {onchain.signer}, not to the "
+                        f"consent contract {reader.address}")
+    assert lines[1] == f"  [XX] Consent {c.consent_id}: the mint receipt it was given carries no ConsentIssued event of {reader.address}"
+    assert lines[2].startswith(f"Consent {c.consent_id} -> token #{token} (mint in block ") and lines[-2] == "7 checks, 2 failed"
     # a record that names no token and no receipt: nothing to check, and the result says so
     lines = []
     assert verify_poc.verify_token(reader, dict(consents[0], token_id=None, token_address=None), out=lines.append) is False
@@ -658,10 +665,10 @@ def test_mint_receipt_in_another_block_than_its_ledger_row_fails_the_token(oncha
     assert verify_poc.verify_token(reader, consents[0], mint=mint, mint_row=mint_row, out=lines.append, summary=summary) is True
     assert lines[0] == (f"  [OK] Consent {c.consent_id}: mint {mint_row['tx_hash']} block {mint['blockNumber']} "
                         f"(ledger {mint_row['block_number']}) SUCCESS")
-    assert summary["token"]["mint"] == {"tx_hash": mint_row["tx_hash"], "block": mint["blockNumber"], "status": 1,
-                                        "ledger_block": mint_row["block_number"], "ok": True}
+    assert summary["token"]["mint"] == {"tx_hash": mint_row["tx_hash"], "found": True, "to": reader.address,
+                                        "block": mint["blockNumber"], "status": 1, "ledger_block": mint_row["block_number"], "ok": True}
     assert (summary["token"]["status"], summary["passed"]) == ("PASSED", True)
-    for ledger_block in (mint_row["block_number"] + 1, None):
+    for ledger_block in (mint_row["block_number"] + 1, None, "not a block"):      # a value that is no block fails, no traceback
         lines, summary = [], {}
         assert verify_poc.verify_token(reader, consents[0], mint=mint, mint_row=dict(mint_row, block_number=ledger_block),
                                        out=lines.append, summary=summary) is False
@@ -684,3 +691,164 @@ def test_mint_receipt_in_another_block_than_its_ledger_row_fails_the_token(oncha
     written = json.loads(path.read_text())
     assert written["passed"] is False and (written["token"]["status"], written["token"]["ok"]) == ("FAILED", False)
     assert (written["token"]["mint"]["ok"], written["token"]["mint"]["ledger_block"]) == (False, mint_row["block_number"] + 1)
+
+
+def test_mint_row_whose_transaction_is_not_on_the_chain_fails_the_token(onchain, tmp_path, capsys):
+    """Token mode, as check 1 of the closing run: every ONCHAIN_MINT row of the consent that names a transaction is
+    checked. A row whose transaction is not on the chain is a failed check that names the row and the error, although
+    the record still names the token and its c is recomputed: the command ends with exit code 1, the token is FAILED in
+    the JSON, and token.mint says that the transaction of the row was not found. The closing run on the same E fails on
+    the same row."""
+    from services import blockchain_service as bc
+    from tools import verify_poc
+    c, token = _issued()
+    events, consents = _ledger(c)
+    reader = bc.token_client(read_only=True)
+    unknown = copy.deepcopy(events)
+    (mint_row,) = [e for e in unknown if e["action"] == "ONCHAIN_MINT"]
+    mint_row["tx_hash"] = "0x" + "ab" * 32                            # a transaction that is not on the chain
+    path = tmp_path / "unknown.json"
+    assert verify_poc.main(["token", c.consent_id, "--json", str(path)], token=reader, events=unknown, consents=consents) == 1
+    out = capsys.readouterr().out.splitlines()
+    assert out[-1] == "RESULT: SOME CHECKS FAILED"
+    (failed,) = [line for line in out if "[XX]" in line]
+    assert failed.startswith(f"  [XX] Consent {c.consent_id}: ONCHAIN_MINT {mint_row['tx_hash']} "
+                             f"(ledger {mint_row['block_number']}) NOT FOUND: ")
+    assert any("[OK] commitment recomputed from the opening held in E" in line for line in out)    # the token the record names
+    written = json.loads(path.read_text())
+    assert (written["passed"], written["result"]) == (False, "SOME CHECKS FAILED")
+    assert (written["token"]["token"], written["token"]["recomputed"]) == (token, True)
+    assert (written["token"]["status"], written["token"]["ok"]) == ("FAILED", False)
+    assert written["token"]["mint"] == {"tx_hash": mint_row["tx_hash"], "found": False, "to": None, "block": None,
+                                        "status": None, "ledger_block": mint_row["block_number"], "ok": False}
+    ok, lines = _run(onchain, unknown, consents)                      # the closing run on the same E
+    assert ok is False and any(line.startswith(f"  [XX] ONCHAIN_MINT    {mint_row['tx_hash']} NOT FOUND") for line in lines)
+
+
+def _reverted_call(chain, token):
+    """A transaction to the consent contract that reverts (a revocation of a token that does not exist, from an account
+    that is not the owner), mined with the status 0: the receipt of a failed mint as the ledger could name it."""
+    sender = chain.w3.eth.accounts[0]
+    call = token.contract.functions.revoke(999).build_transaction(
+        {"from": sender, "gas": 300000, "gasPrice": chain.w3.eth.gas_price, "nonce": chain.w3.eth.get_transaction_count(sender)})
+    sent = chain.w3.eth.send_transaction({"from": sender, "to": token.address, "data": call["data"], "gas": 300000})
+    receipt = chain.w3.eth.get_transaction_receipt(sent)
+    assert receipt["status"] == 0
+    return receipt
+
+
+def test_mint_row_that_reverted_fails_the_token_alone_or_beside_the_mint_that_succeeded(onchain, tmp_path, capsys):
+    """Token mode, as check 1 of the closing run: an ONCHAIN_MINT row of the consent whose transaction reverted fails the
+    token. Alone, it is the mint the token is checked with and its status fails it (and its receipt carries no
+    ConsentIssued event); beside the mint that succeeded, the token is checked with the one that succeeded and the
+    reverted row has a failed line of its own. Both end with exit code 1 and the token FAILED in the JSON, which lists
+    every ONCHAIN_MINT row of the consent with its outcome."""
+    from services import blockchain_service as bc
+    from tools import verify_poc
+    c, token = _issued()
+    events, consents = _ledger(c)
+    reader = bc.token_client(read_only=True)
+    reverted = _reverted_call(onchain, reader)
+    tx, block = onchain.Web3.to_hex(reverted["transactionHash"]), int(reverted["blockNumber"])
+    (good,) = [e for e in events if e["action"] == "ONCHAIN_MINT"]
+    alone = copy.deepcopy(events)
+    [e for e in alone if e["action"] == "ONCHAIN_MINT"][0].update(tx_hash=tx, block_number=block)
+    path = tmp_path / "alone.json"
+    assert verify_poc.main(["token", c.consent_id, "--json", str(path)], token=reader, events=alone, consents=consents) == 1
+    out = capsys.readouterr().out.splitlines()
+    assert out[-1] == "RESULT: SOME CHECKS FAILED"
+    assert f"  [XX] Consent {c.consent_id}: mint {tx} block {block} (ledger {block}) REVERTED" in out
+    assert f"  [XX] Consent {c.consent_id}: the mint receipt it was given carries no ConsentIssued event of {reader.address}" in out
+    written = json.loads(path.read_text())
+    assert (written["token"]["token"], written["token"]["recomputed"]) == (token, True)        # the token the record names
+    assert (written["token"]["status"], written["passed"]) == ("FAILED", False)
+    assert (written["token"]["mint"]["tx_hash"], written["token"]["mint"]["status"], written["token"]["mint"]["ok"]) == (tx, 0, False)
+    assert written["token"]["mint_rows"] == [written["token"]["mint"]]
+    # the reverted row before the mint that succeeded: the token is checked with the mint that succeeded
+    both = copy.deepcopy(events)
+    at = [i for i, e in enumerate(both) if e["action"] == "ONCHAIN_MINT"][0]
+    both.insert(at, dict(copy.deepcopy(good), event_id="reverted-mint", tx_hash=tx, block_number=block, result="FAILED"))
+    path = tmp_path / "both.json"
+    assert verify_poc.main(["token", c.consent_id, "--json", str(path)], token=reader, events=both, consents=consents) == 1
+    out = capsys.readouterr().out.splitlines()
+    failed = [line for line in out if "[XX]" in line]
+    assert failed == [f"  [XX] Consent {c.consent_id}: ONCHAIN_MINT {tx} block {block} (ledger {block}) REVERTED to {reader.address}"]
+    assert f"  [OK] Consent {c.consent_id}: mint {good['tx_hash']} block {good['block_number']} (ledger {good['block_number']}) SUCCESS" in out
+    assert any(line.endswith("== commitment of the ConsentIssued event") and "[OK]" in line for line in out)
+    written = json.loads(path.read_text())
+    assert (written["token"]["status"], written["passed"]) == ("FAILED", False)
+    assert (written["token"]["mint"]["tx_hash"], written["token"]["mint"]["ok"]) == (good["tx_hash"], True)
+    assert [(m["tx_hash"], m["status"], m["ok"]) for m in written["token"]["mint_rows"]] == [(tx, 0, False), (good["tx_hash"], 1, True)]
+    ok, lines = _run(onchain, both, consents)                         # the closing run fails on the same row
+    assert ok is False and any(line.startswith(f"  [XX] ONCHAIN_MINT    {tx} block {block}") and "REVERTED" in line for line in lines)
+
+
+def test_mint_of_another_consent_contract_is_not_a_mint_of_this_token(onchain, tmp_path, capsys):
+    """A ConsentSBTv4 deployment other than the configured one (an older deployment, for instance) mints the same
+    commitment to the same per-consent address. web3 decodes a ConsentIssued event in any receipt whatever contract
+    emitted it, so the tool reads only the logs of the consent contract: given to verify_token, the receipt of the other
+    deployment fails (it went to another contract and carries no ConsentIssued event of this one), with or without its
+    ledger row. In the ledger, a row whose mint went to another contract is checked as in check 1, stated ([--]) and left
+    out, and the token passes on its own mint."""
+    from services import blockchain_service as bc
+    from tools import verify_poc
+    c, token = _issued()
+    events, consents = _ledger(c)
+    reader = bc.token_client(read_only=True)
+    other, _ = onchain.v4.deploy_contract(onchain.w3, onchain.key, "ConsentSBTv4", onchain.stack["poseidon"])
+    theirs = onchain.v4.ConsentContractV4(w3=onchain.w3, address=other, private_key=onchain.key)
+    minted = theirs.mint_consent(consents[0]["token_address"], c.commitment)
+    assert minted["status"] == 1 and minted["token_id"] == token                  # the same token number on the other contract
+    receipt = onchain.w3.eth.get_transaction_receipt(minted["tx_hash"])
+    assert verify_poc._issued_token(theirs, receipt)[0] == token and verify_poc._issued_token(reader, receipt) == (None, None)
+    row = dict(copy.deepcopy([e for e in events if e["action"] == "ONCHAIN_MINT"][0]), tx_hash=minted["tx_hash"],
+               block_number=minted["block_number"])
+    for given in ({}, {"mint_row": row}):
+        lines, summary = [], {}
+        assert verify_poc.verify_token(reader, consents[0], mint=receipt, out=lines.append, summary=summary, **given) is False
+        assert lines[0] == (f"  [XX] Consent {c.consent_id}: the mint receipt it was given went to {other}, not to the "
+                            f"consent contract {reader.address}")
+        assert lines[1] == f"  [XX] Consent {c.consent_id}: the mint receipt it was given carries no ConsentIssued event of {reader.address}"
+        assert (summary["token"]["status"], summary["token"]["mint"]["to"], summary["token"]["mint"]["ok"]) == ("FAILED", other, False)
+    # the row of the other deployment in the ledger, before the mint of this token: stated and left out
+    beside = copy.deepcopy(events)
+    at = [i for i, e in enumerate(beside) if e["action"] == "ONCHAIN_MINT"][0]
+    beside.insert(at, dict(row, event_id="other-deployment"))
+    path = tmp_path / "beside.json"
+    assert verify_poc.main(["token", c.consent_id, "--json", str(path)], token=reader, events=beside, consents=consents) == 0
+    out = capsys.readouterr().out.splitlines()
+    assert out[-1] == "RESULT: ALL CHECKS PASSED" and not any("[XX]" in line for line in out)
+    assert (f"  [OK] Consent {c.consent_id}: ONCHAIN_MINT {minted['tx_hash']} block {minted['block_number']} "
+            f"(ledger {minted['block_number']}) SUCCESS to {other}") in out
+    assert f"  [--] Consent {c.consent_id}: the mint {minted['tx_hash']} went to another contract ({other}) - skipped" in out
+    written = json.loads(path.read_text())
+    assert (written["token"]["status"], written["token"]["mint"]["to"]) == ("PASSED", reader.address)
+    assert [(m["to"], m.get("skipped")) for m in written["token"]["mint_rows"]] == [
+        (other, "the mint went to another contract"), (reader.address, None)]
+
+
+def test_error_of_the_chain_is_printed_without_the_rpc_url_in_token_mode(onchain, monkeypatch, tmp_path, capsys):
+    """A connection error of web3 or requests can name the host of the RPC with its path, and the path of a provider URL
+    can hold its key. The check of one token prints such an error without the URL, its path or its query, on the line
+    that names the ONCHAIN_MINT row whose receipt could not be read. The URL set here is a made-up one."""
+    from services import blockchain_service as bc
+    from tools import verify_poc
+    keyed = "https://sepolia.provider.invalid/v3/made-up-key-of-this-test?token=made-up-query"
+    monkeypatch.setenv("RPC_URL", keyed)                              # read by the client when it is made; nothing connects to it
+    c, _ = _issued()
+    events, consents = _ledger(c)
+    reader = bc.token_client(read_only=True)
+    assert reader.rpc == keyed
+
+    def unreachable(tx_hash):
+        raise ConnectionError(f"HTTPSConnectionPool(host='sepolia.provider.invalid', port=443): Max retries exceeded with "
+                              f"url: /v3/made-up-key-of-this-test?token=made-up-query (while reading {keyed})")
+    monkeypatch.setattr(reader.w3.eth, "get_transaction_receipt", unreachable)
+    path = tmp_path / "unreachable.json"
+    assert verify_poc.main(["token", c.consent_id, "--json", str(path)], token=reader, events=events, consents=consents) == 1
+    out = capsys.readouterr().out
+    assert "made-up-key" not in out and "made-up-query" not in out and keyed not in out
+    (failed,) = [line for line in out.splitlines() if "[XX]" in line]
+    assert "ONCHAIN_MINT" in failed and "NOT FOUND: HTTPSConnectionPool(host='sepolia.provider.invalid', port=443)" in failed
+    assert "made-up" not in path.read_text()
+    assert verify_poc._error_text("plain error", None) == "plain error"
