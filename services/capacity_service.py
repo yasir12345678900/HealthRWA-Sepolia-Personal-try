@@ -34,6 +34,8 @@ Date: 2026-11-11, 2026-11-17, 2026-12-16
 # the re-issued consent carries over. That address is bound inside the commitment c of the consent (decision SEC1, the
 # patient field of its opening): a record whose registered address is not the one its c binds was written over after
 # the guardians approved c, and it is not re-issued (COMMITMENT-NOT-CURRENT, the reason of the count of Algorithm 5.2).
+# A record that registers an address and holds no opening is refused the same way: on the application path every
+# unrevoked record is committed and only a revocation deletes the opening, so nothing binds that address.
 import copy
 import uuid
 from dataclasses import fields
@@ -81,7 +83,8 @@ def outcome_words(outcome):
            CONSENT_REVOKED: "it has ended.", CONSENT_EXPIRED: "it has ended.",
            TOKEN_PENDING: "its own token is not confirmed yet. Try again after the anchoring.",
            COMMITMENT_NOT_CURRENT: "the wallet address its record registers for the patient is not the one bound in "
-                                   "its commitment c, so the record was changed after the guardians approved it."}
+                                   "its commitment c, or the record no longer holds the opening of c, so the record "
+                                   "was changed after the guardians approved it."}
     return "The consent was not re-issued: " + why.get(reason, "the patient's signature or record could not be verified.")
 
 
@@ -323,8 +326,11 @@ def execute_transition(consent, mint, revoke, now=None, successor=None, signatur
         identity_service.approval_verifier of the prepared consent, which checks the patient's registered address.
     Before the signature, the registered address of the consent must be the one bound inside its commitment c
         (decision SEC1, commitment_service.patient_address_committed): the re-issue carries that address over, and a
-        record whose address was written over after the guardians approved c is refused with COMMITMENT-NOT-CURRENT,
-        whoever signs.
+        record whose address was written over after the guardians approved c is refused with COMMITMENT-NOT-CURRENT
+        (changed_fields ["patient"]), whoever signs. A record that registers an address and holds no opening is refused
+        with the same reason and changed_fields None: nothing binds the address, and an unrevoked record without an
+        opening was written over (a revoked one is refused before, as CONSENT-REVOKED). A record that registers no
+        address is held to neither.
 
     Returns a dict with status (COMPLETED, REFUSED, MINT-FAILED or REVOKE-PENDING), reason, transition_id,
     predecessor_id, successor_id, successor, mint and revoke (the two receipts).
@@ -410,9 +416,14 @@ def execute_transition(consent, mint, revoke, now=None, successor=None, signatur
     # Decision SEC1: the wallet address of the patient is bound inside the commitment c the guardians approved, and the
     # re-issue carries that address over. A registered address that c does not bind was written into the record after
     # the approvals, so no signature of the patient can rest on it: the record is not re-issued, as the count of
-    # Algorithm 5.2 refuses it (COMMITMENT-NOT-CURRENT, the patient field changed).
-    if cs.patient_address_committed(consent) is False:
+    # Algorithm 5.2 refuses it (COMMITMENT-NOT-CURRENT, the patient field changed). A record that registers an address
+    # and holds no opening binds it to nothing, and it is not revoked here, so the opening was deleted after the
+    # approvals: refused with the same reason and no field named, as the count refuses a record without an opening.
+    committed = cs.patient_address_committed(consent)
+    if committed is False:
         return refuse(COMMITMENT_NOT_CURRENT, changed_fields=["patient"])
+    if committed is None and getattr(consent, "patient_address", None):
+        return refuse(COMMITMENT_NOT_CURRENT, changed_fields=None)
 
     if successor is None:
         successor = prepare_successor(consent, now)

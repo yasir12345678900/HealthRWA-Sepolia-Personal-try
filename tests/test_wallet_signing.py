@@ -501,6 +501,142 @@ def test_reissue_signed_by_a_wallet_written_into_the_record_is_refused(applicati
     assert acc.threshold_check(new)["reason"] == "COMMITMENT-NOT-CURRENT"
 
 
+def test_patient_address_blanked_and_registered_in_guardian_addresses_binds_nothing(application, wallet_credentials):
+    """The commitment c decides the patient's address first, whatever the record registers: with patient_address blanked
+    the stored opening binds another patient field, so the record was written over, and an entry for the patient in
+    guardian_addresses (which a re-issued consent may carry) is not consulted. The revocation request of the wallet so
+    registered is refused, and so is its approval of the re-issued consent at a request (VI) and at the count."""
+    vault = DataVault(KeyStore())
+    c = consent()
+    approve(c, FATHER, FATHER_WALLET)
+    approve(c, MOTHER, MOTHER_WALLET)
+    other = wallet("someone else")
+    c.patient_address, c.guardian_addresses = None, {PATIENT: other.address}
+    assert commitment_service.patient_address_committed(c) is False and ids.party_address(c, PATIENT) is None
+    assert ids.bound_address(PATIENT, ids.party_address(c, PATIENT)) is None       # a chain is configured: no derived key
+    typed = rev.revocation_typed_data(PATIENT, c.consent_id)
+    for account in (other, PATIENT_WALLET):
+        r = rev.revoke(c, PATIENT, signature=signed(account, typed), now=NOW, onchain_revoke=rev.NO_CHAIN, vault=vault)
+        assert r["result"] == "DENIED" and r["reason"] == rev.REFUSED_SIGNATURE_INVALID and not c.revoked
+    assert rows(c.consent_id, "REVOKE_CONSENT")[-1]["result"] == "DENIED"
+    # the re-issued consent, the patient's alone, rewritten the same way with the other wallet's approval in place
+    old = _minor()
+    new = cap.prepare_successor(old, NOW)
+    commitment_service.commit_consent(new)
+    sig = signed(PATIENT_WALLET, ids.approval_typed_data(PATIENT, new.consent_id, new.commitment))
+    new.signatures = [PATIENT]
+    new.signature_data = {PATIENT: {"scheme": "EIP-712", "version": 2, "signer": PATIENT_WALLET.address, "signature": sig}}
+    new.token_id, new.state = "SBT-8", "ACTIVE"
+    identity = ids.verify_identity(DOCTOR, role="doctor", now=NOW, patient=PATIENT)
+    assert request_service.decide(new, DOCTOR, ["Observation"], "Treatment", now=NOW, identity=identity, signed=True)["VI"] is True
+    new.patient_address, new.guardian_addresses = None, {PATIENT: other.address}
+    forged = signed(other, ids.approval_typed_data(PATIENT, new.consent_id, new.commitment))
+    new.signature_data[PATIENT] = {"scheme": "EIP-712", "version": 2, "signer": other.address, "signature": forged}
+    assert ids.party_address(new, PATIENT) is None
+    assert ids.approval_check(new)(PATIENT, new.consent_id, forged) is False
+    assert ids.approval_check(new, allow_demo_key=True)(PATIENT, new.consent_id, forged) is False
+    d = request_service.decide(new, DOCTOR, ["Observation"], "Treatment", now=NOW, identity=identity, signed=True)
+    assert d["VI"] is False and d["ALLOW"] is False
+    check = acc.threshold_check(new)
+    assert (check["result"], check["reason"], check["changed_fields"]) == ("REJECTED", "COMMITMENT-NOT-CURRENT", ["patient"])
+    assert check["approvals_counted"] == []
+    # with the address its c binds back in the record, the entry in guardian_addresses still counts for nothing
+    new.patient_address = PATIENT_WALLET.address
+    new.signature_data[PATIENT] = {"scheme": "EIP-712", "version": 2, "signer": PATIENT_WALLET.address, "signature": sig}
+    assert ids.party_address(new, PATIENT) == PATIENT_WALLET.address
+    assert ids.approval_check(new)(PATIENT, new.consent_id, forged) is False
+    assert request_service.decide(new, DOCTOR, ["Observation"], "Treatment", now=NOW, identity=identity, signed=True)["VI"] is True
+
+
+def test_record_without_an_opening_that_registers_an_address_verifies_no_signature_of_the_patient(application, wallet_credentials):
+    """Fail closed: on the application path every unrevoked record is committed and only a revocation deletes the
+    opening, so an unrevoked record that registers an address and holds no opening was written over, and nothing binds
+    the address. No wallet revokes it, not even the patient's own, and the refusals are recorded. A revoked record
+    keeps the registered address, so the patient's second request gives ALREADY_REVOKED. A record that registers no
+    address and holds no opening keeps its behaviour: the derived key, where the derived keys are accepted."""
+    vault = DataVault(KeyStore())
+    c = consent()
+    approve(c, FATHER, FATHER_WALLET)
+    approve(c, MOTHER, MOTHER_WALLET)
+    other = wallet("someone else")
+    c.patient_address, c.commitment_opening = other.address, None
+    assert commitment_service.patient_address_committed(c) is None and ids.party_address(c, PATIENT) is None
+    typed = rev.revocation_typed_data(PATIENT, c.consent_id)
+    for account in (other, PATIENT_WALLET):
+        r = rev.revoke(c, PATIENT, signature=signed(account, typed), now=NOW, onchain_revoke=rev.NO_CHAIN, vault=vault)
+        assert r["result"] == "DENIED" and r["reason"] == rev.REFUSED_SIGNATURE_INVALID and not c.revoked
+        assert rows(c.consent_id, "REVOKE_CONSENT")[-1]["result"] == "DENIED"
+    assert consent_db.get(c.consent_id).revoked is False
+    # the patient's own address without an opening is refused the same way: no opening, nothing to bind it
+    c.patient_address = PATIENT_WALLET.address
+    assert ids.party_address(c, PATIENT) is None
+    r = rev.revoke(c, PATIENT, signature=signed(PATIENT_WALLET, typed), now=NOW, onchain_revoke=rev.NO_CHAIN, vault=vault)
+    assert r["result"] == "DENIED" and r["reason"] == rev.REFUSED_SIGNATURE_INVALID and not c.revoked
+    # a revoked record keeps the registered address (the revocation deleted the opening): ALREADY_REVOKED
+    c = consent()
+    typed = rev.revocation_typed_data(PATIENT, c.consent_id)
+    r = rev.revoke(c, PATIENT, signature=signed(PATIENT_WALLET, typed), now=NOW, onchain_revoke=rev.NO_CHAIN, vault=vault)
+    assert r["result"] == "REVOKED" and c.revoked and c.commitment_opening is None
+    assert commitment_service.patient_address_committed(c) is None and ids.party_address(c, PATIENT) == PATIENT_WALLET.address
+    r = rev.revoke(c, PATIENT, signature=signed(PATIENT_WALLET, typed), now=NOW, onchain_revoke=rev.NO_CHAIN, vault=vault)
+    assert r["result"] == "ALREADY_REVOKED"
+    r = rev.revoke(c, PATIENT, signature=signed(other, typed), now=NOW, onchain_revoke=rev.NO_CHAIN, vault=vault)
+    assert r["result"] == "DENIED" and r["reason"] == rev.REFUSED_SIGNATURE_INVALID
+    # a record that registers no address and holds no opening: as before, the derived key where it is accepted
+    c = consent(patient_address=None)
+    c.commitment_opening = None
+    assert ids.party_address(c, PATIENT) is None
+    typed = rev.revocation_typed_data(PATIENT, c.consent_id)
+    r = rev.revoke(c, PATIENT, signature=signed(ids.guardian_account(PATIENT), typed), now=NOW, onchain_revoke=rev.NO_CHAIN,
+                   vault=vault)
+    assert r["result"] == "DENIED" and r["reason"] == rev.REFUSED_SIGNATURE_INVALID         # a chain is configured
+    r = rev.revoke(c, PATIENT, signature=signed(ids.guardian_account(PATIENT), typed), now=NOW, onchain_revoke=rev.NO_CHAIN,
+                   vault=vault, allow_demo_key=True)
+    assert r["result"] == "REVOKED"
+
+
+def test_reissue_of_a_record_without_an_opening_that_registers_an_address_is_refused(application, wallet_credentials):
+    """The same record at the capacity transition: execute_transition refuses it with COMMITMENT-NOT-CURRENT and no
+    field named (nothing binds the address, and the count of Algorithm 5.2 refuses a record without an opening the same
+    way), whoever signs and whether the successor is given or prepared by the service; nothing is minted or retired. A
+    record that registers no address and holds no opening is held to neither rule, as before."""
+    calls = []
+    mint, revoke = _onchain_stubs(calls)
+    old = _minor()
+    other = wallet("someone else")
+    old.patient_address, old.commitment_opening = other.address, None
+    assert commitment_service.patient_address_committed(old) is None
+    new = cap.prepare_successor(old, NOW)
+    commitment_service.commit_consent(new)
+    assert new.patient_address == other.address                              # carried over as the record stands
+    sig = signed(other, ids.approval_typed_data(PATIENT, new.consent_id, new.commitment))
+    assert ids.approval_verifier(new)(PATIENT, new.consent_id, sig) is True  # the prepared consent alone would accept it
+    r = cap.execute_transition(old, mint, revoke, now=NOW, successor=new, signature=sig, verify_sig=ids.approval_verifier(new))
+    assert (r["status"], r["reason"]) == (cap.REFUSED, "COMMITMENT-NOT-CURRENT") and calls == [] and not old.revoked
+    assert r["successor"] is None and r["mint"] is None and r["revoke"] is None
+    row = rows(old.consent_id, "CAPACITY_TRANSITION")[-1]
+    assert (row["result"], row["metadata"]["reason"], row["metadata"]["changed_fields"]) == ("REJECTED", "COMMITMENT-NOT-CURRENT", None)
+    assert "no longer holds the opening of c" in cap.outcome_words(r)
+    # the patient's own wallet and address do not open it either, nor does the service preparing the successor itself
+    old.patient_address = PATIENT_WALLET.address
+    new = cap.prepare_successor(old, NOW)
+    commitment_service.commit_consent(new)
+    sig = signed(PATIENT_WALLET, ids.approval_typed_data(PATIENT, new.consent_id, new.commitment))
+    r = cap.execute_transition(old, mint, revoke, now=NOW, successor=new, signature=sig, verify_sig=ids.approval_verifier(new))
+    assert (r["status"], r["reason"]) == (cap.REFUSED, "COMMITMENT-NOT-CURRENT") and calls == []
+    r = cap.execute_transition(old, mint, revoke, now=NOW, verify_sig=ids.approval_verifier(new, allow_demo_key=True))
+    assert (r["status"], r["reason"]) == (cap.REFUSED, "COMMITMENT-NOT-CURRENT") and calls == [] and not old.revoked
+    # a record that registers no address and holds no opening: as before, where the derived keys are accepted
+    old = _minor(patient_address=None)
+    old.commitment_opening = None
+    new = cap.prepare_successor(old, NOW)
+    commitment_service.commit_consent(new)
+    sig = signed(ids.guardian_account(PATIENT), ids.approval_typed_data(PATIENT, new.consent_id, new.commitment))
+    r = cap.execute_transition(old, mint, revoke, now=NOW, successor=new, signature=sig,
+                               verify_sig=ids.approval_verifier(new, allow_demo_key=True))
+    assert r["status"] == cap.COMPLETED and calls == [("mint", new.consent_id), ("revoke", "SBT-7")]
+
+
 def test_guardian_that_is_not_a_did_key_is_refused_wherever_the_derived_keys_are(application, wallet_credentials):
     """Decisions D3 and SEC1 at the services: with a chain configured a guardian is bound by a did:key alone. The
     approval and the revocation request of a guardian named by a demonstration identifier are refused even when the
@@ -540,10 +676,14 @@ def test_guardian_that_is_not_a_did_key_is_refused_wherever_the_derived_keys_are
 
 
 def test_patient_wallet_address_is_registered_with_the_consent_in_its_checksum_form():
+    """The address counts for the patient once the record is committed, which the Patient screen does at creation: a
+    record that registers an address and holds no opening binds it to nothing (decision SEC1, fail closed)."""
     from services.consent_service import create_consent
     c = create_consent(PATIENT, DOCTOR, [FATHER, MOTHER], ["Observation"], "Treatment", NOW.isoformat(),
                        (NOW + timedelta(days=1)).isoformat(), patient_address=PATIENT_WALLET.address.lower())
-    assert c.patient_address == PATIENT_WALLET.address and ids.party_address(c, PATIENT) == PATIENT_WALLET.address
+    assert c.patient_address == PATIENT_WALLET.address and ids.party_address(c, PATIENT) is None
+    commitment_service.commit_consent(c)
+    assert ids.party_address(c, PATIENT) == PATIENT_WALLET.address
     assert ids.party_address(c, FATHER) is None                          # a did:key guardian is bound by its identifier
     assert create_consent(PATIENT, DOCTOR, [FATHER], ["Observation"], "Treatment", NOW.isoformat(),
                           (NOW + timedelta(days=1)).isoformat()).patient_address is None

@@ -66,8 +66,9 @@ id>, the identifier of the Synthea record, and the wallet address of the patient
 (consent.patient_address): the patient's signatures must recover to it. A registered address is a field of the record,
 which the server holds, so the address is bound inside the commitment c as well (decision SEC1, the patient field of
 the opening, services/commitment_service.patient_field): the guardians approve c and the token carries it, and a
-registered address that c does not bind counts for nothing (party_address), so a record whose address was written over
-verifies no signature of the patient and no longer holds the consent its c commits to. A guardian is bound by a did:key
+registered address that c does not bind counts for nothing (party_address), so a record whose address was written over,
+or whose opening is gone while it is not revoked, verifies no signature of the patient, and a rewritten record no longer
+holds the consent its c commits to. A guardian is bound by a did:key
 alone wherever the derived keys are refused (did_key_required): an address the record registers for a guardian is a
 field the holder of the record can write, so with a chain configured a guardian named by any other identifier is
 refused at the creation of a consent, at its approval and at a revocation request. With a chain configured a signature
@@ -497,18 +498,28 @@ def bound_address(did, address=None, allow_demo_key=None):
 
 def party_address(consent, did):
     """The wallet address registered in the consent record for a party: a guardian's in consent.guardian_addresses, the
-    patient's in consent.patient_address. None when the record registers none for `did`. For the patient the address
-    registered as patient_address comes first: an entry for the patient in guardian_addresses, which a re-issued consent
-    may carry, cannot put another key in its place. The patient's address counts only when the commitment c of the
-    record binds it (decision SEC1, commitment_service.patient_address_committed): a record whose stored opening binds
-    another patient field was written over after it was committed, and it registers no address of the patient. A
-    record without an opening keeps the registered address as before."""
+    patient's in consent.patient_address. None when the record registers none for `did`. For the patient the commitment
+    c of the record decides first, whatever the record registers (decision SEC1,
+    commitment_service.patient_address_committed): when the stored opening binds another patient field (the address
+    written over, or blanked) the record was written over after it was committed, and it registers no address of the
+    patient, so an entry for the patient in guardian_addresses, which a re-issued consent may carry, cannot put another
+    key in its place. A record that registers an address and holds no opening is refused the same way unless it is
+    revoked: on the application path every unrevoked record is committed (at creation, or when the Guardian screen
+    opens an older one) and only a revocation deletes the opening, so such a record was written over. A revoked record
+    keeps the registered address (a second request gives ALREADY_REVOKED). Only when c binds the registered address is
+    it returned; a record committed to no address (demo mode, the tests) keeps the lookup in guardian_addresses as
+    before."""
     if not isinstance(did, str):
         return None
-    if did == getattr(consent, "patient_did", None) and getattr(consent, "patient_address", None):
-        if commitment_service.patient_address_committed(consent) is False:
-            return None
-        return consent.patient_address
+    if did == getattr(consent, "patient_did", None):
+        committed = commitment_service.patient_address_committed(consent)
+        registered = getattr(consent, "patient_address", None)
+        if committed is False:
+            return None                     # written over after it was committed: no address of the patient
+        if registered:
+            if committed is None and not getattr(consent, "revoked", False):
+                return None                 # no opening to bind the address, and not revoked: fail closed
+            return registered
     addresses = getattr(consent, "guardian_addresses", None) or {}
     if isinstance(addresses, dict) and addresses.get(did) is not None:
         return addresses[did]

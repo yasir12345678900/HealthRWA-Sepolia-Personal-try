@@ -364,8 +364,13 @@ def patient_address_committed(consent):
     inside its commitment c (decision SEC1): True when the patient field of the stored opening is
     patient_field(patient identifier, registered address), False when it is not (the address, or the identifier, was
     written over after the record was committed, so c is not the commitment of the record and the registered address
-    is not the patient's), and None when the record holds no opening (made before the commitment existed, or
-    revoked), so there is nothing to compare. A record that registers no address and committed to none is True.'''
+    is not the patient's), and None when the record holds no opening, so there is nothing to compare. None is not a
+    safe answer for a record that registers an address: on the application path every unrevoked record is committed
+    (at creation, or when the Guardian screen opens an older one) and only a revocation deletes the opening, so an
+    unrevoked record that registers an address and holds no opening was written over, and the callers fail closed
+    (identity_service.party_address returns no address for it unless the record is revoked, and
+    capacity_service.execute_transition refuses it). A record that registers no address and committed to none is True,
+    and one that registers none and holds no opening keeps its behaviour at the callers.'''
     opening = getattr(consent, "commitment_opening", None)
     if not isinstance(opening, dict) or "patient" not in opening:
         return None
