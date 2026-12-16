@@ -2,54 +2,143 @@
 Secure Data Access for HALAH
 History Access Link for Authorised Healthcare Version 1
 Authors: Charles, Yasir, Daniel, Kejia, Yasmin, Farookh
-Date: 2026-06-10, 2026-10-11, 2026-11-11, 2026-12-12, 2026-12-16
+Date: 2026-06-10, 2026-10-11, 2026-11-11, 2026-12-12, 2026-12-16, 2026-12-17
 '''
+from collections import namedtuple
 from datetime import datetime
 from services import commitment_service, identity_service
 from services.identity_service import is_valid_did, verify_vc
 
 # ---------------------------------------------------------------------------
-# Deny codes (thesis Section 6.3.1). This is the one place where they are defined.
-# Each code is tied to the check that fails. The first three report the three conditions of the policy
-# predicate VP, the next two report the window check of VT, and the last four report the state of VL.
+# Deny codes and the code table (thesis Section 6.3.1, decision D11). This is the one place where they are defined.
 # ---------------------------------------------------------------------------
-DENY_OUT_OF_SCOPE = "OUT-OF-SCOPE"                # VS: the requested scope is empty or not inside the consented scope
-DENY_PURPOSE_MISMATCH = "PURPOSE-MISMATCH"        # VU: the declared purpose is not the purpose of the consent
-DENY_CONTEXT_MISMATCH = "CONTEXT-MISMATCH"        # VX: the request context is not the context of the consent
-DENY_PRE_VALIDITY = "PRE-VALIDITY"                # VT: the request arrives before the start of the window
-DENY_POST_VALIDITY = "POST-VALIDITY"              # VT: the request arrives after the end of the window
+# A refused request is recorded with the codes of every check that fails, in the order of the table DENY_TABLE below,
+# and the first code of that list is the one shown (deny_code). The order of the predicates is VI, VA, VL, VT, VP: a
+# requester who has not proved who he is learns nothing about the consent, the approvals stand before the state they
+# decide, the state before the window it is derived from, and the policy conditions last. Inside a predicate the rows
+# of the table give the order. The time t, read before line 1 of Algorithm 6.1, stands before the predicates, and the
+# two steps of Algorithm 6.5 that follow an ALLOW (the proof and the consent-bound copy) stand after them; none of the
+# three combines with a failed predicate. The table is data: the thesis table and the expectations of the final run
+# are generated from it (deny_code_table).
+DENY_IDENTITY_INVALID = "IDENTITY-INVALID"        # VI: the credential (Algorithm 5.1) or the signature of the request fails
+DENY_REQUESTER_NOT_NAMED = "REQUESTER-NOT-NAMED"  # VI: the requester is not the clinician the consent names
+DENY_APPROVAL_PENDING = "APPROVAL-PENDING"        # VA: fewer than N approvals verify over the current c (Algorithm 5.2)
+DENY_NOT_ISSUED = "NOT-ISSUED"                    # VL: PENDING_SIGNATURE, the consent is not issued yet
+DENY_TOKEN_PENDING = "TOKEN-PENDING"              # VL: PENDING_TOKEN, the threshold is met and no confirmed token yet
+DENY_NOT_STARTED = "NOT-STARTED"                  # VL: NOT_STARTED, the window of the issued consent has not opened
 DENY_AWAITING_TRIGGER = "AWAITING-TRIGGER"        # VL: SUSPENDED, a conditional trigger is not satisfied yet
 DENY_TRANSITION_PENDING = "TRANSITION-PENDING"    # VL: SUSPENDED, a capacity transition is due and not executed
 DENY_EXPIRED = "EXPIRED"                          # VL: the state is EXPIRED
 DENY_REVOKED = "REVOKED"                          # VL: the state is REVOKED
-DENY_CODES = (DENY_OUT_OF_SCOPE, DENY_PURPOSE_MISMATCH, DENY_CONTEXT_MISMATCH, DENY_PRE_VALIDITY, DENY_POST_VALIDITY,
-              DENY_AWAITING_TRIGGER, DENY_TRANSITION_PENDING, DENY_EXPIRED, DENY_REVOKED)
-
-# Codes outside the nine of Section 6.3.1. That section names the codes of the Enforcement Module only (VP, VT and VL)
-# for a consent that has been issued. A request can also fail on VI or VA, which belong to the Issuance Module, on a
-# consent that is not issued yet, or on a record that cannot be read. These codes make sure that a denied request
-# never has an empty list of codes.
-DENY_IDENTITY_INVALID = "IDENTITY-INVALID"        # VI: requester, credential, named clinician or an approval signature
-DENY_APPROVAL_PENDING = "APPROVAL-PENDING"        # VA: fewer than N distinct approvals from members of G
-DENY_TOKEN_PENDING = "TOKEN-PENDING"              # VL: PENDING_TOKEN, the threshold is met and no confirmed token yet
-DENY_RECORD_INVALID = "RECORD-INVALID"            # the window cannot be read or the state cannot be derived (fail closed)
+DENY_PRE_VALIDITY = "PRE-VALIDITY"                # VT: the request arrives before the start of the window
+DENY_POST_VALIDITY = "POST-VALIDITY"              # VT: the request arrives after the end of the window
+DENY_PURPOSE_MISMATCH = "PURPOSE-MISMATCH"        # VP, VU: the declared purpose is not the purpose of the consent
+DENY_CONTEXT_MISMATCH = "CONTEXT-MISMATCH"        # VP, VX: the request context is not the context of the consent
+DENY_OUT_OF_SCOPE = "OUT-OF-SCOPE"                # VP, VS: the requested scope is empty or not inside the consented scope
+DENY_RECORD_INVALID = "RECORD-INVALID"            # fail closed: no block time, no readable window, no derivable state
+DENY_PROOF_FAILED = "PROOF-FAILED"                # Algorithm 6.5: the decision proof fails or is refused on chain
+DENY_COPY_UNAVAILABLE = "COPY-UNAVAILABLE"        # Algorithm 6.5: the consent-bound copy of a requested module does not open
 DENY_TRANSITION_NOT_PERMITTED = "TRANSITION-NOT-PERMITTED"   # Algorithm 6.2, lines 16 to 20 (a requested transition)
-DENY_CODES_OTHER = (DENY_IDENTITY_INVALID, DENY_APPROVAL_PENDING, DENY_TOKEN_PENDING, DENY_RECORD_INVALID,
-                    DENY_TRANSITION_NOT_PERMITTED)
 
-# The check that each code reports: (predicate of the decision rule, condition inside it).
-DENY_CODE_CHECK = {
-    DENY_OUT_OF_SCOPE: ("VP", "VS"), DENY_PURPOSE_MISMATCH: ("VP", "VU"), DENY_CONTEXT_MISMATCH: ("VP", "VX"),
-    DENY_PRE_VALIDITY: ("VT", "t < ts"), DENY_POST_VALIDITY: ("VT", "t > te"),
-    DENY_AWAITING_TRIGGER: ("VL", "SUSPENDED"), DENY_TRANSITION_PENDING: ("VL", "SUSPENDED"),
-    DENY_EXPIRED: ("VL", "EXPIRED"), DENY_REVOKED: ("VL", "REVOKED"),
-    DENY_IDENTITY_INVALID: ("VI", "identity and authority"), DENY_APPROVAL_PENDING: ("VA", "threshold N"),
-    DENY_TOKEN_PENDING: ("VL", "PENDING_TOKEN"),
-    DENY_RECORD_INVALID: ("VL", "state not derivable"), DENY_TRANSITION_NOT_PERMITTED: ("VL", "transition policy"),
-}
+# The checks of the table, as the field failed_checks names them, in the order in which their codes are reported.
+CHECK_TIME, CHECK_PROOF, CHECK_COPY = "time source", "proof", "copy"
+PREDICATES = ("VI", "VA", "VL", "VT", "VP")
+DENY_ORDER = (CHECK_TIME,) + PREDICATES + (CHECK_PROOF, CHECK_COPY)
+# The conditions inside the checks, by the names the rows of the table carry.
+UNREADABLE = "UNREADABLE"                         # the time, the window or the state cannot be read
+VI_IDENTITY, VI_REQUESTER = "IDENTITY", "REQUESTER"
+VA_THRESHOLD = "THRESHOLD"
+VL_SUSPENDED_TRIGGER, VL_SUSPENDED_TRANSITION = "SUSPENDED_TRIGGER", "SUSPENDED_TRANSITION"   # the other VL rows are the states
+VT_BEFORE, VT_AFTER = "BEFORE", "AFTER"
+VP_PURPOSE, VP_CONTEXT, VP_SCOPE = "VU", "VX", "VS"
+
+DenyRow = namedtuple("DenyRow", "check condition code what")
+DENY_TABLE = (
+    DenyRow(CHECK_TIME, UNREADABLE, DENY_RECORD_INVALID,
+            "a chain is configured and its block time cannot be read: nothing is evaluated"),
+    DenyRow("VI", VI_IDENTITY, DENY_IDENTITY_INVALID,
+            "the requester's credential fails Algorithm 5.1, or the request is not signed with the key bound to the "
+            "requester (Algorithm 6.1, line 1); the check that failed is recorded beside the code"),
+    DenyRow("VI", VI_REQUESTER, DENY_REQUESTER_NOT_NAMED, "the requester is not the clinician the consent names"),
+    DenyRow("VA", VA_THRESHOLD, DENY_APPROVAL_PENDING,
+            "fewer than N distinct approvals of members of G verify over the current commitment c (Algorithm 5.2); "
+            "the reason of a refused count is recorded beside the code"),
+    DenyRow("VL", "PENDING_SIGNATURE", DENY_NOT_ISSUED, "the consent is not issued: its threshold is not met"),
+    DenyRow("VL", "PENDING_TOKEN", DENY_TOKEN_PENDING, "the threshold is met and the receipt of the mint is not confirmed"),
+    DenyRow("VL", "NOT_STARTED", DENY_NOT_STARTED, "the consent is issued and its window has not opened"),
+    DenyRow("VL", VL_SUSPENDED_TRIGGER, DENY_AWAITING_TRIGGER, "SUSPENDED: a conditional trigger is not satisfied"),
+    DenyRow("VL", VL_SUSPENDED_TRANSITION, DENY_TRANSITION_PENDING, "SUSPENDED: a capacity transition is due and not executed"),
+    DenyRow("VL", "EXPIRED", DENY_EXPIRED, "the state is EXPIRED"),
+    DenyRow("VL", "REVOKED", DENY_REVOKED, "the state is REVOKED"),
+    DenyRow("VL", UNREADABLE, DENY_RECORD_INVALID, "the lifecycle state cannot be derived from the record"),
+    DenyRow("VT", VT_BEFORE, DENY_PRE_VALIDITY, "t < ts"),
+    DenyRow("VT", VT_AFTER, DENY_POST_VALIDITY, "t > te"),
+    DenyRow("VT", UNREADABLE, DENY_RECORD_INVALID, "the validity window cannot be read from the record"),
+    DenyRow("VP", VP_PURPOSE, DENY_PURPOSE_MISMATCH, "the declared purpose is not the purpose of the consent, or Treatment "
+            "is declared by a clinician whose credential does not name the patient"),
+    DenyRow("VP", VP_CONTEXT, DENY_CONTEXT_MISMATCH, "the context of the requester's credential is not the context of the consent"),
+    DenyRow("VP", VP_SCOPE, DENY_OUT_OF_SCOPE, "the requested scope is empty or not inside the consented scope"),
+    DenyRow(CHECK_PROOF, "PROOF", DENY_PROOF_FAILED,
+            "the rule allowed and the decision proof was not presented, did not verify, or was refused by the verifier contract"),
+    DenyRow(CHECK_COPY, "COPY", DENY_COPY_UNAVAILABLE,
+            "the rule allowed and the proof verified, and the consent-bound copy of a requested module could not be opened"),
+)
+# Every code of the table, in the order in which it is reported, each once.
+DENY_CODES = tuple(dict.fromkeys(row.code for row in DENY_TABLE))
+# The one code outside the table: a requested transition that the policy of Algorithm 6.2 does not permit. It is not
+# the code of an access decision.
+DENY_CODES_OTHER = (DENY_TRANSITION_NOT_PERMITTED,)
+
+# The check that each code reports: (check of the table, condition inside it). A code with several rows, such as
+# RECORD-INVALID, names its first row among the five predicates, else its first row.
+DENY_CODE_CHECK = {}
+for _row in [r for r in DENY_TABLE if r.check in PREDICATES] + [r for r in DENY_TABLE if r.check not in PREDICATES]:
+    DENY_CODE_CHECK.setdefault(_row.code, (_row.check, _row.condition))
+DENY_CODE_CHECK[DENY_TRANSITION_NOT_PERMITTED] = ("VL", "transition policy")
+del _row
+
+
+def deny_codes(failed):
+    """The code table of Section 6.3.1 applied to one decision (decision D11). `failed` maps each check that fails to
+    the conditions of the table that fail inside it, by the names of the rows, for example
+    {"VI": ["REQUESTER"], "VL": ["EXPIRED"], "VT": ["AFTER"], "VP": ["VU", "VS"]}. A check given with no condition did
+    not fail. Returns the codes in the order of the table, VI, VA, VL, VT, VP, and inside a predicate in the order of
+    its rows, each code once, so that any combination of failing predicates gives one list and its first entry is the
+    code shown. A check that fails on a condition the table has no row for gives RECORD-INVALID (fail closed): a denied
+    request never has an empty list."""
+    codes = []
+    for row in DENY_TABLE:
+        if row.condition in (failed.get(row.check) or ()) and row.code not in codes:
+            codes.append(row.code)
+    for check, conditions in failed.items():
+        if conditions and not any(row.check == check and row.condition in conditions for row in DENY_TABLE):
+            if DENY_RECORD_INVALID not in codes:
+                codes.append(DENY_RECORD_INVALID)
+    return codes
+
+
+def deny_code(decision):
+    """The one deny code to show for a decision: the first of its list, in the order of the table, or None (ALLOW).
+    `decision` is a matrix with a DENY list, or the list itself."""
+    codes = decision.get("DENY", []) if isinstance(decision, dict) else list(decision or [])
+    return codes[0] if codes else None
+
+
+def table_conditions(check):
+    """The conditions of one check of the table, in the order of its rows (for example the states that VL names)."""
+    return [row.condition for row in DENY_TABLE if row.check == check]
+
+
+def deny_code_table():
+    """The table as rows for the thesis and for the scenario list of the final run: order, check, condition, code
+    and what fails, one row for each row of DENY_TABLE."""
+    return [{"order": n, "check": row.check, "condition": row.condition, "code": row.code, "what": row.what}
+            for n, row in enumerate(DENY_TABLE, start=1)]
+
 
 MATRIX_KEYS = ("VI", "VA", "VP", "VT", "VL", "ALLOW")           # the matrix of the report, returned to existing callers
-MATRIX_KEYS_FULL = MATRIX_KEYS + ("VU", "VS", "VX", "DENY")    # with the three conditions of VP and the deny codes
+# with the three conditions of VP, the deny codes and the reasons recorded beside a code (decision D11)
+MATRIX_KEYS_FULL = MATRIX_KEYS + ("VU", "VS", "VX", "DENY", "REASONS")
 
 
 def guardian_approvals(consent):
@@ -67,7 +156,9 @@ def threshold_valid(consent):
 
 
 def threshold_met(consent):
-    """Algorithm 5.2: the number of distinct approvals from members of G has reached a valid threshold N."""
+    """Algorithm 5.2 by name alone: the number of distinct approvals recorded from members of G has reached a valid
+    threshold N. The approvals are not verified again here: the lifecycle state and VA use threshold_check, the count
+    that verifies them over the current c (decisions D10 and D11). Kept for the tools and the tests that read it."""
     return threshold_valid(consent) and len(guardian_approvals(consent)) >= consent.threshold
 
 
@@ -87,9 +178,10 @@ COUNT_APPROVAL_NOT_VERIFIED = "APPROVAL-NOT-VERIFIED"     # a recorded approval 
 COUNT_REASONS = (COUNT_COMMITMENT_NOT_CURRENT, COUNT_APPROVAL_NOT_VERIFIED)
 
 
-def threshold_check(consent, chain_id=None, allow_demo_key=None):
+def threshold_check(consent, chain_id=None, allow_demo_key=None, verify=None):
     """The count of Algorithm 5.2 (lines 22 to 31). Before THRESHOLD-MET, every approval recorded in the consent is
-    verified again over the current commitment c of the record (decision D10).
+    verified again over the current commitment c of the record (decision D10). The count decides VA and the lifecycle
+    state (decision D11): a consent whose recorded approvals no longer verify is not issued, whatever its record says.
     An approval is the guardian's signature over c (Section 5.2.4), and c is the only consent data the token carries.
     The current c is the commitment of the fields the record holds now, with the blinding value and the role of its
     stored opening (commitment_service.current_commitment). A committed field (scope, purpose, requester, window,
@@ -99,6 +191,10 @@ def threshold_check(consent, chain_id=None, allow_demo_key=None):
     current c. Otherwise, or when one recorded approval does not verify, the result is REJECTED: the approval is not
     counted, the threshold is not met and no mint is submitted. A record made before the commitment existed carries
     approvals over the consent identifier, and they are verified again in that form (identity_service.approval_check).
+    A consent that has ended (revoked, recorded as REVOKED, or replaced after a capacity transition) has had its opening
+    deleted by the revocation (Algorithm 6.4) while its c stays until the token is revoked on chain: its approvals are
+    verified over that stored c, as they were given, because the count decides nothing for it any more (it gives no
+    access and is neither issued nor re-issued), and VA then says what its approvals said.
     Returns a dict:
       result                 THRESHOLD-MET, PENDING or REJECTED
       reason                 None, COMMITMENT-NOT-CURRENT or APPROVAL-NOT-VERIFIED
@@ -111,22 +207,30 @@ def threshold_check(consent, chain_id=None, allow_demo_key=None):
       changed_fields         the committed fields whose value in the record is not the value in the stored opening
                              (None when they cannot be compared)
     THRESHOLD-MET: every recorded approval verifies over the current c and their number reaches a valid N.
-    PENDING: every recorded approval verifies and their number is below N (an N outside 1 <= N <= |G| is never met)."""
+    PENDING: every recorded approval verifies and their number is below N (an N outside 1 <= N <= |G| is never met).
+    verify: a check (did, consent_id, signature) -> bool used in place of the one of identity_service, for the tests
+    and the offline tools; the current c is compared with the stored c all the same."""
     recorded = sorted(guardian_approvals(consent))
     stored = getattr(consent, "commitment", None)
+    ended = bool(getattr(consent, "revoked", False) or getattr(consent, "state", None) == "REVOKED"
+                 or getattr(consent, "successor_id", None))
     current, changed = None, []
     if stored:
         current, changed = commitment_service.current_commitment(consent)
+        if current is None and ended:
+            current, changed = stored, []       # the revocation deleted the opening: the approvals stand over the stored c
         try:
             same = (current is not None and not changed
                     and commitment_service.field_element(current) == commitment_service.field_element(stored))
         except (TypeError, ValueError):
             same = False
-        verify = (identity_service.approval_verifier(consent, commitment=current, chain_id=chain_id, allow_demo_key=allow_demo_key)
-                  if current is not None else None)
+        if verify is None:
+            verify = (identity_service.approval_verifier(consent, commitment=current, chain_id=chain_id, allow_demo_key=allow_demo_key)
+                      if current is not None else None)
     else:
         same = True                    # no commitment yet: the approvals are over the consent identifier
-        verify = identity_service.approval_check(consent, chain_id=chain_id, allow_demo_key=allow_demo_key)
+        if verify is None:
+            verify = identity_service.approval_check(consent, chain_id=chain_id, allow_demo_key=allow_demo_key)
     entries = getattr(consent, "signature_data", None) or {}
 
     def verified(did):
@@ -151,6 +255,16 @@ def threshold_check(consent, chain_id=None, allow_demo_key=None):
     return {"result": result, "reason": reason, "threshold": getattr(consent, "threshold", None),
             "approvals_recorded": recorded, "approvals_counted": counted, "approvals_not_counted": not_counted,
             "commitment": current, "commitment_recorded": stored, "changed_fields": changed}
+
+
+def count_reason(consent, check):
+    """The reason recorded beside APPROVAL-PENDING (decision D11): the reason of a refused count (COMMITMENT-NOT-CURRENT
+    or APPROVAL-NOT-VERIFIED), else how far the count stands from N, or that N is not a valid threshold."""
+    if check.get("reason"):
+        return check["reason"]
+    if not threshold_valid(consent):
+        return "the threshold N is not in 1 <= N <= |G|"
+    return f"{len(check.get('approvals_counted') or [])} of {check.get('threshold')} approvals"
 
 
 def count_refusal_words(check):
@@ -206,13 +320,21 @@ def _scope_within(consent, request_scope):
 
 
 def _decide(consent, context, now, verify_sig, verify_did, requester_did, request_purpose, request_scope, full,
-            va_approvals_only=False, requester_claims=None):
-    """The decision rule ALLOW = VI and VA and VP and VT and VL for one request (Algorithm 6.1, the decision part).
-    full=False returns the six keys of the report, full=True adds VU, VS, VX and the deny codes.
+            va_approvals_only=False, requester_claims=None, identity_reason=None):
+    """The decision rule ALLOW = VI and VA and VP and VT and VL for one request (Algorithm 6.1, the decision part): the
+    five predicates are all evaluated and recorded, and the codes of a refusal come from the table (deny_codes).
+    full=False returns the six keys of the report, full=True adds VU, VS, VX, DENY (the codes in the order of the table)
+    and REASONS (the reason recorded beside a code, by code: the Algorithm 5.1 check or the request signature that
+    failed beside IDENTITY-INVALID, the reason of the count beside APPROVAL-PENDING, what could not be read beside
+    RECORD-INVALID).
     requester_claims: the claims of the requester's credential (identity_service.credential_claims), or None for the
     rule without them. With them the context of VX is the context claim of the credential and not `context`, and the
-    purpose Treatment needs the treating-clinician claim for the patient of the consent (decision D8)."""
-    from services.state_service import lifecycle_state, suspension_codes   # imported here: state_service imports this module
+    purpose Treatment needs the treating-clinician claim for the patient of the consent (decision D8).
+    identity_reason: why the identity proof of the requester failed, when the caller knows it (the exit of Algorithm 5.1
+    or the reason of line 1), recorded beside IDENTITY-INVALID.
+    verify_sig: a check for the approvals in place of the one of identity_service (tests and offline tools); anything
+    that is not callable keeps the count of Algorithm 5.2 as threshold_check makes it."""
+    from services.state_service import lifecycle_state, state_conditions   # imported here: state_service imports this module
     now = now or datetime.now()
     requester = consent.requester_did if requester_did is None else requester_did
 
@@ -224,19 +346,30 @@ def _decide(consent, context, now, verify_sig, verify_did, requester_did, reques
         except TypeError:                      # a checker without a `now` argument still gets the role
             return bool(check(did, role=role))
 
-    sigs = getattr(consent, "signature_data", {}) or {}
-    # VI: the requester's DID and credential (role doctor), bound to the consent's authorised doctor,
-    # a well-formed patient DID, and every recorded guardian approval verifies.
-    vi = (vdid(requester, role="doctor") and requester == consent.requester_did
-          and is_valid_did(consent.patient_did) and len(consent.signatures) > 0)
-    if verify_sig is not None:
-        vi = vi and all(g in sigs and verify_sig(g, consent.consent_id, sigs[g].get("signature")) for g in consent.signatures)
-    # VA: only distinct approvals from members of the guardian set G count towards the patient-defined threshold N
-    # (k-of-n, 1 <= N <= |G|). The report also evaluates the token and the revocation flag inside VA, and that stays
-    # the default. With va_approvals_only, VA is the predicate of thesis Section 3.2.8, defined over the approvals
-    # alone, and the token and revocation conditions are reported by VL only.
-    met = threshold_met(consent)
+    reasons = {}
+    # VI (decision D11): the identity proof of the requester, and the requester named by the consent. The proof is
+    # Algorithm 5.1 for the requester's credential (role doctor) and, on the request path, the signature of the request
+    # at line 1 of Algorithm 6.1, both given by the caller as verify_did; the patient identifier of the record must be
+    # a DID as well. The approvals belong to VA. The second condition is judged for a proven identity only, so that a
+    # requester who has not proved who he is learns nothing about the consent.
+    credential = vdid(requester, role="doctor")
+    identity = credential and is_valid_did(consent.patient_did)
+    named = requester == consent.requester_did
+    vi = identity and named
+    if not identity:
+        reasons[DENY_IDENTITY_INVALID] = (identity_reason if identity_reason and not credential
+                                          else "the requester holds no valid clinician credential" if not credential
+                                          else "the patient identifier of the consent is not a DID")
+    # VA (decisions D10 and D11): the count of Algorithm 5.2, every recorded approval verified again over the current c
+    # of the record (threshold_check), against the patient-defined threshold N (k-of-n, 1 <= N <= |G|). The report
+    # also evaluates the token and the revocation flag inside VA, and that stays the default. With va_approvals_only,
+    # VA is the predicate of thesis Section 3.2.8, defined over the approvals alone, and the token and revocation
+    # conditions are reported by VL only.
+    count = threshold_check(consent, verify=verify_sig if callable(verify_sig) else None)
+    met = count["result"] == APPROVAL_THRESHOLD_MET
     va = met if va_approvals_only else (met and bool(consent.token_id) and not getattr(consent, "revoked", False))
+    if not met:
+        reasons[DENY_APPROVAL_PENDING] = count_reason(consent, count)
     # VP = VU and VS and VX: purpose, data scope and context (thesis Section 6.2.2).
     # VU: the consent purpose is in the supported vocabulary and, when the request declares a purpose, it is the same one.
     # With the requester's claims, Treatment is accepted only from a clinician whose credential names the patient of C
@@ -254,63 +387,49 @@ def _decide(consent, context, now, verify_sig, verify_did, requester_did, reques
     vx = (cj == "") or (cj == context)
     vp = vu and vs and vx
     # VT: the validity window ts <= t <= te.
-    window_code = None
     try:
         start, expiry = datetime.fromisoformat(consent.start_date), datetime.fromisoformat(consent.expiry_date)
         vt = start <= now <= expiry
-        if not vt:
-            window_code = DENY_PRE_VALIDITY if now < start else DENY_POST_VALIDITY
+        vt_condition = None if vt else (VT_BEFORE if now < start else VT_AFTER)
     except Exception:
-        vt = False
-        window_code = DENY_RECORD_INVALID
+        vt, vt_condition = False, UNREADABLE
+        reasons[DENY_RECORD_INVALID] = "the validity window of the consent cannot be read"
     # VL: consent lifecycle validity - the lifecycle state must be ACTIVE (ValidState). SUSPENDED and the rule that
     # no REVOKED or EXPIRED consent re-enters ACTIVE (ValidTransition) are part of the state derivation, so VL can
-    # refuse a request on its own.
+    # refuse a request on its own. The state takes the count of VA, so that both read the same approvals.
     try:
-        state = lifecycle_state(consent, now)
+        state = lifecycle_state(consent, now, count=count)
     except Exception:
         state = None
     vl = state == "ACTIVE"
+    vl_conditions = state_conditions(consent, state, now)
+    if UNREADABLE in vl_conditions:
+        reasons.setdefault(DENY_RECORD_INVALID, "the lifecycle state of the consent cannot be derived")
     allow = bool(vi and va and vp and vt and vl)
     m = {"VI": bool(vi), "VA": bool(va), "VP": bool(vp), "VT": bool(vt), "VL": bool(vl), "ALLOW": allow}
     if not full:
         return m
 
-    # Deny codes, in the order in which Algorithm 6.1 makes its checks: the requester, the consent state
-    # (Algorithm 6.2), the multi-party authorisation, the purpose with the context beside it, and the scope.
-    deny = []
-    if not vi:
-        deny.append(DENY_IDENTITY_INVALID)
-    if state == "REVOKED":
-        state_codes = [DENY_REVOKED]
-    elif state == "EXPIRED":
-        state_codes = [DENY_EXPIRED]
-    elif state == "SUSPENDED":
-        state_codes = suspension_codes(consent, now)
-    elif state is None:
-        state_codes = [DENY_RECORD_INVALID]
-    else:
-        state_codes = []
-    # Precedence rule of Section 6.3.1: when both VT and VL fail, the state code is reported and not the window code.
-    if state_codes:
-        deny.extend(state_codes)
-    elif not vt:
-        deny.append(window_code)
-    # A consent that is not issued yet: the threshold is not met (VA), or it is met and the token is not confirmed
-    # (in on-chain mode, the receipt of the mint is not confirmed yet: state_service.token_confirmed).
+    # The codes, from the table: the conditions that failed inside each predicate, in the order VI, VA, VL, VT, VP.
+    failed = {}
+    if not identity:
+        failed["VI"] = [VI_IDENTITY]
+    elif not named:
+        failed["VI"] = [VI_REQUESTER]
     if not met:
-        deny.append(DENY_APPROVAL_PENDING)
-    elif state == "PENDING_TOKEN":
-        deny.append(DENY_TOKEN_PENDING)
-    if not vu:
-        deny.append(DENY_PURPOSE_MISMATCH)
-    if not vx:
-        deny.append(DENY_CONTEXT_MISMATCH)
-    if not vs:
-        deny.append(DENY_OUT_OF_SCOPE)
-    if not allow and not deny:                 # a state without a code of its own still gives a reason
+        failed["VA"] = [VA_THRESHOLD]
+    if vl_conditions:
+        failed["VL"] = vl_conditions
+    if vt_condition:
+        failed["VT"] = [vt_condition]
+    failed_vp = [name for ok, name in ((vu, VP_PURPOSE), (vx, VP_CONTEXT), (vs, VP_SCOPE)) if not ok]
+    if failed_vp:
+        failed["VP"] = failed_vp
+    deny = deny_codes(failed)
+    if not allow and not deny:                 # a refusal always carries a code (fail closed)
         deny.append(DENY_RECORD_INVALID)
-    m.update({"VU": bool(vu), "VS": bool(vs), "VX": bool(vx), "DENY": deny})
+    m.update({"VU": bool(vu), "VS": bool(vs), "VX": bool(vx), "DENY": deny,
+              "REASONS": {code: reason for code, reason in reasons.items() if code in deny}})
     return m
 
 
@@ -323,11 +442,15 @@ def evaluate_allow(consent, requester_jurisdiction="AU", now=None, verify_sig=No
     the caller passes in through verify_did.
     verify_did(did, role=None, now=None): identity and credential check; defaults to identity_service.verify_vc.
     Timing tools that measure the predicates only pass a DID-syntax checker explicitly.
+    verify_sig: a check (did, consent_id, signature) -> bool for the approvals in place of the one of identity_service,
+    for tests and offline tools. The approvals are counted by VA, over the current commitment c (threshold_check,
+    decisions D10 and D11); None, or anything that is not callable, keeps that count as it is.
     request_purpose: the purpose the request declares. When given, it must equal the consent purpose (VU).
     request_scope: the record modules the request names. When given, it must be non-empty and inside the consent
     scope (VS). requester_jurisdiction is the request context (VX), and VP = VU and VS and VX.
     With request_purpose and request_scope both left as None the result has the six keys above and nothing else, as
-    before. When either is given the result also has VU, VS, VX and DENY, the list of deny codes (empty on ALLOW).
+    before. When either is given the result also has VU, VS, VX, DENY, the list of deny codes in the order of the table
+    (empty on ALLOW), and REASONS, the reasons recorded beside the codes.
     va_approvals_only: False keeps VA as the report evaluates it (threshold met, token recorded, not revoked). True
     gives VA of thesis Section 3.2.8, the distinct approvals of members of G against N and nothing else. ALLOW is the
     same in both forms, because VL holds only in ACTIVE, which needs the token and no revocation."""
@@ -337,14 +460,17 @@ def evaluate_allow(consent, requester_jurisdiction="AU", now=None, verify_sig=No
 
 
 def decision_matrix(consent, context="AU", now=None, verify_sig=None, verify_did=None, requester_did=None,
-                    request_purpose=None, request_scope=None, va_approvals_only=False, requester_claims=None):
+                    request_purpose=None, request_scope=None, va_approvals_only=False, requester_claims=None,
+                    identity_reason=None):
     """Algorithm 6.1, the decision: the same rule as evaluate_allow, always with the keys VI, VA, VP, VT, VL, ALLOW,
-    VU, VS, VX and DENY. A purpose or a scope that the request does not give is not compared.
+    VU, VS, VX, DENY and REASONS. A purpose or a scope that the request does not give is not compared.
     requester_claims: the claims of the requester's verified credential (decision D8). With them VX compares the
     context claim of the credential and not `context`, and Treatment needs the treating-clinician claim for the
-    patient of C. None keeps the rule without them."""
+    patient of C. None keeps the rule without them.
+    identity_reason: the Algorithm 5.1 check, or the reason of line 1, that failed for the requester, when the caller
+    knows it; it is recorded beside IDENTITY-INVALID (decision D11)."""
     return _decide(consent, context, now, verify_sig, verify_did, requester_did, request_purpose, request_scope, True,
-                   va_approvals_only, requester_claims)
+                   va_approvals_only, requester_claims, identity_reason)
 
 
 def evaluate_request(consent, request, context="AU", now=None, verify_sig=None, verify_did=None, va_approvals_only=False):
@@ -358,17 +484,9 @@ def evaluate_request(consent, request, context="AU", now=None, verify_sig=None, 
                         request_scope=request.scope if request.scope is not None else [],
                         va_approvals_only=va_approvals_only)
     if request.patient_did != consent.patient_did:
+        # the identity proof is the first condition of VI and the first row of the table: its code stands first
         m["VI"] = m["ALLOW"] = False
         if DENY_IDENTITY_INVALID not in m["DENY"]:
             m["DENY"].insert(0, DENY_IDENTITY_INVALID)
+        m["REASONS"].setdefault(DENY_IDENTITY_INVALID, "the request names another patient than the consent")
     return m
-
-
-def deny_code(decision):
-    """The one deny code to report for a decision: the first of the nine codes of Section 6.3.1 in the list, else the
-    first other code, else None (ALLOW). `decision` is a matrix with a DENY list, or the list itself."""
-    codes = decision.get("DENY", []) if isinstance(decision, dict) else list(decision or [])
-    for c in codes:
-        if c in DENY_CODES:
-            return c
-    return codes[0] if codes else None

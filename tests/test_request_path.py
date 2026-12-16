@@ -5,8 +5,10 @@ B1 VA counts the approvals alone, the token and revocation conditions are report
    Algorithm 6.2 (validate_lifecycle), whose evidence is the STATE_CHECK record.
 B2 the time of a decision is the block timestamp when a chain is configured, its source is recorded, and a chain that
    cannot be read refuses the request. Demo mode uses the server clock and says so.
-B3 the clinician declares the context, the purpose and the scope. A deny code is shown and recorded only when it is one
-   of the nine of Section 6.3.1, and any other failure is named.
+B3 the clinician declares the context, the purpose and the scope. A refused request is recorded with every code of the
+   table of Section 6.3.1 that applies, in the order VI, VA, VL, VT, VP, the first code is shown, the failed checks are
+   named beside it, and the reason beside a code (the Algorithm 5.1 check or the request signature that failed) is
+   recorded (decision D11).
 B4 on ALLOW the data are delivered by Algorithm 6.5 from the consent-bound encrypted copy, and the DATA_ACCESS record
    is written by release().
 C  the proof of the decision is verified on chain after the matrix and before any data are delivered, and the
@@ -33,10 +35,6 @@ PATIENT = "did:patient:x"                                       # holds no recor
 CLINICIAN, REGISTRAR = "did:hospital:001", "did:hospital:002"   # the named clinician, and another valid clinician
 G = ["did:parent:A", "did:parent:B"]
 FOUR = ["Observation", "Medication", "Condition", "Procedure"]
-NINE = ("OUT-OF-SCOPE", "PURPOSE-MISMATCH", "CONTEXT-MISMATCH", "PRE-VALIDITY", "POST-VALIDITY", "AWAITING-TRIGGER",
-        "TRANSITION-PENDING", "EXPIRED", "REVOKED")
-INTERNAL = ("IDENTITY-INVALID", "APPROVAL-PENDING", "TOKEN-PENDING", "RECORD-INVALID", "PROOF-INVALID", "COPY-UNAVAILABLE",
-            "TRANSITION-NOT-PERMITTED")
 RECORDED = " The denied request is recorded in the audit ledger."
 
 
@@ -261,34 +259,39 @@ def test_revoked_consent_shows_va_pass_and_vl_fail_on_the_screen_and_in_the_rows
     assert m["deny_code"] == "REVOKED" and m["deny_codes"] == ["REVOKED"] and m["failed_checks"] == ["VL"]
 
 
-def test_consent_without_its_token_shows_va_pass_and_vl_fail_and_no_deny_code(app_test):
+def test_consent_without_its_token_shows_va_pass_and_vl_fail_with_token_pending(app_test):
     c = _consent(token=False)                                         # the threshold is met and no token is recorded
     at = _clinician_screen(app_test, c.consent_id)
     assert _failed(at) == ["VL"] and _matrix(at)["VA"] == "PASS"
-    assert any(x.value == "Failed checks: VL" for x in at.caption)   # no code of the nine applies, so none is shown
-    assert any(e.value == "Consent is not active. Current state: PENDING_TOKEN" for e in at.error)
+    assert any(x.value == "Failed checks: VL | Deny code: TOKEN-PENDING" for x in at.caption)   # the code of the state (D11)
+    assert any(e.value == "Consent is not active. Current state: PENDING_TOKEN (deny code: TOKEN-PENDING)" for e in at.error)
     assert any(w.value == "The Clinician cannot access patient data because the consent is not currently valid." for w in at.warning)
     assert [b.label for b in at.button] == ["Prepare the request for signing", "Request Data Access"]
     at = _submit(_declare(at, scope=["Observation"]))
-    assert any(e.value == "Access Denied. Failed checks: VL. Consent state: PENDING_TOKEN." + RECORDED for e in at.error)
+    assert any(e.value == "Access Denied. Failed checks: VL. Deny code: TOKEN-PENDING. Consent state: PENDING_TOKEN." + RECORDED for e in at.error)
     check, access = _last(c.consent_id)
-    assert check["result"] == "PENDING_TOKEN" and check["metadata"]["DENY"] == [] and check["metadata"]["failed_checks"] == ["VL"]
-    assert check["metadata"]["lifecycle"]["VALID"] is False and check["metadata"]["lifecycle"]["deny_code"] is None
+    assert check["result"] == "PENDING_TOKEN" and check["metadata"]["DENY"] == ["TOKEN-PENDING"] and check["metadata"]["failed_checks"] == ["VL"]
+    assert check["metadata"]["lifecycle"]["VALID"] is False and check["metadata"]["lifecycle"]["deny_code"] == "TOKEN-PENDING"
     assert "PENDING_TOKEN" in check["metadata"]["lifecycle"]["reason"]
     m = access["metadata"]
-    assert m["deny_code"] is None and m["deny_codes"] == [] and m["decision_matrix"]["DENY"] == [] and m["failed_checks"] == ["VL"]
-    assert _code_fields(check) == [] and _code_fields(access) == []
-    assert not any(word in _page_text(at) for word in INTERNAL)
+    assert m["deny_code"] == "TOKEN-PENDING" and m["deny_codes"] == ["TOKEN-PENDING"] and m["failed_checks"] == ["VL"]
+    assert m["decision_matrix"]["DENY"] == ["TOKEN-PENDING"] and m["deny_reasons"] == {}
+    assert set(_code_fields(check)) == set(_code_fields(access)) == {"TOKEN-PENDING"}
 
 
-def test_request_before_the_threshold_names_va_and_vl_and_has_no_deny_code(app_test):
+def test_request_before_the_threshold_names_va_and_vl_with_approval_pending_first(app_test):
     c = _consent(approvals=["did:parent:A"], token=False)             # one approval of two
     at = _submit(_declare(_clinician_screen(app_test, c.consent_id), scope=["Observation"]))
-    assert any(e.value == "Access Denied. Failed checks: VA, VL. Consent state: PENDING_SIGNATURE." + RECORDED for e in at.error)
+    # the table of Section 6.3.1 (decision D11): VA before VL, so APPROVAL-PENDING is shown and NOT-ISSUED recorded beside it
+    assert any(e.value == "Access Denied. Failed checks: VA, VL. Deny code: APPROVAL-PENDING. Consent state: PENDING_SIGNATURE." + RECORDED
+               for e in at.error)
     check, access = _last(c.consent_id)
     assert check["result"] == "PENDING_SIGNATURE" and access["metadata"]["failed_checks"] == ["VA", "VL"]
-    assert _code_fields(check) == [] and _code_fields(access) == [] and access["metadata"]["modules_released"] == []
-    assert not any(word in _page_text(at) for word in INTERNAL)
+    m = access["metadata"]
+    assert (m["deny_code"], m["deny_codes"], m["deny_reasons"]) == ("APPROVAL-PENDING", ["APPROVAL-PENDING", "NOT-ISSUED"],
+                                                                     {"APPROVAL-PENDING": "1 of 2 approvals"})
+    assert check["metadata"]["DENY"] == ["APPROVAL-PENDING", "NOT-ISSUED"] and check["metadata"]["lifecycle"]["deny_code"] == "NOT-ISSUED"
+    assert m["modules_released"] == []
 
 
 def test_lifecycle_check_records_the_evidence_of_algorithm_6_2_for_an_access_and_for_a_transition():
@@ -306,7 +309,7 @@ def test_lifecycle_check_records_the_evidence_of_algorithm_6_2_for_an_access_and
     assert evidence["VALID"] is True and evidence["operation"] == "TRANSITION" and evidence["target"] == "REVOKED"
     assert row["result"] == "ACTIVE" and row["metadata"]["requested_by"] == "did:parent:B" and "VI" not in row["metadata"]
     evidence, row = request_service.lifecycle_check(c, t, target="ACTIVE")       # ACTIVE to ACTIVE is no transition of the policy
-    assert evidence["VALID"] is False and row["metadata"]["lifecycle"]["deny_code"] is None      # not one of the nine
+    assert evidence["VALID"] is False and row["metadata"]["lifecycle"]["deny_code"] == "TRANSITION-NOT-PERMITTED"
     assert "does not permit" in row["metadata"]["lifecycle"]["reason"]
     consent_db.revoke(c.consent_id)
     evidence, row = request_service.lifecycle_check(c, t, target="REVOKED")      # revocation is irreversible
@@ -368,11 +371,13 @@ def test_request_is_refused_and_recorded_when_the_time_of_the_chain_cannot_be_re
     assert [b.label for b in at.button] == ["Request Data Access"] and not at.table     # nothing is evaluated
     assert not any(s.value == "Request Patient Data" for s in at.subheader)
     at = _submit(at)
-    assert any(e.value == "Access Denied. Failed checks: time source." + RECORDED for e in at.error)
+    # nothing is evaluated, and the refusal fails closed with the code of the table for a block time that cannot be read
+    assert any(e.value == "Access Denied. Failed checks: time source. Deny code: RECORD-INVALID." + RECORDED for e in at.error)
     (row,) = _rows(c.consent_id)                                      # one DATA_ACCESS record and no STATE_CHECK
     assert (row["action"], row["result"], row["actor_did"], row["actor_role"]) == ("DATA_ACCESS", "DENIED", CLINICIAN, "Doctor")
     m = row["metadata"]
-    assert m["deny_code"] is None and m["deny_codes"] == [] and m["failed_checks"] == ["time source"]
+    assert m["deny_code"] == "RECORD-INVALID" and m["deny_codes"] == ["RECORD-INVALID"] and m["failed_checks"] == ["time source"]
+    assert m["deny_reasons"] == {"RECORD-INVALID": m["reason"]}
     assert m["time_source"] == "unavailable" and m["reason"].startswith("the time of the chain could not be read: ")
     assert "the node does not answer" in m["reason"] and m["modules_released"] == []
     assert not data_vault.default_vault().has_copy(c.consent_id)
@@ -514,7 +519,7 @@ def test_older_contract_mode_takes_the_block_time_as_well_and_keeps_the_local_pr
     assert refused["outcome"] == "DENIED" and refused["failed_checks"] == ["time source"] and refused["state_check_event"] is None
 
 
-# ---- B3: the declared request and the nine deny codes ----------------------------------------------------------------
+# ---- B3: the declared request and the deny codes of the table ----------------------------------------------------------
 
 def test_over_scope_request_made_on_the_screen_is_refused_with_out_of_scope(app_test):
     c = _consent(scope=["Observation"])
@@ -570,9 +575,9 @@ def test_matrix_on_the_page_of_a_click_is_the_matrix_of_the_submitted_request(ap
     # the rule allows and the proof fails: the matrix stays, and the caption names the proof as the answer does
     monkeypatch.setattr(zk_service, "verify_proof", lambda proof: False)
     at = _submit(_declare(_clinician_screen(app_test, c.consent_id), scope=["Observation"]))
-    assert any(e.value == "Access Denied. Failed checks: proof." + RECORDED for e in at.error)
+    assert any(e.value == "Access Denied. Failed checks: proof. Deny code: PROOF-FAILED." + RECORDED for e in at.error)
     assert len(at.table) == 1 and set(_matrix(at).values()) == {"PASS"}
-    assert [x.value for x in at.caption if x.value.startswith("Failed checks")] == ["Failed checks: proof"]
+    assert [x.value for x in at.caption if x.value.startswith("Failed checks")] == ["Failed checks: proof | Deny code: PROOF-FAILED"]
 
 
 def test_mismatched_purpose_and_context_are_refused_with_their_codes(app_test):
@@ -595,34 +600,41 @@ def test_mismatched_purpose_and_context_are_refused_with_their_codes(app_test):
     assert _last(other.consent_id)[1]["metadata"]["deny_codes"] == ["PURPOSE-MISMATCH", "CONTEXT-MISMATCH", "OUT-OF-SCOPE"]
 
 
-def test_failure_of_vi_alone_is_named_and_no_code_is_shown_or_recorded(app_test, treating_clinician_of):
+def test_failure_of_vi_alone_by_the_named_requester_is_coded_requester_not_named(app_test, treating_clinician_of):
     treating_clinician_of(PATIENT, clinicians=(REGISTRAR,))           # Treatment is open to him (D8): VI alone fails
     c = _consent()
     at = _declare(_clinician_screen(app_test, c.consent_id, requester=REGISTRAR), scope=["Observation"])
     assert any(w.value == "This DID is not the clinician authorised by this consent." for w in at.warning)
-    assert _failed(at) == ["VI"] and any(x.value == "Failed checks: VI" for x in at.caption)
+    assert _failed(at) == ["VI"] and any(x.value == "Failed checks: VI | Deny code: REQUESTER-NOT-NAMED" for x in at.caption)
     assert not any(s.value == "Authorised Data Scope" for s in at.subheader)
     at = _submit(at)
-    assert any(e.value == "Access Denied. Failed checks: VI." + RECORDED for e in at.error)
+    assert any(e.value == "Access Denied. Failed checks: VI. Deny code: REQUESTER-NOT-NAMED." + RECORDED for e in at.error)
     check, access = _last(c.consent_id)
     m = access["metadata"]
-    assert access["actor_did"] == REGISTRAR and m["deny_code"] is None and m["deny_codes"] == [] and m["failed_checks"] == ["VI"]
-    assert _code_fields(check) == [] and _code_fields(access) == []
-    assert not any(word in _page_text(at) for word in INTERNAL)
+    assert access["actor_did"] == REGISTRAR and m["deny_code"] == "REQUESTER-NOT-NAMED" and m["failed_checks"] == ["VI"]
+    assert m["deny_codes"] == ["REQUESTER-NOT-NAMED"] and m["deny_reasons"] == {}
+    assert set(_code_fields(check)) == set(_code_fields(access)) == {"REQUESTER-NOT-NAMED"}
 
 
-def test_registrar_requesting_procedure_for_research_fails_vi_and_vp_with_purpose_mismatch(app_test):
+def test_registrar_requesting_procedure_for_research_is_coded_requester_not_named_with_a_valid_identity_record(app_test):
+    """Chapter 6 point 7 (decision D11): the registrar holds a valid clinician credential and is not the clinician the
+    consent names. The identity record says VALID (Algorithm 5.1 passed), VI is false because of the second condition
+    of VI, and the code says which: REQUESTER-NOT-NAMED stands first, the two policy codes follow in the list."""
     c = _consent(scope=FOUR)
     at = _declare(_clinician_screen(app_test, c.consent_id, requester=REGISTRAR), purpose="Research", scope=["Procedure"])
-    assert _failed(at) == ["VI", "VP"] and any(x.value == "Failed checks: VI, VP | Deny code: PURPOSE-MISMATCH" for x in at.caption)
+    assert _failed(at) == ["VI", "VP"] and any(x.value == "Failed checks: VI, VP | Deny code: REQUESTER-NOT-NAMED" for x in at.caption)
     at = _submit(at)
-    assert any(e.value == "Access Denied. Failed checks: VI, VP. Deny code: PURPOSE-MISMATCH." + RECORDED for e in at.error)
+    assert any(e.value == "Access Denied. Failed checks: VI, VP. Deny code: REQUESTER-NOT-NAMED." + RECORDED for e in at.error)
     check, access = _last(c.consent_id)
     assert (access["actor_did"], access["scope"], access["purpose"], access["result"]) == (REGISTRAR, ["Procedure"], "Research", "DENIED")
     m = access["metadata"]
-    assert m["deny_code"] == "PURPOSE-MISMATCH" and m["failed_checks"] == ["VI", "VP"] and m["modules_released"] == []
+    assert m["deny_code"] == "REQUESTER-NOT-NAMED" and m["failed_checks"] == ["VI", "VP"] and m["modules_released"] == []
+    assert m["deny_codes"] == ["REQUESTER-NOT-NAMED", "PURPOSE-MISMATCH"] == m["decision_matrix"]["DENY"]    # Procedure is consented here
+    assert m["deny_reasons"] == {} and "IDENTITY-INVALID" not in _code_fields(check) + _code_fields(access)
     assert (m["decision_matrix"]["VI"], m["decision_matrix"]["VU"], m["decision_matrix"]["VS"]) == (False, False, True)
-    assert check["metadata"]["requester_identity"]["result"] == "VALID"      # a valid clinician, and not the one the consent names
+    # the identity record is VALID and VI is false: the two rows agree, because the part of VI that failed is the name
+    assert check["metadata"]["requester_identity"]["result"] == "VALID" and check["metadata"]["VI"] is False
+    assert check["metadata"]["DENY"] == m["deny_codes"] and check["metadata"]["REASONS"] == {}
 
 
 def test_requester_without_a_credential_is_refused_in_plain_words(app_test):
@@ -631,11 +643,13 @@ def test_requester_without_a_credential_is_refused_in_plain_words(app_test):
     assert any(w.value == "No valid clinician credential for this DID (VC_found: no credential is held for this identifier)." for w in at.warning)
     assert any(x.value == "Request context: none (no valid clinician credential for this DID)" for x in at.caption)
     at = _submit(_declare(at, scope=["Observation"]))
-    # without a credential nothing is attested: VI fails alone, and no claim is judged for VP (the build before D8)
-    assert any(e.value == "Access Denied. Failed checks: VI." + RECORDED for e in at.error)
+    # without a credential nothing is attested: VI fails alone, with the exit of Algorithm 5.1 beside its code (D11),
+    # and no claim is judged for VP
+    assert any(e.value == "Access Denied. Failed checks: VI. Deny code: IDENTITY-INVALID." + RECORDED for e in at.error)
     check, access = _last(c.consent_id)
-    assert access["metadata"]["failed_checks"] == ["VI"] and access["metadata"]["deny_codes"] == []
-    assert _code_fields(check) == [] and _code_fields(access) == []
+    assert access["metadata"]["failed_checks"] == ["VI"] and access["metadata"]["deny_codes"] == ["IDENTITY-INVALID"]
+    assert access["metadata"]["deny_reasons"] == {"IDENTITY-INVALID": "CREDENTIAL_NOT_FOUND"}
+    assert check["metadata"]["REASONS"] == {"IDENTITY-INVALID": "CREDENTIAL_NOT_FOUND"} and check["metadata"]["DENY"] == ["IDENTITY-INVALID"]
     assert check["metadata"]["requester_identity"] == {"result": "INVALID", "reason": "CREDENTIAL_NOT_FOUND", "credential_id": None, "issuer": None}
     assert not _rows(c.consent_id, "IDENTITY_VERIFICATION")          # evidence is recorded for a valid verification only
     assert "CREDENTIAL_NOT_FOUND" not in _page_text(at)
@@ -648,25 +662,25 @@ def test_failed_proof_is_named_and_nothing_is_released(app_test, monkeypatch):
     at = _clinician_screen(app_test, c.consent_id)
     assert _failed(at) == []                                          # the decision rule allows the request
     at = _submit(_declare(at, scope=["Observation"]))
-    assert any(e.value == "Access Denied. Failed checks: proof." + RECORDED for e in at.error)
+    assert any(e.value == "Access Denied. Failed checks: proof. Deny code: PROOF-FAILED." + RECORDED for e in at.error)
     assert not any(s.value == "Authorised Medical Records" for s in at.subheader) and not at.dataframe
     check, access = _last(c.consent_id)
     m = access["metadata"]
-    assert access["result"] == "DENIED" and m["deny_code"] is None and m["deny_codes"] == [] and m["failed_checks"] == ["proof"]
+    assert access["result"] == "DENIED" and m["deny_code"] == "PROOF-FAILED" and m["deny_codes"] == ["PROOF-FAILED"]
+    assert m["failed_checks"] == ["proof"] and m["deny_reasons"] == {"PROOF-FAILED": "the proof did not verify"}
     assert m["decision_matrix"]["ALLOW"] is True and m["zk_proof_verified"] is False and m["modules_released"] == []
-    assert _code_fields(access) == [] and check["result"] == "ACTIVE"
-    assert not any(word in _page_text(at) for word in INTERNAL)
+    assert _code_fields(access) == ["PROOF-FAILED", "PROOF-FAILED"] and _code_fields(check) == [] and check["result"] == "ACTIVE"
 
 
-def test_missing_copy_is_named_and_recorded_without_a_code():
+def test_missing_copy_is_named_and_recorded_with_its_code():
     from services.data_vault import DataVault
     from services.key_store import KeyStore
     c = _consent()
     out = _ask(c, vault=DataVault(KeyStore()))                        # a vault without the copy, and no source to seal it from
-    assert out["outcome"] == "DENIED" and out["failed_checks"] == ["copy"] and out["deny_code"] is None and out["data"] == {}
+    assert out["outcome"] == "DENIED" and out["failed_checks"] == ["copy"] and out["deny_code"] == "COPY-UNAVAILABLE" and out["data"] == {}
     m = out["audit_event"]["metadata"]
-    assert m["deny_code"] is None and m["deny_codes"] == [] and m["failed_checks"] == ["copy"] and "could not be opened" in m["reason"]
-    assert _code_fields(out["audit_event"]) == []
+    assert m["deny_code"] == "COPY-UNAVAILABLE" and m["deny_codes"] == ["COPY-UNAVAILABLE"] and m["failed_checks"] == ["copy"]
+    assert "could not be opened" in m["reason"] and m["deny_reasons"] == {"COPY-UNAVAILABLE": m["reason"]}
 
 
 def test_request_without_a_scope_or_without_a_purpose_is_denied():
@@ -682,47 +696,57 @@ def test_request_without_a_scope_or_without_a_purpose_is_denied():
     assert _ask(c, source=_source)["outcome"] == "GRANTED"            # the same consent allows the complete request
 
 
-def test_code_shown_is_chosen_by_the_precedence_rule_of_section_6_3_1():
+def test_code_shown_is_the_first_of_the_table_and_the_window_code_is_recorded_beside_the_state_code():
+    """Decision D11, Chapter 6 point 7: the state code (VL) stands before the window code (VT) in the list, and both
+    are recorded, so POST-VALIDITY is reached by every expired consent and PRE-VALIDITY by every one before its start."""
+    from services import access_service
     now = datetime.now()
     expired = _consent(start=now - timedelta(days=3), expiry=now - timedelta(days=1))        # issued, and its window has passed
     out = _ask(expired)
-    assert (out["deny_code"], out["failed_checks"], out["state"]) == ("EXPIRED", ["VT", "VL"], "EXPIRED")     # the state code, not POST-VALIDITY
+    assert (out["deny_code"], out["failed_checks"], out["state"]) == ("EXPIRED", ["VT", "VL"], "EXPIRED")
+    assert out["deny_codes"] == ["EXPIRED", "POST-VALIDITY"]
     out = _ask(expired, purpose="Research")
-    assert out["deny_code"] == "EXPIRED" and out["deny_codes"] == ["EXPIRED", "PURPOSE-MISMATCH"]
+    assert out["deny_code"] == "EXPIRED" and out["deny_codes"] == ["EXPIRED", "POST-VALIDITY", "PURPOSE-MISMATCH"]
     never = _consent(approvals=["did:parent:A"], token=False, start=now - timedelta(days=3), expiry=now - timedelta(days=1))
-    out = _ask(never)                        # never issued: EXPIRED once its window has passed (decision D12), not POST-VALIDITY
-    assert (out["deny_code"], out["failed_checks"], out["state"]) == ("EXPIRED", ["VA", "VT", "VL"], "EXPIRED")
+    out = _ask(never)                        # never issued: EXPIRED once its window has passed (decision D12); VA stands first
+    assert (out["deny_code"], out["failed_checks"], out["state"]) == ("APPROVAL-PENDING", ["VA", "VT", "VL"], "EXPIRED")
+    assert out["deny_codes"] == ["APPROVAL-PENDING", "EXPIRED", "POST-VALIDITY"]
     early = _consent(start=now + timedelta(days=2), expiry=now + timedelta(days=30))
     out = _ask(early)
-    assert (out["deny_code"], out["failed_checks"], out["state"]) == ("PRE-VALIDITY", ["VT", "VL"], "NOT_STARTED")
+    assert (out["deny_code"], out["failed_checks"], out["state"]) == ("NOT-STARTED", ["VT", "VL"], "NOT_STARTED")
+    assert out["deny_codes"] == ["NOT-STARTED", "PRE-VALIDITY"] and out["lifecycle"]["deny_code"] == "NOT-STARTED"
     for out in (_ask(expired), _ask(never), _ask(early)):
         for row in (out["state_check_event"], out["audit_event"]):
-            assert all(code in NINE for code in _code_fields(row))
+            assert all(code in access_service.DENY_CODES for code in _code_fields(row))
+            assert _code_fields(row)[0] == out["deny_code"]
 
 
-def test_release_keyword_keeps_the_default_and_records_only_the_nine_when_it_is_on():
+def test_release_keyword_names_the_failed_checks_and_the_codes_are_the_same_with_and_without_it():
     from services.data_vault import DataVault
     from services.key_store import KeyStore
     from services.release_service import release
     c = _consent()
     vault = DataVault(KeyStore())
     vault.seal(c, {"Observation": [{"code": "8302-2"}]})
-    ask = lambda **kw: release(c, kw.pop("requester", CLINICIAN), ["Observation"], "Treatment", "AU", vault=vault, verify_sig=False,
+    ask = lambda **kw: release(c, kw.pop("requester", CLINICIAN), ["Observation"], "Treatment", "AU", vault=vault,
                                proof={"mode": "test"}, verify_proof=kw.pop("verify", lambda proof: True), **kw)
-    plain = ask(requester=REGISTRAR)                                  # the default call, as the earlier tests assert it
-    assert plain["deny_code"] == "IDENTITY-INVALID" and "failed_checks" not in plain and "failed_checks" not in plain["audit_event"]["metadata"]
-    named = ask(requester=REGISTRAR, section_codes_only=True)
-    assert named["deny_code"] is None and named["deny_codes"] == [] and named["failed_checks"] == ["VI"]
-    assert named["decision"]["DENY"] == [] and named["audit_event"]["metadata"]["decision_matrix"]["DENY"] == []
-    assert named["state_check_event"]["metadata"]["DENY"] == [] and named["reason"] == plain["reason"]
-    assert ask(verify=lambda proof: False)["deny_code"] == "PROOF-INVALID"
+    plain = ask(requester=REGISTRAR)                                  # the default call
+    assert plain["deny_code"] == "REQUESTER-NOT-NAMED" and "failed_checks" not in plain and "failed_checks" not in plain["audit_event"]["metadata"]
+    named = ask(requester=REGISTRAR, section_codes_only=True)         # the form the application records: the failed checks are named
+    assert named["deny_code"] == "REQUESTER-NOT-NAMED" and named["deny_codes"] == ["REQUESTER-NOT-NAMED"] and named["failed_checks"] == ["VI"]
+    assert named["decision"]["DENY"] == ["REQUESTER-NOT-NAMED"] == named["audit_event"]["metadata"]["decision_matrix"]["DENY"]
+    assert named["state_check_event"]["metadata"]["DENY"] == ["REQUESTER-NOT-NAMED"] and named["reason"] == plain["reason"]
+    assert ask(verify=lambda proof: False)["deny_code"] == "PROOF-FAILED"
     refused = ask(verify=lambda proof: False, section_codes_only=True)
-    assert refused["deny_code"] is None and refused["failed_checks"] == ["proof"] and refused["reason"] == "the proof did not verify"
+    assert refused["deny_code"] == "PROOF-FAILED" and refused["failed_checks"] == ["proof"] and refused["reason"] == "the proof did not verify"
+    assert refused["deny_reasons"] == {"PROOF-FAILED": "the proof did not verify"}
     granted = ask(section_codes_only=True)
     assert granted["outcome"] == "GRANTED" and granted["failed_checks"] == [] and granted["audit_event"]["metadata"]["failed_checks"] == []
+    assert granted["deny_codes"] == [] and granted["deny_reasons"] == {}
     vault.key_store.destroy(c.consent_id)                             # the keys are destroyed and the record still reads ACTIVE
     gone = ask(section_codes_only=True)
     assert gone["outcome"] == "DENIED" and gone["deny_code"] == "REVOKED" and gone["failed_checks"] == ["copy"] and gone["data"] == {}
+    assert gone["deny_reasons"] == {"REVOKED": "the keys of the consent were destroyed"}
 
 
 # ---- B4: the release by Algorithm 6.5 from the consent-bound copy -----------------------------------------------------
@@ -813,8 +837,8 @@ def test_rows_of_a_granted_and_of_a_denied_request_carry_the_fields_of_section_6
         assert (check["action"], check["actor_did"], check["actor_role"], check["result"]) == ("STATE_CHECK", "System", "ConsentEngine", "ACTIVE")
         assert check["scope"] == ["Observation", "Medication"] and check["purpose"] == "Treatment"
         m = check["metadata"]
-        assert set(m) == {"VI", "VA", "VP", "VT", "VL", "ALLOW", "VU", "VS", "VX", "DENY", "failed_checks", "lifecycle", "requester_did",
-                          "request_purpose", "request_scope", "context", "time", "requester_identity"}
+        assert set(m) == {"VI", "VA", "VP", "VT", "VL", "ALLOW", "VU", "VS", "VX", "DENY", "REASONS", "failed_checks", "lifecycle",
+                          "requester_did", "request_purpose", "request_scope", "context", "time", "requester_identity"}
         assert m["context"] == "AU"                                   # the context of the clinician's credential
         assert set(m["lifecycle"]) == {"consent_id", "time", "operation", "target", "recorded_state", "state", "window", "revoked",
                                        "VALID", "result", "deny_code", "reason"}
@@ -825,11 +849,11 @@ def test_rows_of_a_granted_and_of_a_denied_request_carry_the_fields_of_section_6
         assert (access["action"], access["actor_did"], access["actor_role"], access["result"]) == ("DATA_ACCESS", CLINICIAN, "Doctor", result)
         assert access["scope"] == ["Observation"] and access["purpose"] == out["audit_event"]["purpose"]
         m = access["metadata"]
-        assert set(m) == {"consent_state", "decision_matrix", "deny_code", "deny_codes", "failed_checks", "reason", "context",
-                          "consent_purpose", "decision_time", "time_source", "zk_proof_verified", "proof_mode", "proof_reference",
-                          "modules_released", "key_references", "request_signature"}
+        assert set(m) == {"consent_state", "decision_matrix", "deny_code", "deny_codes", "deny_reasons", "failed_checks", "reason",
+                          "context", "consent_purpose", "decision_time", "time_source", "zk_proof_verified", "proof_mode",
+                          "proof_reference", "modules_released", "key_references", "request_signature"}
         assert m["request_signature"]["verified"] is True and m["request_signature"]["signature"].startswith("0x")
-        assert set(m["decision_matrix"]) == {"VI", "VA", "VP", "VT", "VL", "ALLOW", "VU", "VS", "VX", "DENY"}
+        assert set(m["decision_matrix"]) == {"VI", "VA", "VP", "VT", "VL", "ALLOW", "VU", "VS", "VX", "DENY", "REASONS"}
         assert m["deny_code"] == code and m["failed_checks"] == failed and m["consent_purpose"] == "Treatment"
         assert m["time_source"] == check["metadata"]["time"]["source"] and m["decision_time"] == check["metadata"]["lifecycle"]["time"]
         assert not access["onchain"] and access["tx_hash"] is None    # neither record goes on chain
@@ -978,13 +1002,13 @@ def test_refusal_of_the_verifier_contract_is_named_in_its_own_words_and_nothing_
     monkeypatch.setattr(bc, "verify_decision", revoked_in_between)
     blocks = onchain.w3.eth.block_number
     out = _ask(c, source=_source)
-    assert out["outcome"] == "DENIED" and out["failed_checks"] == ["proof"] and out["deny_code"] is None and out["data"] == {}
+    assert out["outcome"] == "DENIED" and out["failed_checks"] == ["proof"] and out["deny_code"] == "PROOF-FAILED" and out["data"] == {}
     assert out["verification"]["accepted"] is False and out["verification"]["reason_text"] == "revocation root is not current"
     assert onchain.w3.eth.block_number == blocks + 1                  # the revocation, and no transaction for the refused proof
     m = out["audit_event"]["metadata"]
-    assert m["zk_proof_verified"] is False and m["deny_code"] is None and m["modules_released"] == []
+    assert m["zk_proof_verified"] is False and m["deny_code"] == "PROOF-FAILED" and m["modules_released"] == []
     assert m["proof_reference"]["reference"] == {"reason_text": "revocation root is not current"} and "tx_hash" not in m["proof_reference"]
-    assert _code_fields(out["audit_event"]) == []
+    assert _code_fields(out["audit_event"]) == ["PROOF-FAILED", "PROOF-FAILED"]      # the code shown and the list, nothing else
 
 
 def test_request_at_the_local_token_is_refused_by_vl_until_the_receipt_of_the_mint_is_confirmed(app_test, onchain, monkeypatch):
@@ -997,14 +1021,14 @@ def test_request_at_the_local_token_is_refused_by_vl_until_the_receipt_of_the_mi
     monkeypatch.setattr(request_service, "_decision_proof", lambda *a: proofs.append(a))
     at = _clinician_screen(app_test, c.consent_id)
     assert _failed(at) == ["VL"] and _matrix(at)["VA"] == "PASS"
-    assert any(e.value == "Consent is not active. Current state: PENDING_TOKEN" for e in at.error)
+    assert any(e.value == "Consent is not active. Current state: PENDING_TOKEN (deny code: TOKEN-PENDING)" for e in at.error)
     at = _submit(_declare(at, scope=["Observation"]))
-    assert any(e.value == "Access Denied. Failed checks: VL. Consent state: PENDING_TOKEN." + RECORDED for e in at.error)
+    assert any(e.value == "Access Denied. Failed checks: VL. Deny code: TOKEN-PENDING. Consent state: PENDING_TOKEN." + RECORDED for e in at.error)
     assert not any(x.value.startswith("No proof could be made") for x in at.caption)
     check, access = _last(c.consent_id)
     m = access["metadata"]
     assert check["result"] == "PENDING_TOKEN" and "PENDING_TOKEN" in check["metadata"]["lifecycle"]["reason"]
-    assert access["result"] == "DENIED" and m["failed_checks"] == ["VL"] and m["deny_code"] is None and m["modules_released"] == []
+    assert access["result"] == "DENIED" and m["failed_checks"] == ["VL"] and m["deny_code"] == "TOKEN-PENDING" and m["modules_released"] == []
     assert m["proof_reference"] is None and m["time_source"] == "block-timestamp"
     out = _ask(c, source=_source)
     assert out["state"] == "PENDING_TOKEN" and out["failed_checks"] == ["VL"] and out["lifecycle"]["deny_code"] == "TOKEN-PENDING"
@@ -1023,7 +1047,7 @@ def test_request_is_refused_naming_the_proof_when_the_circuit_is_not_built(oncha
     _anchored(c)
     monkeypatch.setattr(zk_decision_service, "decision_available", lambda depth=16: False)
     out = _ask(c)
-    assert out["outcome"] == "DENIED" and out["failed_checks"] == ["proof"] and out["deny_code"] is None
+    assert out["outcome"] == "DENIED" and out["failed_checks"] == ["proof"] and out["deny_code"] == "PROOF-FAILED"
     assert out["proof_error"] == "the decision circuit is not built on this machine" and out["verification"] is None
     assert out["audit_event"]["metadata"]["proof_reference"] == {"reference": {"error": "the decision circuit is not built on this machine"}}
 
@@ -1040,7 +1064,7 @@ def test_request_is_refused_naming_the_proof_when_the_prover_cannot_run(app_test
     monkeypatch.setattr(bc, "prove_statement", prover_cannot_run)
     blocks = onchain.w3.eth.block_number
     out = _ask(c)
-    assert out["outcome"] == "DENIED" and out["failed_checks"] == ["proof"] and out["deny_code"] is None
+    assert out["outcome"] == "DENIED" and out["failed_checks"] == ["proof"] and out["deny_code"] == "PROOF-FAILED"
     assert out["proof_error"] == "the prover gave no proof on this machine" and out["verification"] is None
     reference = out["audit_event"]["metadata"]["proof_reference"]["reference"]
     assert reference["error"] == "the prover gave no proof on this machine" and "predicates" not in reference
@@ -1051,7 +1075,7 @@ def test_request_is_refused_naming_the_proof_when_the_prover_cannot_run(app_test
     assert out["audit_event"]["metadata"]["modules_released"] == [] and onchain.w3.eth.block_number == blocks
     # the screen says the same
     at = _submit(_declare(_clinician_screen(app_test, c.consent_id), scope=["Observation"]))
-    assert any(e.value == "Access Denied. Failed checks: proof." + RECORDED for e in at.error)
+    assert any(e.value == "Access Denied. Failed checks: proof. Deny code: PROOF-FAILED." + RECORDED for e in at.error)
     assert any(x.value == "No proof could be made: the prover gave no proof on this machine." for x in at.caption)
     assert not any("does not match what the chain holds" in x.value for x in at.caption)
 
@@ -1066,15 +1090,15 @@ def _prover_gives_no_proof(app_test, onchain, monkeypatch, node, detail):
     monkeypatch.setattr(zk_decision_service, "_node", node)
     blocks = onchain.w3.eth.block_number
     out = _ask(c)
-    assert out["outcome"] == "DENIED" and out["failed_checks"] == ["proof"] and out["deny_code"] is None
+    assert out["outcome"] == "DENIED" and out["failed_checks"] == ["proof"] and out["deny_code"] == "PROOF-FAILED"
     assert out["proof_error"] == "the prover gave no proof on this machine" and out["verification"] is None
     m = out["audit_event"]["metadata"]
     assert m["proof_reference"] == {"reference": {"error": "the prover gave no proof on this machine", "detail": detail}}
     assert "the chain could not be read" not in json.dumps(out["audit_event"], default=str)
-    assert m["deny_code"] is None and m["modules_released"] == [] and out["data"] == {}
+    assert m["deny_code"] == "PROOF-FAILED" and m["modules_released"] == [] and out["data"] == {}
     assert onchain.w3.eth.block_number == blocks                      # nothing was sent
     at = _submit(_declare(_clinician_screen(app_test, c.consent_id), scope=["Observation"]))
-    assert any(e.value == "Access Denied. Failed checks: proof." + RECORDED for e in at.error)
+    assert any(e.value == "Access Denied. Failed checks: proof. Deny code: PROOF-FAILED." + RECORDED for e in at.error)
     assert any(x.value == "No proof could be made: the prover gave no proof on this machine." for x in at.caption)
     assert not any("the chain could not be read" in x.value for x in at.caption) and not at.dataframe
     return out
@@ -1112,7 +1136,7 @@ def test_request_is_refused_naming_the_proof_when_no_verifier_is_configured(app_
     at = _clinician_screen(app_test, c.consent_id)
     assert any(x.value == "Decision verifier: not configured. A request is refused, naming the proof." for x in at.sidebar.caption)
     at = _submit(_declare(at, scope=["Observation"]))
-    assert any(e.value == "Access Denied. Failed checks: proof." + RECORDED for e in at.error)
+    assert any(e.value == "Access Denied. Failed checks: proof. Deny code: PROOF-FAILED." + RECORDED for e in at.error)
     assert any(x.value == "No proof could be made: no decision verifier is configured." for x in at.caption)
     m = _last(c.consent_id)[1]["metadata"]
     assert m["proof_reference"] == {"reference": {"error": "no decision verifier is configured"}} and m["modules_released"] == []
@@ -1171,7 +1195,8 @@ def test_signature_over_another_tag_or_another_time_is_refused_and_recorded():
         signature = ids.sign_request(MITCHELL, signed_over)[0]       # her own key, over another request
         out = request_service.submit_request(c, MITCHELL, ["Observation"], "Treatment", prepared=prepared, signature=signature,
                                              source=_source)
-        assert (out["outcome"], out["failed_checks"], out["deny_code"], out["data"]) == ("DENIED", ["VI"], None, {})
+        assert (out["outcome"], out["failed_checks"], out["deny_code"], out["data"]) == ("DENIED", ["VI"], "IDENTITY-INVALID", {})
+        assert out["deny_reasons"] == {"IDENTITY-INVALID": request_service.SIGNATURE_INVALID}      # line 1 beside the code (D11)
         m = out["audit_event"]["metadata"]
         assert m["request_signature"] == {"signature": signature, "signer": out["request_signature"]["signer"], "verified": False,
                                           "reason": request_service.SIGNATURE_INVALID}
@@ -1181,6 +1206,7 @@ def test_signature_over_another_tag_or_another_time_is_refused_and_recorded():
     moved = dict(prepared, time=dict(prepared["time"], unix=prepared["time"]["unix"] + 60))
     out = request_service.submit_request(c, MITCHELL, ["Observation"], "Treatment", prepared=moved, signature=signature)
     assert out["failed_checks"] == ["VI"] and out["request_signature"]["reason"] == request_service.NOT_THIS_REQUEST
+    assert out["deny_reasons"] == {"IDENTITY-INVALID": request_service.NOT_THIS_REQUEST}
     # the request as it was signed is granted
     assert request_service.submit_request(c, MITCHELL, ["Observation"], "Treatment", prepared=prepared, signature=signature,
                                           source=_source)["outcome"] == "GRANTED"
@@ -1190,11 +1216,13 @@ def test_unsigned_request_is_refused_with_vi_and_recorded():
     from services import request_service
     c = _consent()
     out = request_service.submit_request(c, MITCHELL, ["Observation"], "Treatment", source=_source)
-    assert (out["outcome"], out["failed_checks"], out["deny_code"], out["data"]) == ("DENIED", ["VI"], None, {})
+    assert (out["outcome"], out["failed_checks"], out["deny_code"], out["data"]) == ("DENIED", ["VI"], "IDENTITY-INVALID", {})
     assert out["decision"]["VI"] is False and out["identity"].valid      # her credential verifies, and she did not sign
     m = out["audit_event"]["metadata"]
     assert m["request_signature"] == {"signature": None, "signer": None, "verified": False, "reason": "the request is not signed"}
-    assert m["failed_checks"] == ["VI"] and m["deny_codes"] == [] and _code_fields(out["audit_event"]) == []
+    assert m["failed_checks"] == ["VI"] and m["deny_codes"] == ["IDENTITY-INVALID"]
+    assert m["deny_reasons"] == {"IDENTITY-INVALID": "the request is not signed"}      # the check of VI that failed (D11)
+    assert set(_code_fields(out["audit_event"])) == {"IDENTITY-INVALID"}
     assert not _rows(c.consent_id, "IDENTITY_VERIFICATION")          # no identity evidence for a request she did not sign
     # the full matrix keeps the identity code that VI has
     from services import access_service
@@ -1212,19 +1240,20 @@ def test_requester_who_types_dr_mitchells_identifier_without_her_key_is_refused_
     # on the screen: the identifier is hers, and the signature is made by the key of another identifier
     at = _submit(_declare(_clinician_screen(app_test, c.consent_id, requester=MITCHELL), scope=["Observation"]),
                  signer="did:hospital:003")
-    assert any(e.value == "Access Denied. Failed checks: VI." + RECORDED for e in at.error)
+    assert any(e.value == "Access Denied. Failed checks: VI. Deny code: IDENTITY-INVALID." + RECORDED for e in at.error)
     assert any(x.value == "Signature of the request: the signature does not recover to the key of the requester identifier." for x in at.caption)
     assert not any(s.value == "Authorised Medical Records" for s in at.subheader) and not at.dataframe
     check, access = _last(c.consent_id)
     m = access["metadata"]
-    assert (access["actor_did"], access["result"], m["failed_checks"], m["deny_code"]) == (MITCHELL, "DENIED", ["VI"], None)
+    assert (access["actor_did"], access["result"], m["failed_checks"], m["deny_code"]) == (MITCHELL, "DENIED", ["VI"], "IDENTITY-INVALID")
+    assert m["deny_reasons"] == {"IDENTITY-INVALID": "the signature does not recover to the key of the requester identifier"}
     assert m["request_signature"]["verified"] is False and m["request_signature"]["signer"] == ids.requester_address("did:hospital:003")
     assert check["metadata"]["VI"] is False and m["modules_released"] == []
     assert not _rows(c.consent_id, "IDENTITY_VERIFICATION")          # nothing is recorded as her verified identity
     # without any signature
     at = _declare(_clinician_screen(app_test, c.consent_id, requester=MITCHELL), scope=["Observation"])
     [b for b in at.button if b.label.startswith("Request Data Access")][0].click().run()
-    assert any(e.value == "Access Denied. Failed checks: VI." + RECORDED for e in at.error)
+    assert any(e.value == "Access Denied. Failed checks: VI. Deny code: IDENTITY-INVALID." + RECORDED for e in at.error)
     assert any(x.value == "Signature of the request: the request is not signed." for x in at.caption)
     assert [r["result"] for r in _rows(c.consent_id, "DATA_ACCESS")] == ["DENIED", "DENIED"]
 
@@ -1317,7 +1346,7 @@ def test_statement_prepared_for_another_scope_or_another_consent_is_refused_with
     for consent, scope in ((c, wider), (other, ["Observation"])):
         out = request_service.submit_request(consent, MITCHELL, scope, "Treatment", prepared=prepared,
                                              signature=signed_over(consent, scope), source=_source)
-        assert (out["outcome"], out["failed_checks"], out["deny_code"], out["data"]) == ("DENIED", ["VI"], None, {})
+        assert (out["outcome"], out["failed_checks"], out["deny_code"], out["data"]) == ("DENIED", ["VI"], "IDENTITY-INVALID", {})
         assert out["request_signature"]["reason"] == request_service.NOT_THIS_REQUEST and out["proof_reference"] is None
         m = out["audit_event"]["metadata"]
         assert m["request_signature"]["verified"] is False and m["modules_released"] == []

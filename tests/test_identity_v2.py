@@ -63,10 +63,14 @@ def _active():
 
 def _active_v2(wallets=True):
     """An active consent whose guardians approved its commitment: with wallet-held keys whose addresses the consent
-    registers, or (wallets=False) with the derived keys of the test harness and no registered address."""
+    registers, or (wallets=False) with the derived keys of the test harness and no registered address. The record is
+    committed with its opening, as the patient form leaves it: the count of Algorithm 5.2, which decides VA and the
+    lifecycle state (decisions D10 and D11), verifies the approvals over the commitment of the fields the record holds."""
+    from services import commitment_service
     c = Consent("id-v2c", "did:patient:x", "did:hospital:001", ["did:parent:A", "did:parent:B"], "Treatment", ["Observation"], 2,
                 start_date=(datetime.now() - timedelta(days=1)).isoformat(), expiry_date=(datetime.now() + timedelta(days=30)).isoformat(),
-                token_id="SBT-1", commitment=hex(C))
+                token_id="SBT-1")
+    commitment_service.commit_consent(c)
     for g in c.guardian_dids:
         held = wallet(g) if wallets else None
         if held is not None:
@@ -885,20 +889,25 @@ def _refused(matrix, by):
 
 
 def test_approval_verifier_is_the_signature_check_of_the_decision():
+    """The approvals are counted by VA (decision D11: the count of Algorithm 5.2 over the current commitment), so an
+    approval that does not verify fails VA, and VI, which judges the requester, holds."""
     a, b = "did:parent:A", "did:parent:B"
     assert _decide_v2(_active_v2())["ALLOW"] is True                                     # both guardians signed c with their wallets
     assert _decide_v2(_active_v2(wallets=False))["ALLOW"] is True                        # the harness path, derived keys
-    assert _refused(_decide_v2(_active_v2(wallets=False), allow_demo_key=False), "VI")   # outside the harness a derived key approves nothing
+    assert _refused(_decide_v2(_active_v2(wallets=False), allow_demo_key=False), "VA")   # outside the harness a derived key approves nothing
     # the consent changed after approval: the commitment over its current fields is no longer the one that was signed
-    assert _refused(_decide_v2(_active_v2(), commitment=C + 1), "VI")
-    c = _active_v2(); c.commitment = hex(C + 1); assert _refused(_decide_v2(c), "VI")
-    c = _active_v2(); c.commitment = None; assert _refused(_decide_v2(c), "VI")          # no commitment, no approval
+    assert _refused(_decide_v2(_active_v2(), commitment=C + 1), "VA")
+    c = _active_v2(); c.commitment = hex(C + 1); assert _refused(_decide_v2(c), "VA")    # the stored c is not the current c
+    c = _active_v2(); c.commitment = None; assert _refused(_decide_v2(c), "VA")          # no commitment, no approval
     # the derived key, which anyone can rebuild, signs for a guardian whose wallet address is registered
-    c = _active_v2(); c.signature_data[b]["signature"] = ids.sign_consent_v2(b, c.consent_id, C)[0]
-    assert _refused(_decide_v2(c), "VI")
+    c = _active_v2(); c.signature_data[b]["signature"] = ids.sign_consent_v2(b, c.consent_id, c.commitment)[0]
+    assert _refused(_decide_v2(c), "VA")
     c = _active_v2(); c.signature_data[b]["signature"] = c.signature_data[a]["signature"]   # one guardian's signature under the other's name
-    assert _refused(_decide_v2(c), "VI")
-    c = _active(); c.commitment = hex(C); assert _refused(_decide_v2(c), "VI")           # approvals of the earlier scheme do not cover c
+    assert _refused(_decide_v2(c), "VA")
+    c = _active(); c.commitment = hex(C); assert _refused(_decide_v2(c), "VA")           # approvals of the earlier scheme do not cover c
+    for c in (_active_v2(wallets=False), _active_v2()):
+        c.signature_data[b]["signature"] = c.signature_data[a]["signature"]
+        assert _decide_v2(c)["VI"] is True                                               # the requester is not what failed
     # the check on its own: it belongs to one consent
     c = _active_v2(); check = ids.approval_verifier(c); sig = c.signature_data[a]["signature"]
     assert check(a, c.consent_id, sig) is True and check(a, "another-consent", sig) is False and check(a) is False
@@ -919,7 +928,7 @@ def test_A1_v2_signer_outside_G_is_not_counted():
     assert _refused(_decide_v2(c), "VA")
     # the uncle signs under a guardian's name: the signer that is recovered is not the guardian's wallet
     c = _active_v2(); c.signature_data[b]["signature"] = ids.sign_consent_v2(b, c.consent_id, c.commitment, signer=wallet(uncle))[0]
-    assert _refused(_decide_v2(c), "VI")
+    assert _refused(_decide_v2(c), "VA")
 
 
 # A2 - replay of a guardian's signature from another consent
@@ -930,10 +939,10 @@ def test_A2_v2_replayed_signature_is_rejected():
         assert ids.verify_signature_v2(a, "an-earlier-consent", earlier, replayed, address=wallet(a).address) is True
         c = _active_v2(); c.signature_data[a]["signature"] = replayed
         assert ids.verify_signature_v2(a, c.consent_id, c.commitment, replayed, address=wallet(a).address) is False
-        assert _refused(_decide_v2(c), "VI")
+        assert _refused(_decide_v2(c), "VA")                                             # the approval is not counted (D11)
     c = _active_v2(); other_chain = ids.sign_consent_v2(a, c.consent_id, c.commitment, signer=wallet(a), chain_id=1)[0]
     c.signature_data[a]["signature"] = other_chain                                       # the same approval, signed for another chain
-    assert _refused(_decide_v2(c), "VI")
+    assert _refused(_decide_v2(c), "VA")
 
 
 # A3 - the same guardian approves twice to reach the threshold

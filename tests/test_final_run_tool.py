@@ -10,6 +10,9 @@ from types import SimpleNamespace
 import pytest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+# The nine codes of the submitted Section 6.3.1, which the run tool still holds (tools/final_run.py, NINE) and shows in
+# its summary. The table of decision D11 (services/access_service.DENY_TABLE) replaces them in the build: the scenario
+# list expects the first code of that table, and the tool is adapted to the table in a later package.
 NINE = ("OUT-OF-SCOPE", "PURPOSE-MISMATCH", "CONTEXT-MISMATCH", "PRE-VALIDITY", "POST-VALIDITY", "AWAITING-TRIGGER",
         "TRANSITION-PENDING", "EXPIRED", "REVOKED")
 CLINICIAN = "did:hospital:001"
@@ -34,17 +37,26 @@ def _run(tool, listed, folder):
 
 # ---- the scenario list and the order of the run ---------------------------------------------------------------------------
 
-def test_scenario_list_is_complete_and_every_deny_code_is_one_of_the_nine(tool, listed):
+def test_scenario_list_is_complete_and_every_deny_code_is_one_of_the_table(tool, listed):
+    from services import access_service
     ids = [s["id"] for s in listed.scenarios]
     assert len(ids) == 58 and len(set(ids)) == 58
     counts = {c: sum(1 for s in listed.scenarios if s["class"] == c) for c in ("valid", "negative", "adversarial", "case study")}
     assert counts == {"valid": 9, "negative": 17, "adversarial": 19, "case study": 13}
     for s in listed.scenarios:
-        assert s["deny_code"] is None or s["deny_code"] in NINE
+        assert s["deny_code"] is None or s["deny_code"] in access_service.DENY_CODES      # the first code of the table (D11)
         assert s["expected_check"].get("outcome") and s["steps"] and s["evidence"] and s["runs_in"]
     reached = {s["deny_code"] for s in listed.scenarios if s["deny_code"]}
-    assert reached == set(NINE) == set(tool.NINE)                     # every code of the thesis is reached by a scenario
-    assert tool.load_scenarios()[0]["deny_codes"] == list(NINE)
+    # the codes a scenario expects as the first code: every code of the five predicates that can stand first, and the
+    # two window codes stand second in their scenarios (S6-07 and S6-16 behind NOT-STARTED, S6-08 and S6-17 behind EXPIRED)
+    assert reached == {"OUT-OF-SCOPE", "PURPOSE-MISMATCH", "CONTEXT-MISMATCH", "AWAITING-TRIGGER", "TRANSITION-PENDING",
+                       "EXPIRED", "REVOKED", "APPROVAL-PENDING", "IDENTITY-INVALID", "REQUESTER-NOT-NAMED", "NOT-STARTED"}
+    assert {listed.by_id[s]["deny_code"] for s in ("S5-04", "S5-05", "S5-06", "S6-09")} == {"APPROVAL-PENDING"}
+    assert listed.by_id["S5-11"]["deny_code"] == "IDENTITY-INVALID" and listed.by_id["CS-06"]["deny_code"] == "REQUESTER-NOT-NAMED"
+    assert listed.by_id["S6-07"]["deny_code"] == listed.by_id["S6-16"]["deny_code"] == "NOT-STARTED"
+    assert listed.by_id["S5-06"]["expected_check"]["failed_checks_include"] == ["VA"]    # the re-check of an approval sits in VA
+    # the tool and the header of the list still hold the nine of the submitted section, until the tool is adapted
+    assert set(tool.NINE) == set(NINE) == set(tool.load_scenarios()[0]["deny_codes"]) < set(access_service.DENY_CODES)
     with pytest.raises(tool.Stop):
         tool.load_scenarios(os.path.join(ROOT, "tools", "no_such_list.json"))
 
@@ -88,14 +100,15 @@ def test_scenario_passes_only_when_decision_deny_code_and_failed_checks_are_the_
     assert tool.compare(s, dict(good, outcome="GRANTED"))[0] == "FAIL"
     assert tool.compare(s, dict(good, failed_checks=["VP", "VL"]))[0] == "FAIL"
     assert tool.compare(s, {})[0] == "FAIL"                           # nothing observed is not a pass
-    # a scenario without a deny code fails when a code was recorded
+    # the request before the threshold expects the first code of the table (decision D11), and fails on another or on none
     a = listed.by_id["S5-04"]
-    seen = {"outcome": "DENIED", "failed_checks": ["VA", "VL"], "state": "PENDING_SIGNATURE", "deny_code": None}
+    seen = {"outcome": "DENIED", "failed_checks": ["VA", "VL"], "state": "PENDING_SIGNATURE", "deny_code": "APPROVAL-PENDING"}
     assert tool.compare(a, seen)[0] == "PASS" and tool.compare(a, dict(seen, deny_code="REVOKED"))[0] == "FAIL"
-    # "failed_checks_include" asks for these checks among the failed ones
+    assert tool.compare(a, dict(seen, deny_code=None))[0] == "FAIL"
+    # "failed_checks_include" asks for these checks among the failed ones (the replayed approval fails VA, decision D11)
     r = listed.by_id["S5-06"]
-    seen = {"outcome": "REFUSED", "signature_verifies": False, "failed_checks": ["VI", "VA", "VL"]}
-    assert tool.compare(r, seen)[0] == "PASS" and tool.compare(r, dict(seen, failed_checks=["VA", "VL"]))[0] == "FAIL"
+    seen = {"outcome": "REFUSED", "signature_verifies": False, "failed_checks": ["VA", "VL"], "deny_code": "APPROVAL-PENDING"}
+    assert tool.compare(r, seen)[0] == "PASS" and tool.compare(r, dict(seen, failed_checks=["VI", "VL"]))[0] == "FAIL"
     # a further check of the scenario that is false fails it, and is named
     result, why = tool.compare(s, dict(good, checks={"nothing is released": True, "the row has the scope": False}))
     assert result == "FAIL" and why == ["check failed: the row has the scope"]
@@ -889,7 +902,10 @@ def test_summary_names_the_reason_of_a_refusal_in_the_decision_columns(tool, lis
     assert row["S5-11"]["expected decision"] == "REFUSED (CREDENTIAL_REVOKED)" and row["CS-12"]["expected decision"] == "REJECTED (new proof: NO PROOF)"
     # a request that is denied keeps its plain decision: its code has its own column, which holds one of the nine or nothing
     assert (row["S6-03"]["expected decision"], row["S6-03"]["observed decision"], row["S6-03"]["observed deny code"]) == ("DENIED", "DENIED", "OUT-OF-SCOPE")
-    assert all(r["expected deny code"] in NINE + ("",) and r["observed deny code"] in NINE + ("",) for r in row.values())
+    from services import access_service
+    # the expected code is the first code of the table (decision D11); the summary of the tool, until it is adapted,
+    # shows an observed code only when it is one of the nine
+    assert all(r["expected deny code"] in access_service.DENY_CODES + ("",) and r["observed deny code"] in NINE + ("",) for r in row.values())
     assert row["S7-01"]["observed decision"] == "" and row["S6-01"]["expected decision"] == "GRANTED"
     # every scenario that expects a reason which is not a deny code shows it
     reasoned = [s["id"] for s in listed.scenarios if any(k in s["expected_check"] for k in ("reason_text", "failed_predicates", "reason", "approval_reason", "new_proof"))]

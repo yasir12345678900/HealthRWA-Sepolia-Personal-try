@@ -11,7 +11,10 @@ def _consent(cid="c-1"):
 
 def test_revoked_consent_state_is_REVOKED():
     from services.state_service import evaluate_state
-    c = _consent(); c.signatures = ["did:parent:A", "did:parent:B"]; c.token_id = "SBT-9"
+    from services.identity_service import sign_consent
+    c = _consent(); c.token_id = "SBT-9"
+    for g in c.guardian_dids:                 # approvals that verify: the state counts them again (decisions D10 and D11)
+        sig, addr = sign_consent(g, c.consent_id); c.signatures.append(g); c.signature_data[g] = {"signer": addr, "signature": sig}
     assert evaluate_state(c) == "ACTIVE"
     c.revoked = True
     assert evaluate_state(c) == "REVOKED"

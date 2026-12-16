@@ -2,7 +2,8 @@
 clinician screen calls, services/request_service.submit_request.
 
 Each test makes one request that must be refused, through a screen where the screen can make it, and asserts the check
-that fails, the deny code of Section 6.3.1 where there is one, and that nothing else stands in a deny code field:
+that fails, the deny code of the table of Section 6.3.1 (decision D11: the first of the list, in the order VI, VA, VL,
+VT, VP), the list recorded, and that nothing else stands in a deny code field:
 a forged credential at the approval and at the request, an approval of a signer outside G, a request while a capacity
 transition is pending, a request before the start and after the expiry at the time of the chain, a second revocation
 on chain, a tampered proof and a replayed proof.
@@ -21,10 +22,6 @@ TEST_KEY_LABEL = "halah refusals on screens test owner"        # the owner key i
 PATIENT = "did:patient:x"
 CLINICIAN, REGISTRAR = "did:hospital:001", "did:hospital:002"
 G = ["did:parent:A", "did:parent:B"]
-NINE = ("OUT-OF-SCOPE", "PURPOSE-MISMATCH", "CONTEXT-MISMATCH", "PRE-VALIDITY", "POST-VALIDITY", "AWAITING-TRIGGER",
-        "TRANSITION-PENDING", "EXPIRED", "REVOKED")
-INTERNAL = ("IDENTITY-INVALID", "APPROVAL-PENDING", "TOKEN-PENDING", "RECORD-INVALID", "PROOF-INVALID", "COPY-UNAVAILABLE",
-            "TRANSITION-NOT-PERMITTED")
 RECORDED = " The denied request is recorded in the audit ledger."
 
 
@@ -271,25 +268,26 @@ def test_forged_guardian_credential_is_refused_at_the_approval_and_recorded(app_
     assert not at.error and any("Multi-sig: 1/2" in s.value for s in at.success)
 
 
-def test_forged_clinician_credential_fails_vi_at_the_request_and_no_code_is_shown_or_recorded(app_test, monkeypatch):
+def test_forged_clinician_credential_fails_vi_at_the_request_with_the_algorithm_5_1_exit_beside_the_code(app_test, monkeypatch):
     c = _consent()
     _forged(monkeypatch, CLINICIAN, "doctor")
     at = _clinician_screen(app_test, c.consent_id)
     assert any(w.value == "No valid clinician credential for this DID (Sig_VC: the signature of the credential is not valid)."
                for w in at.warning)
     at = _scope(at, ["Observation"])
-    assert _failed(at) == ["VI"] and any(x.value == "Failed checks: VI" for x in at.caption)
+    assert _failed(at) == ["VI"] and any(x.value == "Failed checks: VI | Deny code: IDENTITY-INVALID" for x in at.caption)
     assert not any(s.value == "Authorised Data Scope" for s in at.subheader)
     at = _click(at, "Request Data Access")
-    assert any(e.value == "Access Denied. Failed checks: VI." + RECORDED for e in at.error)
-    assert not at.dataframe and not any(word in _page_text(at) for word in INTERNAL + NINE)
+    assert any(e.value == "Access Denied. Failed checks: VI. Deny code: IDENTITY-INVALID." + RECORDED for e in at.error)
+    assert not at.dataframe and "CREDENTIAL_SIGNATURE_INVALID" not in _page_text(at)     # the reason code goes to the ledger
     assert [e["action"] for e in _rows(c.consent_id)] == ["STATE_CHECK", "DATA_ACCESS"]     # no evidence of a valid verification
     check, access = _rows(c.consent_id)
     assert check["metadata"]["requester_identity"]["reason"] == "CREDENTIAL_SIGNATURE_INVALID"
     m = access["metadata"]
-    assert access["result"] == "DENIED" and m["failed_checks"] == ["VI"] and m["deny_code"] is None and m["modules_released"] == []
+    assert access["result"] == "DENIED" and m["failed_checks"] == ["VI"] and m["deny_code"] == "IDENTITY-INVALID" and m["modules_released"] == []
+    assert m["deny_codes"] == ["IDENTITY-INVALID"] and m["deny_reasons"] == {"IDENTITY-INVALID": "CREDENTIAL_SIGNATURE_INVALID"}
     assert m["request_signature"]["verified"] is True                 # she signed: the forged credential alone fails VI
-    assert _code_fields(check) == [] and _code_fields(access) == []
+    assert set(_code_fields(check)) == set(_code_fields(access)) == {"IDENTITY-INVALID"}
 
 
 # ---- an approval of a signer outside G -----------------------------------------------------------------------------------
@@ -308,12 +306,14 @@ def test_signer_outside_g_is_not_offered_on_the_screen_and_an_approval_of_his_do
     c.signature_data["did:parent:C"] = {"scheme": "EIP-712", "version": 2, "signer": address, "signature": signature}
     consent_db.update(c)
     at = _scope(_clinician_screen(app_test, c.consent_id), ["Observation"])
-    assert _failed(at) == ["VA", "VL"] and any(x.value == "Failed checks: VA, VL" for x in at.caption)
+    assert _failed(at) == ["VA", "VL"] and any(x.value == "Failed checks: VA, VL | Deny code: APPROVAL-PENDING" for x in at.caption)
     at = _click(at, "Request Data Access")
-    assert any(e.value == "Access Denied. Failed checks: VA, VL. Consent state: PENDING_SIGNATURE." + RECORDED for e in at.error)
+    assert any(e.value == "Access Denied. Failed checks: VA, VL. Deny code: APPROVAL-PENDING. Consent state: PENDING_SIGNATURE." + RECORDED
+               for e in at.error)
     check, access = _rows(c.consent_id)[-2:]
     assert check["result"] == "PENDING_SIGNATURE" and access["metadata"]["failed_checks"] == ["VA", "VL"]
-    assert _code_fields(check) == [] and _code_fields(access) == [] and access["metadata"]["modules_released"] == []
+    assert access["metadata"]["deny_codes"] == ["APPROVAL-PENDING", "NOT-ISSUED"] and access["metadata"]["modules_released"] == []
+    assert set(_code_fields(check)) == set(_code_fields(access)) == {"APPROVAL-PENDING", "NOT-ISSUED"}
     at = _guardian_screen(app_test, c.consent_id)                     # the screen counts the members of G alone
     assert any(i.value == f"Found consent for Patient: `{PATIENT}` (state: PENDING_SIGNATURE)" for i in at.info)
     assert not any("reached but NOT anchored" in w.value for w in at.warning) and not _stored(c.consent_id)["token_id"]
@@ -362,19 +362,21 @@ def test_window_is_judged_at_the_block_time_and_not_at_the_server_clock(app_test
     assert _failed(at) == [] and any(s.value == "Authorised Data Scope" for s in at.subheader)
 
 
-def test_request_before_the_start_is_refused_with_pre_validity_on_the_screen_at_the_block_time(app_test, onchain):
+def test_request_before_the_start_is_refused_with_not_started_and_pre_validity_at_the_block_time(app_test, onchain):
     block = datetime.fromtimestamp(onchain.w3.eth.get_block("latest").timestamp)
     c = _consent(start=block + timedelta(days=2), expiry=block + timedelta(days=30))
     _anchored(c)
     blocks = onchain.w3.eth.block_number
     at = _scope(_clinician_screen(app_test, c.consent_id), ["Observation"])
-    assert _failed(at) == ["VT", "VL"] and any(x.value == "Failed checks: VT, VL | Deny code: PRE-VALIDITY" for x in at.caption)
+    # the code of the state stands before the code of the window (decision D11); both are recorded
+    assert _failed(at) == ["VT", "VL"] and any(x.value == "Failed checks: VT, VL | Deny code: NOT-STARTED" for x in at.caption)
     at = _click(at, "Request Data Access")
-    assert any(e.value == "Access Denied. Failed checks: VT, VL. Deny code: PRE-VALIDITY. Consent state: NOT_STARTED." + RECORDED
+    assert any(e.value == "Access Denied. Failed checks: VT, VL. Deny code: NOT-STARTED. Consent state: NOT_STARTED." + RECORDED
                for e in at.error)
     check, access = _rows(c.consent_id, "STATE_CHECK")[-1], _rows(c.consent_id, "DATA_ACCESS")[-1]
     m = access["metadata"]
-    assert (m["deny_code"], m["deny_codes"], m["failed_checks"], m["time_source"]) == ("PRE-VALIDITY", ["PRE-VALIDITY"], ["VT", "VL"], "block-timestamp")
+    assert (m["deny_code"], m["deny_codes"], m["failed_checks"], m["time_source"]) == ("NOT-STARTED", ["NOT-STARTED", "PRE-VALIDITY"],
+                                                                                        ["VT", "VL"], "block-timestamp")
     assert check["result"] == "NOT_STARTED" and m["proof_reference"] is None
     assert onchain.w3.eth.block_number == blocks                      # no proof is made and nothing is sent for a denied request
 
@@ -467,14 +469,14 @@ def test_tampered_proof_is_refused_by_the_verifier_contract_and_nothing_is_relea
     monkeypatch.setattr(data_vault.DataVault, "open", lambda self, consent_id, modules: opened.append(modules) or {})
     blocks = onchain.w3.eth.block_number
     out = submit_signed(c, CLINICIAN, ["Observation"], "Treatment", source=_source)
-    assert (out["outcome"], out["failed_checks"], out["deny_code"], out["data"]) == ("DENIED", ["proof"], None, {})
+    assert (out["outcome"], out["failed_checks"], out["deny_code"], out["data"]) == ("DENIED", ["proof"], "PROOF-FAILED", {})
     assert out["decision"]["ALLOW"] is True and out["verification"]["accepted"] is False
     assert out["verification"]["reason_text"] == "proof is not valid"
     assert opened == [] and onchain.w3.eth.block_number == blocks     # nothing was decrypted and nothing was sent
     m = out["audit_event"]["metadata"]
-    assert m["zk_proof_verified"] is False and m["modules_released"] == [] and m["deny_code"] is None and m["deny_codes"] == []
+    assert m["zk_proof_verified"] is False and m["modules_released"] == [] and m["deny_code"] == "PROOF-FAILED" and m["deny_codes"] == ["PROOF-FAILED"]
     assert m["proof_reference"]["reference"] == {"reason_text": "proof is not valid"} and "tx_hash" not in m["proof_reference"]
-    assert _code_fields(out["audit_event"]) == [] and _code_fields(out["state_check_event"]) == []
+    assert set(_code_fields(out["audit_event"])) == {"PROOF-FAILED"} and _code_fields(out["state_check_event"]) == []
 
 
 def test_replayed_proof_is_refused_on_its_tag_and_nothing_is_released_a_second_time(onchain, monkeypatch):
@@ -494,10 +496,10 @@ def test_replayed_proof_is_refused_on_its_tag_and_nothing_is_released_a_second_t
     replay = {name: value for name, value in kept[0].items() if name not in ("tx_hash", "block_number")}
     monkeypatch.setattr(bc, "prove_statement", lambda statement: dict(replay))             # the same proof, presented again
     out = submit_signed(c, CLINICIAN, ["Observation"], "Treatment", source=_source)
-    assert (out["outcome"], out["failed_checks"], out["deny_code"], out["data"]) == ("DENIED", ["proof"], None, {})
+    assert (out["outcome"], out["failed_checks"], out["deny_code"], out["data"]) == ("DENIED", ["proof"], "PROOF-FAILED", {})
     assert out["verification"]["accepted"] is False and out["verification"]["reason_text"] == "tag already seen"
     assert onchain.w3.eth.block_number == blocks                      # the refusal costs no transaction
     m = out["audit_event"]["metadata"]
     assert m["modules_released"] == [] and m["proof_reference"]["reference"] == {"reason_text": "tag already seen"}
-    assert "tx_hash" not in m["proof_reference"] and _code_fields(out["audit_event"]) == []
+    assert "tx_hash" not in m["proof_reference"] and set(_code_fields(out["audit_event"])) == {"PROOF-FAILED"}
     assert [e["result"] for e in _rows(c.consent_id, "DATA_ACCESS")] == ["GRANTED", "DENIED"]

@@ -886,7 +886,8 @@ if role == "Guardian":
 # ==========================
 def _show_request_outcome(_out, _empty_scope=False):
     """The answer to one submitted request (Algorithm 6.5): the released modules, or one line that names the
-    failed checks and, when one of the nine of Section 6.3.1 applies, the deny code."""
+    failed checks and the deny code, the first code of the table of Section 6.3.1 that applies (decision D11); the
+    whole list is in the DATA_ACCESS record."""
     if _out["outcome"] == request_service.GRANTED:
         st.success("Cryptographic Verification Successful — Access Granted.")
         _ref = _out.get("proof_reference") or {}
@@ -1128,7 +1129,8 @@ if role == "Clinician":
                     if _failed_checks:
                         st.caption("Failed checks: " + ", ".join(_failed_checks)
                                    + (f" | Deny code: {_deny_code}" if _deny_code else ""))
-            # A deny code is shown only when it is one of the nine of Section 6.3.1. Any other failure is named.
+            # The deny code shown is the first of the table of Section 6.3.1 (decision D11); the failed checks are named
+            # beside it, and every code of the list is recorded with the request.
             _failed = request_service.failed_checks(_full)
             _code = request_service.shown_code(_full)
             _draw_matrix(_full, _failed, _code)

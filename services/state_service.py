@@ -2,16 +2,17 @@
 # Consent State Machine for HALAH
 History Access Link for Authorised Healthcare Version 1
 Authors: Charles, Yasir, Daniel, Kejia, Yasmin, Farookh
-Date: 2026-06-22, 2026-08-01, 2026-10-11, 2026-11-11, 2026-12-12, 2026-12-16
+Date: 2026-06-22, 2026-08-01, 2026-10-11, 2026-11-11, 2026-12-12, 2026-12-16, 2026-12-17
 '''
 import os
 from datetime import datetime
-# guardian_approvals is not used below any more. It stays in this import because the interface and the tools
-# have been able to import it from this module.
-from services.access_service import (guardian_approvals, threshold_met, DENY_PRE_VALIDITY, DENY_POST_VALIDITY,
-                                     DENY_AWAITING_TRIGGER, DENY_TRANSITION_PENDING, DENY_EXPIRED, DENY_REVOKED,
-                                     DENY_APPROVAL_PENDING, DENY_TOKEN_PENDING, DENY_RECORD_INVALID,
-                                     DENY_TRANSITION_NOT_PERMITTED)
+# guardian_approvals and threshold_met are not used below any more. They stay in this import because the interface
+# and the tools have been able to import them from this module.
+from services.access_service import (guardian_approvals, threshold_met, threshold_check, deny_codes, table_conditions,
+                                     APPROVAL_THRESHOLD_MET, UNREADABLE, VL_SUSPENDED_TRIGGER, VL_SUSPENDED_TRANSITION,
+                                     VT_BEFORE, VT_AFTER, DENY_PRE_VALIDITY, DENY_POST_VALIDITY, DENY_AWAITING_TRIGGER,
+                                     DENY_TRANSITION_PENDING, DENY_EXPIRED, DENY_REVOKED, DENY_APPROVAL_PENDING,
+                                     DENY_TOKEN_PENDING, DENY_RECORD_INVALID, DENY_TRANSITION_NOT_PERMITTED)
 
 # The lifecycle states of the prototype (thesis Section 6.2.4): the six states of the report and SUSPENDED,
 # the state of a consent that is waiting on a conditional trigger or on a capacity transition.
@@ -140,14 +141,32 @@ def suspension_codes(consent, now=None):
     return codes
 
 
-def lifecycle_state(consent, now=None):
+def state_conditions(consent, state, now=None):
+    """The conditions of VL in the code table (access_service.DENY_TABLE) that a lifecycle state fails: none for
+    ACTIVE, the state itself for PENDING_SIGNATURE, PENDING_TOKEN, NOT_STARTED, EXPIRED and REVOKED, the trigger and
+    the transition rows for SUSPENDED (one or both, in that order), and UNREADABLE for a state that cannot be derived
+    (None) or that the table does not know (fail closed)."""
+    if state == "ACTIVE":
+        return []
+    if state == "SUSPENDED":
+        conditions = (([VL_SUSPENDED_TRIGGER] if waiting_triggers(consent) else [])
+                      + ([VL_SUSPENDED_TRANSITION] if pending_transitions(consent, now) else []))
+        return conditions or [UNREADABLE]
+    return [state] if state in table_conditions("VL") else [UNREADABLE]
+
+
+def lifecycle_state(consent, now=None, count=None):
     """The consent's lifecycle state at `now`, without changing the consent (used by VL).
-    The state is derived from the distinct approvals of members of G, the token identifier, the revocation flag,
-    the triggers, the transitions and the time (thesis Section 6.4.1). In on-chain mode the token counts once the
-    receipt of its mint is confirmed (token_confirmed). SUSPENDED is the state of a consent that
-    would be ACTIVE and has a trigger that is not satisfied or a transition that is due and not done.
+    The state is derived from the approvals of members of G that verify over the current commitment c, the token
+    identifier, the revocation flag, the triggers, the transitions and the time (thesis Section 6.4.1). In on-chain
+    mode the token counts once the receipt of its mint is confirmed (token_confirmed). SUSPENDED is the state of a
+    consent that would be ACTIVE and has a trigger that is not satisfied or a transition that is due and not done.
     A pending consent, PENDING_SIGNATURE or PENDING_TOKEN, is EXPIRED once the end te of its window has passed
     (decision D12): a consent that was not issued inside its window is never issued.
+    The approvals are counted by Algorithm 5.2 (access_service.threshold_check, decisions D10 and D11): a consent whose
+    recorded approvals no longer verify over the current c reads PENDING_SIGNATURE, whatever its record says, as a
+    consent that never reached its threshold. `count` is that count when the caller has made it already (the decision
+    function makes it for VA), so that VA and VL read the same approvals.
     The state recorded in the consent (written by evaluate_state) is read as well: a consent recorded as REVOKED
     or EXPIRED keeps that state, whatever its other fields say now. A consent without triggers and transitions
     and without such a record gets the same state as before, except a pending consent after te."""
@@ -163,10 +182,10 @@ def lifecycle_state(consent, now=None):
     start = datetime.fromisoformat(consent.start_date)
     expiry = datetime.fromisoformat(consent.expiry_date)
 
-    # count distinct approvals from members of G only, as in the decision function, against the threshold N (k-of-n).
-    # Decision D12: the end of the window is tested for a pending consent as well. After te a consent with fewer than
-    # N approvals, or with no confirmed token, is EXPIRED and is no longer waiting to be issued.
-    if not threshold_met(consent):
+    # The count of Algorithm 5.2: the distinct approvals of members of G that verify over the current c, against the
+    # threshold N (k-of-n). Decision D12: the end of the window is tested for a pending consent as well. After te a
+    # consent with fewer than N approvals, or with no confirmed token, is EXPIRED and is no longer waiting to be issued.
+    if (count or threshold_check(consent))["result"] != APPROVAL_THRESHOLD_MET:
         state = "EXPIRED" if now > expiry else "PENDING_SIGNATURE"
     elif not token_confirmed(consent):
         # the threshold is met and no confirmed token is recorded: in on-chain mode this is the interval between
@@ -201,7 +220,10 @@ def validate_lifecycle(consent, now=None, target=None, record=None):
     step from the current state to the target. It does not make the step: the state itself is always derived by
     lifecycle_state from the approvals, the token, the triggers, the transitions and the time.
     Returns the evidence of the check as a dict with VALID, result, state, deny_code and reason, and passes it to
-    `record` when one is given (a callable that writes it to the audit ledger)."""
+    `record` when one is given (a callable that writes it to the audit ledger). The deny code is the first code that
+    the table of Section 6.3.1 gives for the state and the window of this evaluation (decision D11): the code of the
+    state stands before the code of the window, so a request before the start reports NOT-STARTED and one after the
+    end EXPIRED; the window code follows in the list of the decision."""
     now = now or datetime.now()
     ev = {"consent_id": getattr(consent, "consent_id", None), "time": now.isoformat(),
           "operation": "ACCESS" if target is None else "TRANSITION", "target": target,
@@ -219,19 +241,20 @@ def validate_lifecycle(consent, now=None, target=None, record=None):
     # lines 1 to 5: the window. A transition is bound to the window only when it leads into ACTIVE or SUSPENDED.
     try:
         start, expiry = datetime.fromisoformat(consent.start_date), datetime.fromisoformat(consent.expiry_date)
-        window_code = DENY_PRE_VALIDITY if now < start else DENY_POST_VALIDITY if now > expiry else None
+        window = VT_BEFORE if now < start else VT_AFTER if now > expiry else None
         state = lifecycle_state(consent, now)
     except Exception:
-        start = expiry = window_code = None
+        start = expiry = window = None
         state = "REVOKED" if getattr(consent, "revoked", False) or getattr(consent, "state", None) == "REVOKED" else None
     ev["state"] = state
     if target is not None and target not in LIFECYCLE_STATES:
         return done(False, DENY_TRANSITION_NOT_PERMITTED, f"unknown state {target}")
     if state is None and target != "REVOKED":
         return done(False, DENY_RECORD_INVALID, "the window cannot be read")
-    if window_code and (target is None or target in ("ACTIVE", "SUSPENDED")):
-        # precedence rule of Section 6.3.1: the state code is reported when the state has one
-        code = {"REVOKED": DENY_REVOKED, "EXPIRED": DENY_EXPIRED}.get(state, window_code)
+    # the codes of the table for this state and this window, in its order (VL before VT): the first one is reported
+    codes = deny_codes({"VL": state_conditions(consent, state, now), "VT": [window] if window else []})
+    code = codes[0] if codes else DENY_RECORD_INVALID
+    if window and (target is None or target in ("ACTIVE", "SUSPENDED")):
         return done(False, code, "the time is outside the validity window")
     # lines 6 to 15: the state must permit the operation, and a revoked consent permits none
     if state == "REVOKED":
@@ -239,14 +262,6 @@ def validate_lifecycle(consent, now=None, target=None, record=None):
     if target is None:
         if state == "ACTIVE":
             return done(True)
-        if state == "EXPIRED":
-            code = DENY_EXPIRED
-        elif state == "SUSPENDED":
-            code = suspension_codes(consent, now)[0]
-        elif state == "PENDING_TOKEN":
-            code = DENY_TOKEN_PENDING
-        else:                                  # PENDING_SIGNATURE
-            code = DENY_APPROVAL_PENDING
         return done(False, code, f"the state {state} does not permit data access")
     # lines 16 to 20: the requested transition against the policy. Revocation is accepted from every state that
     # is not REVOKED, also for a consent whose window cannot be read, because it only narrows access.

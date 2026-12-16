@@ -2,7 +2,7 @@
 Consent-Bound Data Release for HALAH
 History Access Link for Authorised Healthcare Version 1
 Authors: Charles, Yasir, Daniel, Kejia, Yasmin, Farookh
-Date: 2026-11-11, 2026-11-17, 2026-12-12
+Date: 2026-11-11, 2026-11-17, 2026-12-12, 2026-12-17
 '''
 # Algorithm 6.5, consent-bound data release (thesis Section 6.3.6).
 #
@@ -13,9 +13,10 @@ Date: 2026-11-11, 2026-11-17, 2026-12-12
 # modules and never a key.
 #
 # Every call writes a DATA_ACCESS record to the audit ledger E, off chain: with the outcome GRANTED, the scope,
-# the requester, the time and a reference to the proof, or, on any failure, with the outcome DENIED and the deny
-# code. Neither record goes on chain, because the scope and the requester would identify the consent. The
-# STATE_CHECK record of the evaluation is written before it, as the interface has done since 11 October 2026.
+# the requester, the time and a reference to the proof, or, on any failure, with the outcome DENIED, every deny code
+# of the table of Section 6.3.1 that applies in its order, the first of them as the deny code, and the reasons beside
+# them (decision D11). Neither record goes on chain, because the scope and the requester would identify the consent.
+# The STATE_CHECK record of the evaluation is written before it, as the interface has done since 11 October 2026.
 #
 # The decision is taken by services.access_service.evaluate_allow. The proof is verified by a callable that the
 # caller gives (the verifier of Chapter 7). Without a verifier nothing is released.
@@ -32,7 +33,6 @@ from datetime import datetime
 from database import audit_db
 from models.access import AccessRequest
 from services import access_service, data_vault, key_store
-from services.identity_service import verify_signature
 from services.state_service import lifecycle_state
 
 GRANTED, DENIED = "GRANTED", "DENIED"
@@ -44,7 +44,7 @@ def _code(name, text):
     return getattr(access_service, name, text)
 
 
-# The nine deny codes of Section 6.3.1, each tied to the check that fails.
+# The deny codes of the table of Section 6.3.1 (decision D11), each tied to the check that fails.
 DENY_OUT_OF_SCOPE = _code("DENY_OUT_OF_SCOPE", "OUT-OF-SCOPE")
 DENY_PURPOSE_MISMATCH = _code("DENY_PURPOSE_MISMATCH", "PURPOSE-MISMATCH")
 DENY_CONTEXT_MISMATCH = _code("DENY_CONTEXT_MISMATCH", "CONTEXT-MISMATCH")
@@ -54,17 +54,18 @@ DENY_AWAITING_TRIGGER = _code("DENY_AWAITING_TRIGGER", "AWAITING-TRIGGER")
 DENY_TRANSITION_PENDING = _code("DENY_TRANSITION_PENDING", "TRANSITION-PENDING")
 DENY_EXPIRED = _code("DENY_EXPIRED", "EXPIRED")
 DENY_REVOKED = _code("DENY_REVOKED", "REVOKED")
-SECTION_CODES = (DENY_OUT_OF_SCOPE, DENY_PURPOSE_MISMATCH, DENY_CONTEXT_MISMATCH, DENY_PRE_VALIDITY, DENY_POST_VALIDITY,
-                 DENY_AWAITING_TRIGGER, DENY_TRANSITION_PENDING, DENY_EXPIRED, DENY_REVOKED)
-# Codes for a request that fails on VI or VA, or on a record that cannot be read.
 DENY_IDENTITY_INVALID = _code("DENY_IDENTITY_INVALID", "IDENTITY-INVALID")
+DENY_REQUESTER_NOT_NAMED = _code("DENY_REQUESTER_NOT_NAMED", "REQUESTER-NOT-NAMED")
 DENY_APPROVAL_PENDING = _code("DENY_APPROVAL_PENDING", "APPROVAL-PENDING")
+DENY_NOT_ISSUED = _code("DENY_NOT_ISSUED", "NOT-ISSUED")
 DENY_TOKEN_PENDING = _code("DENY_TOKEN_PENDING", "TOKEN-PENDING")
+DENY_NOT_STARTED = _code("DENY_NOT_STARTED", "NOT-STARTED")
 DENY_RECORD_INVALID = _code("DENY_RECORD_INVALID", "RECORD-INVALID")
-# The two codes of the release step itself (Algorithm 6.5). They are not among the nine of Section 6.3.1, because
-# they report no predicate of the decision rule: the rule returned ALLOW and the release still failed.
-DENY_PROOF_INVALID = "PROOF-INVALID"            # no proof, no verifier, or the proof did not verify
-DENY_COPY_UNAVAILABLE = "COPY-UNAVAILABLE"      # the vault has no sealed copy of a requested module that opens
+# The two codes of the release step itself (Algorithm 6.5): the rule returned ALLOW and the release still failed, on
+# the decision proof or on the consent-bound copy. They stand last in the table.
+DENY_PROOF_FAILED = _code("DENY_PROOF_FAILED", "PROOF-FAILED")        # no proof, no verifier, the proof did not verify or was refused on chain
+DENY_COPY_UNAVAILABLE = _code("DENY_COPY_UNAVAILABLE", "COPY-UNAVAILABLE")   # the vault has no sealed copy of a requested module that opens
+TABLE_CODES = tuple(getattr(access_service, "DENY_CODES", ()))
 
 SOURCE_SYSTEM_CLOCK = "system-clock-fallback"   # the label services/time_source.py gives the same source
 SOURCE_CALLER = "caller-supplied"
@@ -88,12 +89,12 @@ def _scope_list(request_scope):
     return list(dict.fromkeys(request_scope))
 
 
-def _window_code(consent, now):
+def _window_condition(consent, now):
     try:
         start, expiry = datetime.fromisoformat(consent.start_date), datetime.fromisoformat(consent.expiry_date)
     except Exception:
-        return DENY_RECORD_INVALID
-    return DENY_PRE_VALIDITY if now < start else DENY_POST_VALIDITY if now > expiry else None
+        return access_service.UNREADABLE
+    return access_service.VT_BEFORE if now < start else access_service.VT_AFTER if now > expiry else None
 
 
 def _state(consent, now):
@@ -104,38 +105,34 @@ def _state(consent, now):
 
 
 def _codes_for(consent, m, now):
-    """Deny codes for a matrix that comes without them, in the order of Algorithm 6.1 and with the precedence rule
-    of Section 6.3.1: when both VT and VL fail, the state code is reported and not the window code."""
+    """Deny codes for a matrix that comes without them, from the table of Section 6.3.1 (access_service.deny_codes):
+    the conditions that failed inside each predicate, as far as a matrix of the six keys tells them."""
+    from services.state_service import state_conditions
     state = _state(consent, now)
-    codes = []
+    failed = {}
     if not m["VI"]:
-        codes.append(DENY_IDENTITY_INVALID)
-    if state in ("REVOKED", "EXPIRED"):
-        codes.append(DENY_REVOKED if state == "REVOKED" else DENY_EXPIRED)
-    elif state is None:
-        codes.append(DENY_RECORD_INVALID)
-    elif not m["VT"]:
-        codes.append(_window_code(consent, now) or DENY_RECORD_INVALID)
-    if state == "PENDING_SIGNATURE":
-        codes.append(DENY_APPROVAL_PENDING)
-    elif state == "PENDING_TOKEN":
-        codes.append(DENY_TOKEN_PENDING)
-    if not m["VU"]:
-        codes.append(DENY_PURPOSE_MISMATCH)
-    if not m["VX"]:
-        codes.append(DENY_CONTEXT_MISMATCH)
-    if not m["VS"]:
-        codes.append(DENY_OUT_OF_SCOPE)
+        failed["VI"] = [access_service.VI_IDENTITY]
+    if not m["VA"] and state == "PENDING_SIGNATURE":
+        failed["VA"] = [access_service.VA_THRESHOLD]
+    failed["VL"] = state_conditions(consent, state, now)
+    window = _window_condition(consent, now)
+    if window:
+        failed["VT"] = [window]
+    failed["VP"] = [name for ok, name in ((m["VU"], access_service.VP_PURPOSE), (m["VX"], access_service.VP_CONTEXT),
+                                           (m["VS"], access_service.VP_SCOPE)) if not ok]
+    codes = access_service.deny_codes(failed)
     if not m["ALLOW"] and not codes:
         codes.append(DENY_RECORD_INVALID)
     return codes
 
 
 def decide_request(consent, requester_did, request_scope, request_purpose, context="AU", now=None,
-                   verify_sig=verify_signature, verify_did=None):
+                   verify_sig=None, verify_did=None):
     """Algorithm 6.1 for one request, through services.access_service.evaluate_allow. Returns the matrix with VI,
-    VA, VP, VT, VL, ALLOW, the three conditions of VP (VU purpose, VS scope, VX context) and DENY, the list of
-    deny codes. The declared purpose and the requested scope are always compared.
+    VA, VP, VT, VL, ALLOW, the three conditions of VP (VU purpose, VS scope, VX context), DENY, the list of deny
+    codes in the order of the table, and REASONS. The declared purpose and the requested scope are always compared.
+    verify_sig: a check for the approvals in place of the count's own (tests and offline tools); None keeps the count
+    of Algorithm 5.2 over the current commitment (decisions D10 and D11).
     An evaluate_allow that takes the request purpose and scope does all of it. With the earlier evaluate_allow,
     which does not take them, the two conditions of the request and the deny codes are added here."""
     now = now or datetime.now()
@@ -161,14 +158,10 @@ def decide_request(consent, requester_did, request_scope, request_purpose, conte
 
 
 def primary_deny_code(codes):
-    """The one deny code to report: the first of the nine codes of Section 6.3.1 in the list, else the first other
-    code, else None."""
+    """The one deny code to report: the first of the list, in the order of the table of Section 6.3.1, else None."""
     pick = getattr(access_service, "deny_code", None)
     if pick is not None:
         return pick(list(codes))
-    for code in codes:
-        if code in SECTION_CODES:
-            return code
     return codes[0] if codes else None
 
 
@@ -208,8 +201,9 @@ def _verify(proof, verify_proof):
 
 
 def section_codes(codes):
-    """The codes of a list that are among the nine of Section 6.3.1, in their order."""
-    return [code for code in (codes or []) if code in SECTION_CODES]
+    """The codes of a list that are in the table of Section 6.3.1, in their order. Since decision D11 every code a
+    decision gives is in the table, so the list comes back as it is; kept for callers that read it."""
+    return [code for code in (codes or []) if not TABLE_CODES or code in TABLE_CODES]
 
 
 def failed_checks(matrix, proof_failed=False, copy_failed=False):
@@ -235,8 +229,9 @@ def release(consent, requester_did, request_scope, request_purpose, context="AU"
                       to this request, and that verifier answers for the public inputs of the proof as well
     proof_ref         a reference of the caller's own to the proof, recorded with its digest
     now, time_label   the time t of the request and the label of its source (services/time_source.py)
-    verify_sig        approval check passed to the decision rule. None uses identity_service.verify_signature,
-                      False switches the check off
+    verify_sig        a check for the approvals in place of the count's own (tests and offline tools). None, or
+                      anything that is not callable, keeps the count of Algorithm 5.2 over the current commitment
+                      (access_service.threshold_check, decisions D10 and D11); it cannot be switched off
     verify_did        identity check passed to the decision rule (default: the credential check)
     decide            another decision function (consent, requester, scope, purpose, context, now) -> matrix
     vault             the data vault (default: the vault of the Controller)
@@ -244,17 +239,19 @@ def release(consent, requester_did, request_scope, request_purpose, context="AU"
     source            callable (patient_did, scope) -> {module: records}. When it is given and the vault has no
                       copy of a requested module, the consent-bound copy is sealed from it first
     state_check       write the STATE_CHECK record of the evaluation before the DATA_ACCESS record
-    section_codes_only   the form the running application records (thesis Section 6.3.1). The field deny_code holds
-                      one of the nine deny codes or None, deny_codes and the DENY list of the matrix hold the nine
-                      only, and a failure that has no code among the nine (VI, VA, a consent without its token, the
-                      proof, the copy) is named in the field failed_checks. The reason text stays as it is
+    section_codes_only   the form the running application records (thesis Section 6.3.1): beside the codes, the
+                      checks that failed are named in the field failed_checks (the five predicates, "proof" and
+                      "copy"). Before decision D11 the keyword also narrowed the codes to the nine of the submitted
+                      section; the table of D11 records every code, so the codes are the same with and without it
     request_signature the evidence of the requester's signature of the request (Algorithm 6.1, line 1): signature,
                       signer, verified and reason. When it is given it is kept in the DATA_ACCESS record, of a granted
                       and of a refused request alike
 
-    Returns a dict: outcome (GRANTED or DENIED), allow, deny_code, deny_codes, reason, decision (the matrix),
-    state, data ({module: records}, empty unless GRANTED), modules, proof_verified, proof_reference, decided_at,
-    time_source, audit_event and state_check_event, and failed_checks with section_codes_only. It holds no key."""
+    Returns a dict: outcome (GRANTED or DENIED), allow, deny_code (the first code of the table that applies),
+    deny_codes (every one, in the order of the table), deny_reasons (the reason recorded beside a code), reason,
+    decision (the matrix), state, data ({module: records}, empty unless GRANTED), modules, proof_verified,
+    proof_reference, decided_at, time_source, audit_event and state_check_event, and failed_checks with
+    section_codes_only. It holds no key."""
     ledger = audit or audit_db
     vault = vault if vault is not None else data_vault.default_vault()
     now, label = _decision_time(now, time_label)
@@ -269,11 +266,11 @@ def release(consent, requester_did, request_scope, request_purpose, context="AU"
             matrix = dict(decide(consent, requester, scope, purpose, context, now))
         else:
             matrix = decide_request(consent, requester, scope, purpose, context, now=now, verify_did=verify_did,
-                                    verify_sig=verify_signature if verify_sig is None else (verify_sig or None))
+                                    verify_sig=verify_sig if callable(verify_sig) else None)
     except Exception as error:
-        matrix = {"VI": False, "VA": False, "VP": False, "VT": False, "VL": False, "ALLOW": False,
-                  "DENY": [DENY_RECORD_INVALID]}
         reason = f"the decision could not be evaluated: {str(error)[:200]}"
+        matrix = {"VI": False, "VA": False, "VP": False, "VT": False, "VL": False, "ALLOW": False,
+                  "DENY": [DENY_RECORD_INVALID], "REASONS": {DENY_RECORD_INVALID: reason}}
     allow = matrix.get("ALLOW") is True
     codes = list(matrix.get("DENY") or [])
     if not allow and not codes:
@@ -285,7 +282,7 @@ def release(consent, requester_did, request_scope, request_purpose, context="AU"
     if allow:
         proof_verified, reason = _verify(proof, verify_proof)
         if not proof_verified:
-            codes.append(DENY_PROOF_INVALID)
+            codes.append(DENY_PROOF_FAILED)
 
     # Decrypt, inside the Controller, the modules of the requested scope and no other module.
     data = {}
@@ -307,15 +304,17 @@ def release(consent, requester_did, request_scope, request_purpose, context="AU"
     if not granted:
         data = {}
     code = None if granted else primary_deny_code(codes)
+    # the reasons beside the codes (decision D11): those the decision gives, and the reason of the step of Algorithm
+    # 6.5 that failed after an ALLOW, beside the code it added last
+    reasons = {} if granted else {c: r for c, r in (matrix.get("REASONS") or {}).items() if c in codes}
+    if not granted and reason and codes and codes[-1] not in reasons:
+        reasons[codes[-1]] = reason
     reference = proof_reference(proof, proof_ref)
     failed = None
     if section_codes_only:
-        # A deny code is one of the nine or it is not recorded as a code: what failed without one is named.
+        # the checks that failed are named beside the codes
         failed = [] if granted else failed_checks(matrix, proof_failed=allow and proof_verified is not True,
                                                   copy_failed=copy_failed)
-        codes = section_codes(codes)
-        code = codes[0] if codes and not granted else None
-        matrix = dict(matrix, DENY=section_codes(matrix.get("DENY")))
 
     # Record the evaluation and the outcome in E, off chain.
     check_event = None
@@ -326,7 +325,7 @@ def release(consent, requester_did, request_scope, request_purpose, context="AU"
     released = list(data)
     references = vault.key_store.key_ids(consent.consent_id) if granted else {}
     metadata = {"consent_state": state, "decision_matrix": dict(matrix), "deny_code": code,
-                "deny_codes": [] if granted else codes, "reason": reason, "context": context,
+                "deny_codes": [] if granted else codes, "deny_reasons": reasons, "reason": reason, "context": context,
                 "consent_purpose": consent.purpose, "decision_time": now.isoformat(),
                 "time_source": label, "zk_proof_verified": proof_verified,
                 "proof_mode": proof.get("mode") if isinstance(proof, dict) else None,
@@ -340,7 +339,8 @@ def release(consent, requester_did, request_scope, request_purpose, context="AU"
                        patient_did=consent.patient_did, consent_id=consent.consent_id, scope=scope, purpose=purpose,
                        result=GRANTED if granted else DENIED, metadata=metadata)
     out = {"outcome": GRANTED if granted else DENIED, "allow": allow, "deny_code": code,
-           "deny_codes": [] if granted else codes, "reason": reason, "decision": matrix, "state": state, "data": data,
+           "deny_codes": [] if granted else codes, "deny_reasons": reasons, "reason": reason, "decision": matrix,
+           "state": state, "data": data,
            "modules": released, "proof_verified": proof_verified, "proof_reference": reference,
            "decided_at": now.isoformat(), "time_source": label, "audit_event": event, "state_check_event": check_event}
     if section_codes_only:

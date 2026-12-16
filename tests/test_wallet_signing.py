@@ -261,9 +261,9 @@ def test_every_signature_of_a_party_is_recovered_one_way(application, wallet_cre
 
 
 def test_wallet_approvals_and_attestation_still_verify_at_the_next_request(application, wallet_credentials):
-    """Approvals and attestations are verified again at every request (Algorithm 6.1, where VI requires every recorded
-    approval to verify, and Algorithm 6.3): the same binding holds then, and an approval that a record carries with a
-    key derived from the identifier makes VI false."""
+    """Approvals and attestations are verified again at every request (Algorithm 6.1, where VA counts the approvals
+    that verify over the current c, decisions D10 and D11, and Algorithm 6.3): the same binding holds then, and an
+    approval that a record carries with a key derived from the identifier makes VA false."""
     c = consent()
     approve(c, FATHER, FATHER_WALLET)
     approve(c, MOTHER, MOTHER_WALLET)
@@ -280,7 +280,7 @@ def test_wallet_approvals_and_attestation_still_verify_at_the_next_request(appli
     c.signature_data[MOTHER]["signature"] = signed(ids.guardian_account(MOTHER),
                                                    ids.approval_typed_data(MOTHER, c.consent_id, c.commitment))
     assert request_service.decide(c, DOCTOR, ["Observation"], "Treatment", now=later, identity=identity,
-                                  signed=True)["VI"] is False
+                                  signed=True)["VA"] is False
 
 
 def test_reissue_signed_in_the_patient_wallet_is_accepted_and_the_derived_key_refused(application, wallet_credentials):
@@ -492,12 +492,13 @@ def test_reissue_signed_by_a_wallet_written_into_the_record_is_refused(applicati
     r = cap.execute_transition(old, mint, revoke, now=NOW, successor=new, signature=sig, verify_sig=ids.approval_verifier(new))
     assert r["status"] == cap.COMPLETED and calls == [("mint", new.consent_id), ("revoke", "SBT-7")]
     assert int(new.commitment_opening["patient"]) == commitment_service.patient_field(PATIENT, PATIENT_WALLET.address)
-    # the re-issued consent is the patient's alone: its approval is verified again at a request under the same rule
+    # the re-issued consent is the patient's alone: its approval is verified again at a request under the same rule,
+    # by the count of VA (decision D11)
     new.token_id, new.state = "SBT-8", "ACTIVE"
     identity = ids.verify_identity(DOCTOR, role="doctor", now=NOW, patient=PATIENT)
-    assert request_service.decide(new, DOCTOR, ["Observation"], "Treatment", now=NOW, identity=identity, signed=True)["VI"] is True
+    assert request_service.decide(new, DOCTOR, ["Observation"], "Treatment", now=NOW, identity=identity, signed=True)["VA"] is True
     new.patient_address = other.address
-    assert request_service.decide(new, DOCTOR, ["Observation"], "Treatment", now=NOW, identity=identity, signed=True)["VI"] is False
+    assert request_service.decide(new, DOCTOR, ["Observation"], "Treatment", now=NOW, identity=identity, signed=True)["VA"] is False
     assert acc.threshold_check(new)["reason"] == "COMMITMENT-NOT-CURRENT"
 
 
@@ -536,7 +537,7 @@ def test_patient_address_blanked_and_registered_in_guardian_addresses_binds_noth
     assert ids.approval_check(new)(PATIENT, new.consent_id, forged) is False
     assert ids.approval_check(new, allow_demo_key=True)(PATIENT, new.consent_id, forged) is False
     d = request_service.decide(new, DOCTOR, ["Observation"], "Treatment", now=NOW, identity=identity, signed=True)
-    assert d["VI"] is False and d["ALLOW"] is False
+    assert d["VA"] is False and d["VI"] is True and d["ALLOW"] is False       # the approval is not counted (D11)
     check = acc.threshold_check(new)
     assert (check["result"], check["reason"], check["changed_fields"]) == ("REJECTED", "COMMITMENT-NOT-CURRENT", ["patient"])
     assert check["approvals_counted"] == []
@@ -626,9 +627,21 @@ def test_reissue_of_a_record_without_an_opening_that_registers_an_address_is_ref
     assert (r["status"], r["reason"]) == (cap.REFUSED, "COMMITMENT-NOT-CURRENT") and calls == []
     r = cap.execute_transition(old, mint, revoke, now=NOW, verify_sig=ids.approval_verifier(new, allow_demo_key=True))
     assert (r["status"], r["reason"]) == (cap.REFUSED, "COMMITMENT-NOT-CURRENT") and calls == [] and not old.revoked
-    # a record that registers no address and holds no opening: as before, where the derived keys are accepted
+    # a record that registers no address and holds no opening is held to neither address rule, and the count of
+    # Algorithm 5.2, which the re-issue goes through (decision D11), refuses it all the same: without the opening its
+    # approvals cannot be verified over the current c, so the record is not re-issued
     old = _minor(patient_address=None)
     old.commitment_opening = None
+    new = cap.prepare_successor(old, NOW)
+    commitment_service.commit_consent(new)
+    sig = signed(ids.guardian_account(PATIENT), ids.approval_typed_data(PATIENT, new.consent_id, new.commitment))
+    r = cap.execute_transition(old, mint, revoke, now=NOW, successor=new, signature=sig,
+                               verify_sig=ids.approval_verifier(new, allow_demo_key=True))
+    assert (r["status"], r["reason"]) == (cap.REFUSED, "COMMITMENT-NOT-CURRENT") and calls == [] and not old.revoked
+    row = rows(old.consent_id, "CAPACITY_TRANSITION")[-1]
+    assert row["metadata"]["changed_fields"] is None and row["metadata"]["approvals_not_counted"] == sorted([FATHER, MOTHER])
+    # with its opening the same record is re-issued
+    old = _minor(patient_address=None)
     new = cap.prepare_successor(old, NOW)
     commitment_service.commit_consent(new)
     sig = signed(ids.guardian_account(PATIENT), ids.approval_typed_data(PATIENT, new.consent_id, new.commitment))

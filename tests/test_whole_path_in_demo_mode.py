@@ -6,8 +6,8 @@ named clinician on the clinician screen, revoked by the patient on the patient s
 Nothing is prepared in the stores by hand: every record of the test is one that a screen wrote.
 
 In demo mode the time is the server clock and every row that names its source says so, the token is the token of the
-local ledger, the proof is checked locally, no row carries a transaction, and a deny code field holds one of the nine
-codes of Section 6.3.1 or nothing."""
+local ledger, the proof is checked locally, no row carries a transaction, and a deny code field holds codes of the table
+of Section 6.3.1 (decision D11) or nothing."""
 import os
 from datetime import datetime, timedelta
 import pytest
@@ -16,8 +16,6 @@ from request_signing import sign_on_screen, sign_steps, submit_signed
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CLINICIAN, REGISTRAR = "did:hospital:001", "did:hospital:002"
 G = ["did:parent:A", "did:parent:B"]
-NINE = ("OUT-OF-SCOPE", "PURPOSE-MISMATCH", "CONTEXT-MISMATCH", "PRE-VALIDITY", "POST-VALIDITY", "AWAITING-TRIGGER",
-        "TRANSITION-PENDING", "EXPIRED", "REVOKED")
 SERVER_CLOCK = "system-clock-fallback"
 RECORDED = " The denied request is recorded in the audit ledger."
 
@@ -129,9 +127,11 @@ def test_one_consent_from_the_patient_form_to_the_auditor_screen_in_demo_mode(ap
     assert any("signature over the consent commitment verified" in s.value and s.value.endswith("Multi-sig: 1/2") for s in at.success)
     assert not _stored(cid)["token_id"]
     at = _click(_clinician(app_test, cid, scope=["Observation"]), "Request Data Access")
-    assert any(e.value == "Access Denied. Failed checks: VA, VL. Consent state: PENDING_SIGNATURE." + RECORDED for e in at.error)
+    assert any(e.value == "Access Denied. Failed checks: VA, VL. Deny code: APPROVAL-PENDING. Consent state: PENDING_SIGNATURE." + RECORDED
+               for e in at.error)
     early = _rows(cid, "DATA_ACCESS")[-1]
-    assert (early["result"], early["metadata"]["deny_code"], early["metadata"]["failed_checks"]) == ("DENIED", None, ["VA", "VL"])
+    assert (early["result"], early["metadata"]["deny_code"], early["metadata"]["failed_checks"]) == ("DENIED", "APPROVAL-PENDING", ["VA", "VL"])
+    assert early["metadata"]["deny_codes"] == ["APPROVAL-PENDING", "NOT-ISSUED"]
 
     # ---- Guardian: the same guardian again, then the second guardian ----
     at = _click(_guardian(app_test, cid, "did:parent:A"), "Sign Consent via VC")
@@ -165,7 +165,7 @@ def test_one_consent_from_the_patient_form_to_the_auditor_screen_in_demo_mode(ap
     at = _click(_clinician(app_test, cid), "Request Data Access")                            # no module chosen
     assert any(e.value == "Access Denied. Failed checks: VP. Deny code: OUT-OF-SCOPE." + RECORDED for e in at.error)
     at = _click(_clinician(app_test, cid, requester=REGISTRAR, scope=["Observation"]), "Request Data Access")
-    assert any(e.value == "Access Denied. Failed checks: VI." + RECORDED for e in at.error)
+    assert any(e.value == "Access Denied. Failed checks: VI. Deny code: REQUESTER-NOT-NAMED." + RECORDED for e in at.error)
     assert [e["metadata"]["modules_released"] for e in _rows(cid, "DATA_ACCESS")[-3:]] == [[], [], []]
 
     # ---- Patient: the revocation, and the request that follows ----
@@ -197,10 +197,11 @@ def test_one_consent_from_the_patient_form_to_the_auditor_screen_in_demo_mode(ap
     rows = _rows(cid)
     assert [e["action"] for e in rows[:3]] == ["CREATE_CONSENT", "SCHEDULE_TRANSITION", "IDENTITY_VERIFICATION"]
     assert [(e["result"], e["metadata"]["deny_code"]) for e in rows if e["action"] == "DATA_ACCESS"] == [
-        ("DENIED", None), ("GRANTED", None), ("DENIED", "OUT-OF-SCOPE"), ("DENIED", "OUT-OF-SCOPE"), ("DENIED", None),
-        ("DENIED", "REVOKED")]
+        ("DENIED", "APPROVAL-PENDING"), ("GRANTED", None), ("DENIED", "OUT-OF-SCOPE"), ("DENIED", "OUT-OF-SCOPE"),
+        ("DENIED", "REQUESTER-NOT-NAMED"), ("DENIED", "REVOKED")]
     assert len(_rows(cid, "STATE_CHECK")) == 6 + 2                    # one for each request and one for each revocation request
-    assert all(code in NINE for e in rows for code in _code_fields(e))
+    from services import access_service
+    assert all(code in access_service.DENY_CODES for e in rows for code in _code_fields(e))
     assert all(not e.get("tx_hash") and not e.get("block_number") and not e.get("onchain") for e in rows)
     named = [source for e in rows for source in _time_sources(e)]
     assert named and set(named) == {SERVER_CLOCK}                     # demo mode keeps the server clock and says so

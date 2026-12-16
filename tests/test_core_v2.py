@@ -1,7 +1,7 @@
 """Core decision rule and lifecycle of the thesis design (Chapters 5 and 6): the patient-defined threshold k-of-n,
-the purpose, scope and context conditions inside VP, the deny codes of Section 6.3.1 with their precedence rule,
-the SUSPENDED state, the transition policy with the invariant that no REVOKED or EXPIRED consent re-enters ACTIVE,
-Algorithm 6.2 with its transition check, and the trusted time source.
+the purpose, scope and context conditions inside VP, the deny codes of Section 6.3.1 chosen from one table in the
+order VI, VA, VL, VT, VP (decision D11), the SUSPENDED state, the transition policy with the invariant that no REVOKED
+or EXPIRED consent re-enters ACTIVE, Algorithm 6.2 with its transition check, and the trusted time source.
 Every decision is evaluated at a fixed time, offline, with the demonstration keys of the test harness."""
 import copy
 import functools
@@ -25,7 +25,7 @@ PATIENT, DOCTOR, OTHER_DOCTOR = "did:patient:x", "did:hospital:001", "did:hospit
 G = ["did:parent:A", "did:parent:B", "did:parent:C", "did:parent:D", "did:parent:E"]
 TRIGGER = {"id": "t-1", "kind": "attestation", "event": "loss-of-capacity", "attester_role": "doctor",
            "satisfied": False, "attestation_id": None}
-ALL_KEYS = ["VI", "VA", "VP", "VT", "VL", "ALLOW", "VU", "VS", "VX", "DENY"]
+ALL_KEYS = ["VI", "VA", "VP", "VT", "VL", "ALLOW", "VU", "VS", "VX", "DENY", "REASONS"]
 
 
 def majority(due, done=False):
@@ -99,7 +99,7 @@ def test_k_of_n_counts_only_distinct_members_of_G():
     c.signatures.append(G[0])
     m = decide(c)
     assert guardian_approvals(c) == {G[0]} and m["VI"] is True and m["VA"] is False and m["ALLOW"] is False
-    assert state(c) == "PENDING_SIGNATURE" and m["DENY"] == ["APPROVAL-PENDING"]
+    assert state(c) == "PENDING_SIGNATURE" and m["DENY"] == ["APPROVAL-PENDING", "NOT-ISSUED"]
     approve(c, G[2])                                                  # a second member of G reaches the threshold
     assert guardian_approvals(c) == {G[0], G[2]} and decide(c)["ALLOW"] is True
 
@@ -123,7 +123,8 @@ def test_threshold_outside_the_range_never_satisfies_VA():
     c = consent(k=0, n=2, signers=["did:parent:Z"])
     m = decide(c)
     assert m["VI"] is True and m["VA"] is False and m["VL"] is False and m["ALLOW"] is False
-    assert state(c) == "PENDING_SIGNATURE" and m["DENY"] == ["APPROVAL-PENDING"]
+    assert state(c) == "PENDING_SIGNATURE" and m["DENY"] == ["APPROVAL-PENDING", "NOT-ISSUED"]
+    assert m["REASONS"] == {"APPROVAL-PENDING": "the threshold N is not in 1 <= N <= |G|"}
     for k in (3, -1, None, "2", True):                                # every guardian approved, N is not in 1..|G|
         c = consent(); c.threshold = k
         assert acc.threshold_valid(c) is False and decide(c)["VA"] is False and state(c) == "PENDING_SIGNATURE"
@@ -164,7 +165,7 @@ def test_request_inside_the_consent_is_allowed_with_no_deny_code():
     m = evaluate_allow(consent(), "AU", now=NOW, verify_sig=verify_signature, verify_did=verify_vc,
                        request_purpose="Treatment", request_scope=["Observation", "Medication"])
     assert m == {"VI": True, "VA": True, "VP": True, "VT": True, "VL": True, "ALLOW": True,
-                 "VU": True, "VS": True, "VX": True, "DENY": []}
+                 "VU": True, "VS": True, "VX": True, "DENY": [], "REASONS": {}}
     for scope in (["Observation"], ("Medication",), {"Observation", "Medication"}):
         assert decide(consent(), request_scope=scope)["ALLOW"] is True
 
@@ -211,49 +212,99 @@ def test_VP_is_the_conjunction_of_purpose_scope_and_context(purpose_ok, scope_ok
     assert m["DENY"] == expected
 
 
-def test_window_codes_and_the_precedence_of_the_state_code():
+def test_window_codes_follow_the_state_code_in_the_order_of_the_table():
+    """Decision D11: the state code (VL) stands before the window code (VT) in the list, and both are recorded. Before
+    the start an issued consent reports NOT-STARTED with PRE-VALIDITY beside it; after the end it reports EXPIRED with
+    POST-VALIDITY beside it, so the window code is no longer reached only by a consent that was never issued."""
     early = consent(start_date=LATER)
     m = decide(early)
-    assert state(early) == "NOT_STARTED" and m["VT"] is False and m["VL"] is False and m["DENY"] == ["PRE-VALIDITY"]
-    # Once the window of an issued consent has passed, VT and VL both fail and the state code is the one reported.
+    assert state(early) == "NOT_STARTED" and m["VT"] is False and m["VL"] is False
+    assert m["DENY"] == ["NOT-STARTED", "PRE-VALIDITY"] and deny_code(m) == "NOT-STARTED"
     late = consent(expiry_date=EARLIER)
     m = decide(late)
-    assert state(late) == "EXPIRED" and m["VT"] is False and m["VL"] is False and m["DENY"] == ["EXPIRED"]
-    # A consent that was never issued is EXPIRED once its window has passed (decision D12), so the state code is
-    # reported for it as well, beside the code of VA. Before D12 it stayed PENDING_SIGNATURE and reported POST-VALIDITY.
+    assert state(late) == "EXPIRED" and m["VT"] is False and m["VL"] is False
+    assert m["DENY"] == ["EXPIRED", "POST-VALIDITY"] and deny_code(m) == "EXPIRED"
+    # A consent that was never issued is EXPIRED once its window has passed (decision D12). VA stands before VL in the
+    # order, so its code comes first, and the state code and the window code follow.
     never_issued = consent(signers=[G[0]], expiry_date=EARLIER)
     m = decide(never_issued)
     assert state(never_issued) == "EXPIRED" and m["VT"] is False and m["VL"] is False
-    assert m["DENY"] == ["EXPIRED", "APPROVAL-PENDING"] and deny_code(m) == "EXPIRED"
-    assert decide(consent(revoked=True, start_date=LATER))["DENY"] == ["REVOKED"]
-    assert decide(consent(revoked=True, expiry_date=EARLIER))["DENY"] == ["REVOKED"]
+    assert m["DENY"] == ["APPROVAL-PENDING", "EXPIRED", "POST-VALIDITY"] and deny_code(m) == "APPROVAL-PENDING"
+    assert m["REASONS"] == {"APPROVAL-PENDING": "1 of 2 approvals"}
+    assert decide(consent(revoked=True, start_date=LATER))["DENY"] == ["REVOKED", "PRE-VALIDITY"]
+    assert decide(consent(revoked=True, expiry_date=EARLIER))["DENY"] == ["REVOKED", "POST-VALIDITY"]
 
 
-def test_every_deny_code_of_section_6_3_1_is_reached():
+def test_every_deny_code_of_the_table_is_reached_and_names_the_check_that_failed():
+    """One combination for each code of the five predicates of the table (decision D11): the code is in the list of the
+    decision, the predicate it names is false, and the first code of the list follows the order VI, VA, VL, VT, VP."""
     reached = {
-        "OUT-OF-SCOPE": decide(consent(), request_scope=["Procedure"]),
-        "PURPOSE-MISMATCH": decide(consent(), request_purpose="Research"),
-        "CONTEXT-MISMATCH": decide(consent(), "GB"),
-        "PRE-VALIDITY": decide(consent(start_date=LATER)),
+        "IDENTITY-INVALID": decide(consent(), requester_did="did:hospital:999"),          # no credential
+        "REQUESTER-NOT-NAMED": decide(consent(), requester_did=OTHER_DOCTOR),              # a valid clinician, not named
+        "APPROVAL-PENDING": decide(consent(signers=[G[0]])),
+        "NOT-ISSUED": decide(consent(signers=[G[0]])),
+        "TOKEN-PENDING": decide(consent(token=None)),
+        "NOT-STARTED": decide(consent(start_date=LATER)),
         "AWAITING-TRIGGER": decide(consent(triggers=[dict(TRIGGER)])),
         "TRANSITION-PENDING": decide(consent(transitions=[majority(EARLIER)])),
         "EXPIRED": decide(consent(expiry_date=EARLIER)),
         "REVOKED": decide(consent(revoked=True)),
+        "PRE-VALIDITY": decide(consent(start_date=LATER)),
+        "POST-VALIDITY": decide(consent(expiry_date=EARLIER)),
+        "PURPOSE-MISMATCH": decide(consent(), request_purpose="Research"),
+        "CONTEXT-MISMATCH": decide(consent(), "GB"),
+        "OUT-OF-SCOPE": decide(consent(), request_scope=["Procedure"]),
+        "RECORD-INVALID": decide(consent(start_date="not a date")),
     }
     for code, m in reached.items():
-        assert m["ALLOW"] is False and deny_code(m) == code and code in m["DENY"]
-    assert tuple(reached) == tuple(c for c in acc.DENY_CODES if c != "POST-VALIDITY") and len(acc.DENY_CODES) == 9
-    # Decision D12: a pending consent is EXPIRED once its window has passed. After te every consent that is not revoked
-    # is EXPIRED, and the precedence rule reports the state code. The consent that reached the window code POST-VALIDITY
-    # before D12, met and with no token past its window, now reports EXPIRED, and no consent reaches POST-VALIDITY.
-    m = decide(consent(token=None, expiry_date=EARLIER))
-    assert m["VT"] is False and m["VL"] is False and m["DENY"] == ["EXPIRED"] and deny_code(m) == "EXPIRED"
-    # each code is tied to the check it reports
-    checks = {code: acc.DENY_CODE_CHECK[code][0] for code in acc.DENY_CODES}
-    assert [checks[c] for c in acc.DENY_CODES] == ["VP", "VP", "VP", "VT", "VT", "VL", "VL", "VL", "VL"]
-    assert set(acc.DENY_CODE_CHECK) == set(acc.DENY_CODES) | set(acc.DENY_CODES_OTHER)
+        assert m["ALLOW"] is False and code in m["DENY"], code
+        assert m[acc.DENY_CODE_CHECK[code][0]] is False, code       # the code names a predicate that failed
+    predicate_codes = list(dict.fromkeys(row.code for row in acc.DENY_TABLE if row.check in acc.PREDICATES))
+    assert set(predicate_codes) == set(reached) and len(predicate_codes) == 16    # every code of the five predicates
+    assert [c for c in acc.DENY_CODES if c not in reached] == ["PROOF-FAILED", "COPY-UNAVAILABLE"]   # the two steps after ALLOW
+    # the first code of the list follows the order of the table
+    firsts = {"IDENTITY-INVALID": "IDENTITY-INVALID", "REQUESTER-NOT-NAMED": "REQUESTER-NOT-NAMED",
+              "APPROVAL-PENDING": "APPROVAL-PENDING", "NOT-ISSUED": "APPROVAL-PENDING", "TOKEN-PENDING": "TOKEN-PENDING",
+              "NOT-STARTED": "NOT-STARTED", "PRE-VALIDITY": "NOT-STARTED", "EXPIRED": "EXPIRED", "POST-VALIDITY": "EXPIRED"}
     for code, m in reached.items():
-        assert m[checks[code]] is False
+        assert deny_code(m) == firsts.get(code, code), code
+    # the table is one list of codes, each tied to one check, and the codes of the other table stay apart
+    assert set(acc.DENY_CODE_CHECK) == set(acc.DENY_CODES) | set(acc.DENY_CODES_OTHER)
+    assert not set(acc.DENY_CODES) & set(acc.DENY_CODES_OTHER)
+    assert [acc.DENY_CODE_CHECK[c][0] for c in predicate_codes] == ["VI", "VI", "VA"] + ["VL"] * 8 + ["VT"] * 2 + ["VP"] * 3
+
+
+def test_table_gives_one_list_in_the_stated_order_for_every_combination_of_failing_predicates():
+    """Decision D11: whatever combination of the five predicates fails, with whatever conditions inside each, the table
+    gives a non-empty list of codes in the order VI, VA, VL, VT, VP, and inside a predicate in the order of its rows.
+    Every combination of rows is tried, 2^18 - 1 of them without the time, the proof and the copy."""
+    rows = [row for row in acc.DENY_TABLE if row.check in acc.PREDICATES]
+    seen_firsts = set()
+    for mask in range(1, 1 << len(rows)):
+        chosen = [n for n in range(len(rows)) if mask >> n & 1]
+        failed, first_row = {}, {}
+        for n in chosen:
+            failed.setdefault(rows[n].check, []).append(rows[n].condition)
+            first_row.setdefault(rows[n].code, n)                              # the first row of the code among those chosen
+        codes = acc.deny_codes(failed)
+        assert codes and len(set(codes)) == len(codes)
+        assert set(codes) == {rows[n].code for n in chosen}                    # every failing row has its code, each once
+        assert [first_row[c] for c in codes] == sorted(first_row[c] for c in codes)   # the order of the table
+        checks = [rows[first_row[c]].check for c in codes]
+        assert checks == sorted(checks, key=acc.PREDICATES.index)              # VI, VA, VL, VT, VP
+        seen_firsts.add(codes[0])
+    assert seen_firsts == {row.code for row in rows}
+    # a check given with no condition did not fail; one that fails on a condition the table has no row for gives RECORD-INVALID
+    assert acc.deny_codes({"VI": [], "VP": ["VS"]}) == ["OUT-OF-SCOPE"]
+    assert acc.deny_codes({"VL": ["FROZEN"]}) == ["RECORD-INVALID"] and acc.deny_codes({}) == []
+    assert acc.deny_codes({"time source": ["UNREADABLE"]}) == ["RECORD-INVALID"]
+    assert acc.deny_codes({"proof": ["PROOF"]}) == ["PROOF-FAILED"] and acc.deny_codes({"copy": ["COPY"]}) == ["COPY-UNAVAILABLE"]
+    # the table as data, for the thesis and the scenario list
+    table = acc.deny_code_table()
+    assert [r["order"] for r in table] == list(range(1, len(acc.DENY_TABLE) + 1))
+    assert [r["check"] for r in table] == [row.check for row in acc.DENY_TABLE] and all(r["what"] for r in table)
+    assert list(dict.fromkeys(r["code"] for r in table)) == list(acc.DENY_CODES) and len(acc.DENY_CODES) == 18
+    assert acc.DENY_ORDER == ("time source", "VI", "VA", "VL", "VT", "VP", "proof", "copy")
 
 
 def test_a_denied_request_always_carries_a_code_and_an_allowed_one_never():
@@ -263,7 +314,7 @@ def test_a_denied_request_always_carries_a_code_and_an_allowed_one_never():
                 {"state": "EXPIRED"}, {"state": "REVOKED"}, {"expiry_date": EARLIER, "revoked": True}]
     requests = [{}, {"request_purpose": "Treatment", "request_scope": ["Observation"]}, {"request_purpose": "Research"},
                 {"request_scope": []}, {"request_scope": ["Procedure"]}, {"requester_did": OTHER_DOCTOR}]
-    known = set(acc.DENY_CODES) | set(acc.DENY_CODES_OTHER)
+    known = set(acc.DENY_CODES)
     allowed = 0
     for kw, request, context in itertools.product(consents, requests, ("AU", "US")):
         m = decide(consent(**kw), context, **request)
@@ -273,6 +324,7 @@ def test_a_denied_request_always_carries_a_code_and_an_allowed_one_never():
         assert set(m["DENY"]) <= known and len(set(m["DENY"])) == len(m["DENY"])
         for code in m["DENY"]:                                         # every code names a predicate that failed
             assert m[acc.DENY_CODE_CHECK[code][0]] is False, (kw, request, context, m)
+        assert set(m["REASONS"]) <= set(m["DENY"])                     # a reason stands beside a code of the list only
         allowed += m["ALLOW"]
     # The two requests that fit are allowed for the unchanged consent in its own context, and for the consent
     # without a context in both contexts: 2 + 4.
@@ -294,24 +346,57 @@ def test_registrar_request_is_denied_on_identity_and_on_policy():
     r = AccessRequest(OTHER_DOCTOR, PATIENT, ["Procedure"], "Research", NOW.isoformat())
     m = evaluate_request(consent(), r, "AU", now=NOW, verify_sig=verify_signature, verify_did=verify_vc)
     assert m["VI"] is False and m["VP"] is False and m["VA"] and m["VT"] and m["VL"] and m["ALLOW"] is False
-    assert m["DENY"] == ["IDENTITY-INVALID", "PURPOSE-MISMATCH", "OUT-OF-SCOPE"]
-    assert deny_code(m) == "PURPOSE-MISMATCH"           # the policy reason of the denial
+    # the registrar holds a valid credential and is not the clinician the consent names: that part of VI failed, and
+    # its code stands first in the order of the table (decision D11, Chapter 6 point 7)
+    assert m["DENY"] == ["REQUESTER-NOT-NAMED", "PURPOSE-MISMATCH", "OUT-OF-SCOPE"] and m["REASONS"] == {}
+    assert deny_code(m) == "REQUESTER-NOT-NAMED"
 
 
-def test_failures_of_VI_and_VA_have_codes_outside_the_nine():
-    m = decide(consent(), requester_did=OTHER_DOCTOR)
+def test_failures_of_VI_and_VA_have_codes_of_their_own_with_the_reason_beside_them():
+    m = decide(consent(), requester_did=OTHER_DOCTOR)                 # a valid clinician the consent does not name
+    assert m["VI"] is False and m["DENY"] == ["REQUESTER-NOT-NAMED"] and deny_code(m) == "REQUESTER-NOT-NAMED"
+    m = decide(consent(), requester_did="did:hospital:999")           # no credential: the identity proof fails
     assert m["VI"] is False and m["DENY"] == ["IDENTITY-INVALID"] and deny_code(m) == "IDENTITY-INVALID"
+    assert m["REASONS"] == {"IDENTITY-INVALID": "the requester holds no valid clinician credential"}
+    m = decision_matrix(consent(), "AU", now=NOW, verify_did=lambda did, role=None, now=None: False,
+                        requester_did=DOCTOR, identity_reason="CREDENTIAL_REVOKED")   # the caller names the Algorithm 5.1 exit
+    assert m["DENY"] == ["IDENTITY-INVALID"] and m["REASONS"] == {"IDENTITY-INVALID": "CREDENTIAL_REVOKED"}
+    m = decide(consent(patient_did="patient-x"))                      # the patient identifier of the record is not a DID
+    assert m["VI"] is False and m["REASONS"] == {"IDENTITY-INVALID": "the patient identifier of the consent is not a DID"}
     m = decide(consent(signers=[G[0]]))                                # PENDING_SIGNATURE: the threshold is not met
-    assert m["VA"] is False and m["VL"] is False and m["DENY"] == ["APPROVAL-PENDING"]
+    assert m["VA"] is False and m["VL"] is False and m["DENY"] == ["APPROVAL-PENDING", "NOT-ISSUED"]
+    assert m["REASONS"] == {"APPROVAL-PENDING": "1 of 2 approvals"}
     m = decide(consent(token=None))                                    # PENDING_TOKEN: met, and no token recorded
     assert m["VA"] is False and state(consent(token=None)) == "PENDING_TOKEN" and m["DENY"] == ["TOKEN-PENDING"]
     m = decide(consent(token=None, expiry_date=EARLIER))              # past te the pending consent is EXPIRED (D12)
-    assert m["DENY"] == ["EXPIRED"] and deny_code(m) == "EXPIRED"
+    assert m["DENY"] == ["EXPIRED", "POST-VALIDITY"] and deny_code(m) == "EXPIRED"
     m = decide(consent(start_date="not a date"))
     assert m["VT"] is False and m["VL"] is False and m["DENY"] == ["RECORD-INVALID"]
-    assert not set(acc.DENY_CODES) & set(acc.DENY_CODES_OTHER)
+    assert m["REASONS"] == {"RECORD-INVALID": "the validity window of the consent cannot be read"}
     assert deny_code([]) is None and deny_code({"DENY": []}) is None
-    assert deny_code(["IDENTITY-INVALID", "REVOKED", "PURPOSE-MISMATCH"]) == "REVOKED"
+    assert deny_code(["IDENTITY-INVALID", "REVOKED", "PURPOSE-MISMATCH"]) == "IDENTITY-INVALID"   # the first of the list
+
+
+def test_VA_counts_the_approvals_that_verify_over_the_current_commitment():
+    """Decisions D10 and D11: VA is the count of Algorithm 5.2 (threshold_check), so a recorded approval that no longer
+    verifies is not counted, VA fails with the reason of the count beside APPROVAL-PENDING, and the lifecycle state
+    reads PENDING_SIGNATURE. VI, which judges the requester, holds."""
+    c = consent()
+    c.signature_data[G[1]] = dict(c.signature_data[G[0]])             # one guardian's approval under the other's name
+    m = decide(c)
+    assert (m["VI"], m["VA"], m["VL"], m["ALLOW"]) == (True, False, False, False)
+    assert m["DENY"] == ["APPROVAL-PENDING", "NOT-ISSUED"] and m["REASONS"] == {"APPROVAL-PENDING": "APPROVAL-NOT-VERIFIED"}
+    assert state(c) == "PENDING_SIGNATURE" and acc.threshold_met(c) is True     # by name the threshold is reached
+    check = acc.threshold_check(c)
+    assert (check["result"], check["reason"], check["approvals_counted"], check["approvals_not_counted"]) == \
+        ("REJECTED", "APPROVAL-NOT-VERIFIED", [G[0]], [G[1]])
+    # the count is the count of the record, and a caller cannot switch it off: a check that is not callable keeps it
+    for verify_sig in (None, False):
+        assert decision_matrix(c, "AU", now=NOW, verify_sig=verify_sig, verify_did=CHECK_DID)["VA"] is False
+    # a check the caller gives replaces the one of identity_service for the signatures, and the record stays checked
+    assert decision_matrix(c, "AU", now=NOW, verify_sig=lambda did, cid, sig: True, verify_did=CHECK_DID)["VA"] is True
+    c.signature_data[G[1]] = dict(consent().signature_data[G[1]])
+    assert decide(c)["ALLOW"] is True and state(c) == "ACTIVE"
 
 
 def test_request_must_state_its_requester_purpose_scope_and_patient():
@@ -330,9 +415,10 @@ def test_request_must_state_its_requester_purpose_scope_and_patient():
     # a request for another patient is not a request under this consent
     m = ask(patient_did="did:patient:y")
     assert m["VI"] is False and m["VP"] is True and m["ALLOW"] is False and m["DENY"] == ["IDENTITY-INVALID"]
+    assert m["REASONS"] == {"IDENTITY-INVALID": "the request names another patient than the consent"}
     assert ask(patient_did=None)["ALLOW"] is False
     m = ask(patient_did="did:patient:y", doctor_did=OTHER_DOCTOR, scope=["Procedure"])
-    assert m["DENY"] == ["IDENTITY-INVALID", "OUT-OF-SCOPE"]
+    assert m["DENY"] == ["IDENTITY-INVALID", "REQUESTER-NOT-NAMED", "OUT-OF-SCOPE"]
 
 
 def test_VA_over_the_approvals_alone_leaves_the_token_and_the_revocation_to_VL():
@@ -347,7 +433,7 @@ def test_VA_over_the_approvals_alone_leaves_the_token_and_the_revocation_to_VL()
     assert report["VA"] is False and thesis["VA"] is True and thesis["VL"] is False
     assert report["DENY"] == thesis["DENY"] == ["TOKEN-PENDING"]
     report, thesis = both(consent(k=2, n=3, signers=[G[0]]))
-    assert report["VA"] is False and thesis["VA"] is False and thesis["DENY"] == ["APPROVAL-PENDING"]
+    assert report["VA"] is False and thesis["VA"] is False and thesis["DENY"] == ["APPROVAL-PENDING", "NOT-ISSUED"]
     # The decision, the other predicates and the codes are the same in both forms.
     consents = [{}, {"revoked": True}, {"token": None}, {"signers": [G[0]]}, {"k": 2, "n": 3}, {"k": 0},
                 {"token": None, "revoked": True}, {"signers": [], "revoked": True}, {"expiry_date": EARLIER},
@@ -368,23 +454,26 @@ def test_VA_over_the_approvals_alone_leaves_the_token_and_the_revocation_to_VL()
 
 
 def report_rule(c, context, now, requester, check_did, check_signature):
-    """The decision rule and the state derivation of the report, written out again as the reference against which
-    the default call of evaluate_allow is compared. The state derivation has the expiry of a pending consent
-    (decision D12): after te a consent that is PENDING_SIGNATURE or PENDING_TOKEN is EXPIRED."""
-    approvals = {g for g in c.signatures if g in c.guardian_dids}
+    """The decision rule and the state derivation, written out again as the reference against which the default call
+    of evaluate_allow is compared. The rule is the rule of the report with the two changes the thesis made to it:
+    the expiry of a pending consent (decision D12: after te a consent that is PENDING_SIGNATURE or PENDING_TOKEN is
+    EXPIRED), and the approvals counted by VA over the signatures that verify, not by VI (decisions D10 and D11: VI
+    judges the requester and the record's patient identifier, VA the count of Algorithm 5.2, and the state reads
+    PENDING_SIGNATURE when a recorded approval no longer verifies). `check_signature` None is the check of the service."""
+    check_signature = check_signature or verify_signature
+    verified = {g for g in set(c.signatures) if g in c.guardian_dids
+                and g in c.signature_data and check_signature(g, c.consent_id, c.signature_data[g].get("signature"))}
+    not_verified = {g for g in set(c.signatures) if g in c.guardian_dids} - verified
     requester = c.requester_did if requester is None else requester
-    vi = (check_did(requester, role="doctor", now=now) and requester == c.requester_did and is_valid_did(c.patient_did)
-          and len(c.signatures) > 0)
-    if check_signature is not None:
-        vi = vi and all(g in c.signature_data and check_signature(g, c.consent_id, c.signature_data[g].get("signature"))
-                        for g in c.signatures)
-    va = len(approvals) >= c.threshold and bool(c.token_id) and not c.revoked
+    vi = check_did(requester, role="doctor", now=now) and requester == c.requester_did and is_valid_did(c.patient_did)
+    met = not not_verified and len(verified) >= c.threshold
+    va = met and bool(c.token_id) and not c.revoked
     vp = c.purpose in {"Treatment", "Research", "Emergency"} and (c.jurisdiction or "") in ("", context)
     start, expiry = datetime.fromisoformat(c.start_date), datetime.fromisoformat(c.expiry_date)
     vt = start <= now <= expiry
     if c.revoked:
         derived = "REVOKED"
-    elif len(approvals) < c.threshold:
+    elif not met:
         derived = "EXPIRED" if now > expiry else "PENDING_SIGNATURE"
     elif not c.token_id:
         derived = "EXPIRED" if now > expiry else "PENDING_TOKEN"
@@ -400,7 +489,8 @@ def report_rule(c, context, now, requester, check_did, check_signature):
 
 def test_default_call_gives_the_matrix_and_the_state_of_the_report():
     # Every consent that the report could describe (no trigger, no transition, a threshold in 1..|G|, no record of
-    # an ended consent) gets the same six values and the same state as before, at every time and for every requester.
+    # an ended consent) gets the six values and the state of the rule written out above, at every time and for every
+    # requester, with the approvals checked by the service or by the check the caller gives.
     check_did, check_signature = CHECK_DID, CHECK_SIGNATURE
     outsider = consent(signers=[G[0]])
     approve(outsider, "did:parent:Z")
@@ -430,6 +520,9 @@ def test_default_call_gives_the_matrix_and_the_state_of_the_report():
     # the call with no checker uses the credential check, as before
     assert evaluate_allow(consent(), "AU", now=NOW) == report_rule(consent(), "AU", NOW, None, verify_vc, None)[0]
     assert evaluate_allow(consent(requester_did="did:hospital:999"), "AU", now=NOW)["VI"] is False
+    # the forged approval: VI holds for the named clinician, VA fails and the state is PENDING_SIGNATURE (decision D11)
+    got = evaluate_allow(forged, "AU", now=NOW, verify_did=check_did, requester_did=DOCTOR)
+    assert (got["VI"], got["VA"], got["VL"]) == (True, False, False) and sm.lifecycle_state(forged, NOW) == "PENDING_SIGNATURE"
 
 
 # ---------------------------------------------------------------------------
@@ -551,7 +644,7 @@ def test_expired_consent_does_not_re_enter_ACTIVE():
     assert m["VI"] and m["VA"] and m["VP"] and m["VT"] and m["VL"] is False and m["ALLOW"] is False
     assert m["DENY"] == ["EXPIRED"]
     c.start_date = LATER                                               # nor does a window moved into the future
-    assert state(c) == "EXPIRED" and decide(c)["DENY"] == ["EXPIRED"]
+    assert state(c) == "EXPIRED" and decide(c)["DENY"] == ["EXPIRED", "PRE-VALIDITY"]
     c.signatures = []                                                  # nor a cleared approval list
     assert state(c) == "EXPIRED"
     c.revoked = True                                                   # an expired consent can still be revoked
@@ -569,13 +662,13 @@ def test_a_pending_consent_whose_window_has_passed_is_EXPIRED(monkeypatch):
     monkeypatch.setenv(sm.ONCHAIN_SETTING, "0x" + "11" * 20)            # on-chain mode: the token counts at its receipt
     one_of_two = consent(signers=[G[0]])                               # the case of cf9b259f
     submitted = consent(token="SBT-LOCAL-core")                        # N-th approval made, the mint not confirmed
-    for c, pending, codes in ((one_of_two, "PENDING_SIGNATURE", ["EXPIRED", "APPROVAL-PENDING"]),
-                              (submitted, "PENDING_TOKEN", ["EXPIRED"])):
+    for c, pending, codes in ((one_of_two, "PENDING_SIGNATURE", ["APPROVAL-PENDING", "EXPIRED", "POST-VALIDITY"]),
+                              (submitted, "PENDING_TOKEN", ["EXPIRED", "POST-VALIDITY"])):
         assert state(c) == pending and state(c, te) == pending           # inside the window, and at te itself
         assert state(c, after) == "EXPIRED" and sm.transition_allowed(pending, "EXPIRED")
         m = decide(c, now=after, request_purpose="Treatment", request_scope=["Observation"])
         assert m["VT"] is False and m["VL"] is False and m["ALLOW"] is False
-        assert m["DENY"] == codes and deny_code(m) == "EXPIRED"
+        assert m["DENY"] == codes and deny_code(m) == codes[0]           # the order of the table: VA, VL, VT
         r = sm.validate_lifecycle(c, after)
         assert (r["VALID"], r["state"], r["deny_code"]) == (False, "EXPIRED", "EXPIRED")
         # recorded as EXPIRED, it is not pending again when its window is moved forward in the record
@@ -633,21 +726,22 @@ def test_no_history_of_changes_brings_a_REVOKED_or_EXPIRED_consent_back():
                 ended_then_checked += 1
                 for t in times:
                     m = decision_matrix(c, "AU", now=t, verify_did=syntax_only, va_approvals_only=rng.random() < 0.5)
-                    assert m["VL"] is False and m["ALLOW"] is False and deny_code(m) in ("REVOKED", "EXPIRED")
+                    assert m["VL"] is False and m["ALLOW"] is False and {"REVOKED", "EXPIRED"} & set(m["DENY"])
     assert seen == set(sm.LIFECYCLE_STATES) and ended_then_checked > 3000
 
 
 def test_algorithm_6_2_validates_a_data_access():
     ok = sm.validate_lifecycle(consent(), NOW)
     assert ok["VALID"] is True and ok["result"] == "VALID" and ok["state"] == "ACTIVE" and ok["deny_code"] is None
-    cases = [(consent(start_date=LATER), "PRE-VALIDITY", "NOT_STARTED"),
+    # the code of Algorithm 6.2 is the code of the state, the first code of the table for VL and VT (decision D11)
+    cases = [(consent(start_date=LATER), "NOT-STARTED", "NOT_STARTED"),
              (consent(expiry_date=EARLIER), "EXPIRED", "EXPIRED"),
              (consent(signers=[G[0]], expiry_date=EARLIER), "EXPIRED", "EXPIRED"),             # decision D12
              (consent(revoked=True), "REVOKED", "REVOKED"),
              (consent(revoked=True, expiry_date=EARLIER), "REVOKED", "REVOKED"),
              (consent(triggers=[dict(TRIGGER)]), "AWAITING-TRIGGER", "SUSPENDED"),
              (consent(transitions=[majority(EARLIER)]), "TRANSITION-PENDING", "SUSPENDED"),
-             (consent(signers=[G[0]]), "APPROVAL-PENDING", "PENDING_SIGNATURE"),
+             (consent(signers=[G[0]]), "NOT-ISSUED", "PENDING_SIGNATURE"),
              (consent(token=None), "TOKEN-PENDING", "PENDING_TOKEN"),
              (consent(state="EXPIRED"), "EXPIRED", "EXPIRED"),
              (consent(start_date="not a date"), "RECORD-INVALID", None)]
@@ -656,6 +750,11 @@ def test_algorithm_6_2_validates_a_data_access():
         assert r["VALID"] is False and r["result"] == "INVALID" and r["operation"] == "ACCESS", (code, r)
         assert r["deny_code"] == code and r["state"] == expected_state and r["reason"]
         assert decide(c)["VL"] is False and code in decide(c)["DENY"]   # the decision rule gives the same answer
+    # a recorded approval that no longer verifies: the state is PENDING_SIGNATURE and its code is the one reported
+    c = consent()
+    c.signature_data[G[1]]["signature"] = "0x" + "11" * 65
+    r = sm.validate_lifecycle(c, NOW)
+    assert (r["VALID"], r["state"], r["deny_code"]) == (False, "PENDING_SIGNATURE", "NOT-ISSUED")
 
 
 def test_algorithm_6_2_checks_a_requested_transition_against_the_policy():
@@ -672,8 +771,9 @@ def test_algorithm_6_2_checks_a_requested_transition_against_the_policy():
     assert ask(consent(expiry_date=EARLIER), "ACTIVE") == (False, "EXPIRED")
     assert ask(consent(state="EXPIRED"), "ACTIVE") == (False, "TRANSITION-NOT-PERMITTED")
     assert ask(consent(state="EXPIRED"), "SUSPENDED") == (False, "TRANSITION-NOT-PERMITTED")
-    # a transition into ACTIVE is bound to the window, and steps that the table does not list are refused
-    assert ask(consent(start_date=LATER), "ACTIVE") == (False, "PRE-VALIDITY")
+    # a transition into ACTIVE is bound to the window (the state code stands first, decision D11), and steps that the
+    # table does not list are refused
+    assert ask(consent(start_date=LATER), "ACTIVE") == (False, "NOT-STARTED")
     assert ask(consent(signers=[G[0]]), "ACTIVE") == (False, "TRANSITION-NOT-PERMITTED")
     assert ask(consent(), "PENDING_SIGNATURE") == (False, "TRANSITION-NOT-PERMITTED")
     assert ask(consent(), "ACTIVE") == (False, "TRANSITION-NOT-PERMITTED")
@@ -792,7 +892,7 @@ def test_decision_follows_the_block_time_and_not_the_server_clock():
     assert source == "block-timestamp" and t1 > t0 + timedelta(minutes=5)
     m = decision_matrix(c, "AU", now=t1, verify_did=syntax_only)
     assert sm.lifecycle_state(c, t1) == "EXPIRED" and m["VT"] is False and m["VL"] is False and m["ALLOW"] is False
-    assert m["DENY"] == ["EXPIRED"]
+    assert m["DENY"] == ["EXPIRED", "POST-VALIDITY"]
     # a server clock that still showed the earlier time would have allowed the same request
     assert evaluate_allow(c, "AU", now=t0, verify_did=syntax_only)["ALLOW"] is True
 

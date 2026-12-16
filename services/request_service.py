@@ -2,7 +2,7 @@
 Request Path of the Clinician Interface for HALAH
 History Access Link for Authorised Healthcare Version 1
 Authors: Charles, Yasir, Daniel, Kejia, Yasmin, Farookh
-Date: 2026-11-17, 2026-12-12
+Date: 2026-11-17, 2026-12-12, 2026-12-17
 '''
 # One access request as the running application carries it out (thesis Chapters 6 and 7), in this order:
 #
@@ -31,8 +31,10 @@ Date: 2026-11-17, 2026-12-12
 # prepare_request() is step 0 and submit_request() the rest. The clinician screen calls them once for each request,
 # and a test or a tool can call them with a ledger, a vault and a store of its own.
 #
-# A deny code is recorded and shown only when it is one of the nine of Section 6.3.1. A failure that has none
-# (VI, VA, a consent without its token, the proof, the copy, the time source) is named in failed_checks.
+# A refused request is recorded with every code of the table of Section 6.3.1 that applies (decision D11), in the
+# order of the table, VI, VA, VL, VT, VP, and the first code of the list is the one shown. The checks that failed are
+# named in failed_checks beside the codes, and the reason beside a code (the Algorithm 5.1 check or the request
+# signature that failed, the reason of a refused count) in deny_reasons.
 import functools
 import uuid
 
@@ -43,8 +45,8 @@ from services import time_source, zk_decision_service, zk_service
 
 GRANTED, DENIED = release_service.GRANTED, release_service.DENIED
 
-# Names of the failures that are not predicates of the decision rule.
-CHECK_PROOF, CHECK_COPY, CHECK_TIME = "proof", "copy", "time source"
+# Names of the failures that are not predicates of the decision rule, as the code table names them.
+CHECK_PROOF, CHECK_COPY, CHECK_TIME = access_service.CHECK_PROOF, access_service.CHECK_COPY, access_service.CHECK_TIME
 TIME_UNAVAILABLE = "unavailable"
 
 # Why no proof could be made, in the words the screen shows and the ledger keeps.
@@ -62,10 +64,9 @@ SIGNATURE_INVALID = "the signature does not recover to the key of the requester 
 
 
 def shown_code(decision):
-    """The one deny code to show and to record for a decision: the first entry of its DENY list that is one of
-    the nine codes of Section 6.3.1, or None. `decision` is a matrix or the list itself."""
-    codes = decision.get("DENY", []) if isinstance(decision, dict) else list(decision or [])
-    return next((code for code in codes if code in access_service.DENY_CODES), None)
+    """The one deny code to show for a decision: the first entry of its DENY list, in the order of the table of
+    Section 6.3.1 (decision D11), or None. `decision` is a matrix or the list itself."""
+    return access_service.deny_code(decision)
 
 
 def failed_checks(matrix):
@@ -88,31 +89,42 @@ def requester_context(identity):
     return claims.get("context") or ""
 
 
-def decide(consent, requester_did, scope, purpose, context=None, now=None, identity=None, signed=False):
+def decide(consent, requester_did, scope, purpose, context=None, now=None, identity=None, signed=False,
+           signature_reason=None):
     """Algorithm 6.1 as the application decides a stored consent: VI with Algorithm 5.1 for the requester and the
-    approval check that fits the record, VA over the distinct approvals alone, the token and revocation
-    conditions under VL. A scope or a purpose given as None is not compared (the screen shows the matrix before
-    a module is chosen), so submit_request never passes None.
+    signature of the request, VA over the approvals verified again over the current commitment c (the count of
+    Algorithm 5.2, access_service.threshold_check), the token and revocation conditions under VL. A scope or a purpose
+    given as None is not compared (the screen shows the matrix before a module is chosen), so submit_request never
+    passes None.
     The context of VX is the context claim of the requester's credential, and the purpose Treatment needs its
     treating-clinician claim for the patient of the consent (decision D8). `context` is the context a caller
     declares: it is not compared. `identity` is the result of Algorithm 5.1 for the requester when the caller has it
     already. `signed` is the result of line 1, the signature of the request: only True lets VI hold, and None leaves
-    the signature out, for the matrix the screen shows before the request is signed.
-    A requester whose credential does not verify attests no claim, and VI fails for it. VX and the claim of VU are then
-    not judged on a credential it does not hold, so the refusal is named by VI alone with no code, as in the build
-    before decision D8 (how an identity failure is coded is decision D11)."""
+    the signature out, for the matrix the screen shows before the request is signed. `signature_reason` is why line 1
+    refused the signature (signed_by_requester), when the caller has it.
+    A requester whose credential does not verify attests no claim, and VI fails for it with the code IDENTITY-INVALID
+    and the exit of Algorithm 5.1 beside it (decision D11); a requester whose credential verifies and who did not sign
+    this request fails VI the same way, with the reason of line 1 beside the code. VX and the claim of VU are not
+    judged on a credential the requester does not hold."""
     if identity is None:
         identity = ids.verify_identity(requester_did, role="doctor", now=now)
     if identity.valid:
         claims = dict(identity.claims)
     else:
         claims, context = None, getattr(consent, "jurisdiction", "") or ""     # nothing attested: not compared
+    # the check of VI that failed, recorded beside IDENTITY-INVALID: the exit of Algorithm 5.1, else the reason of line 1
+    if not identity.valid:
+        reason = identity.reason
+    elif signed is False:
+        reason = signature_reason or NOT_SIGNED
+    else:
+        reason = None
 
     def verified(did, role=None, now=None):
         return did == identity.did and identity.valid and signed is not False
-    return access_service.decision_matrix(consent, context, now=now, verify_sig=ids.approval_check(consent),
-                                          verify_did=verified, requester_did=requester_did, request_purpose=purpose,
-                                          request_scope=scope, va_approvals_only=True, requester_claims=claims)
+    return access_service.decision_matrix(consent, context, now=now, verify_did=verified, requester_did=requester_did,
+                                          request_purpose=purpose, request_scope=scope, va_approvals_only=True,
+                                          requester_claims=claims, identity_reason=reason)
 
 
 def decision_time():
@@ -140,13 +152,12 @@ def lifecycle_check(consent, time, target=None, matrix=None, request=None, ident
     rows = []
 
     def record(evidence):
-        lifecycle = dict(evidence)
-        if lifecycle.get("deny_code") not in access_service.DENY_CODES:
-            lifecycle["deny_code"] = None                  # a code is recorded only when it is one of the nine
+        lifecycle = dict(evidence)                         # with the code of Algorithm 6.2, one of the table (D11)
         metadata = {}
         if matrix is not None:
             metadata.update({name: matrix[name] for name in access_service.MATRIX_KEYS + ("VU", "VS", "VX")})
-            metadata["DENY"] = release_service.section_codes(matrix.get("DENY"))
+            metadata["DENY"] = list(matrix.get("DENY") or [])            # every code of the list, in its order
+            metadata["REASONS"] = dict(matrix.get("REASONS") or {})
             metadata["failed_checks"] = failed_checks(matrix)
         metadata["lifecycle"] = lifecycle
         metadata.update(request or {})
@@ -167,14 +178,18 @@ def lifecycle_check(consent, time, target=None, matrix=None, request=None, ident
 
 def _refuse_without_time(consent, requester, scope, purpose, context, reason, ledger):
     """The one DATA_ACCESS record that the request path writes itself: a chain is configured and its time could
-    not be read, so nothing was evaluated. No STATE_CHECK record goes with it."""
+    not be read, so nothing was evaluated and the request is refused with RECORD-INVALID, the code of the table for a
+    block time that cannot be read (fail closed, decision D11). No STATE_CHECK record goes with it."""
     reason = f"the time of the chain could not be read: {reason}"
+    codes = access_service.deny_codes({CHECK_TIME: [access_service.UNREADABLE]})
     event = ledger.log(actor_did=requester, actor_role="Doctor", action="DATA_ACCESS", patient_did=consent.patient_did,
                        consent_id=consent.consent_id, scope=scope, purpose=purpose, result=DENIED,
-                       metadata={"deny_code": None, "deny_codes": [], "failed_checks": [CHECK_TIME], "reason": reason,
+                       metadata={"deny_code": codes[0], "deny_codes": codes, "deny_reasons": {codes[0]: reason},
+                                 "failed_checks": [CHECK_TIME], "reason": reason,
                                  "context": context, "consent_purpose": consent.purpose,
                                  "time_source": TIME_UNAVAILABLE, "modules_released": []})
-    return {"outcome": DENIED, "allow": False, "deny_code": None, "deny_codes": [], "failed_checks": [CHECK_TIME],
+    return {"outcome": DENIED, "allow": False, "deny_code": codes[0], "deny_codes": codes, "deny_reasons": {codes[0]: reason},
+            "failed_checks": [CHECK_TIME],
             "reason": reason, "decision": None, "state": None, "data": {}, "modules": [], "proof_verified": None,
             "proof_reference": None, "decided_at": None, "time_source": TIME_UNAVAILABLE, "audit_event": event,
             "state_check_event": None, "time": None, "identity": None, "lifecycle": None, "verification": None,
@@ -351,11 +366,11 @@ def submit_request(consent, requester_did, scope, purpose, context=None, source=
                    recover to the key bound to the requester identifier over this request, VI is false and the
                    request is refused and recorded (Algorithm 6.1, line 1)
 
-    Returns the dict of release_service.release (outcome, allow, deny_code, deny_codes, failed_checks, reason,
-    decision, state, data, modules, proof_verified, proof_reference, decided_at, time_source, audit_event) and
+    Returns the dict of release_service.release (outcome, allow, deny_code, deny_codes, deny_reasons, failed_checks,
+    reason, decision, state, data, modules, proof_verified, proof_reference, decided_at, time_source, audit_event) and
     time, identity, lifecycle, state_check_event, verification (the answer of the verifier contract), proof_error
-    (why no proof could be made) and request_signature (the evidence of line 1). deny_code is one of the nine codes
-    or None."""
+    (why no proof could be made) and request_signature (the evidence of line 1). deny_code is the first code of the
+    table of Section 6.3.1 that applies, or None; deny_codes holds every one (decision D11)."""
     ledger = audit or audit_db
     requester = requester_did if isinstance(requester_did, str) else ""
     scope = request_scope(scope)
@@ -390,7 +405,8 @@ def submit_request(consent, requester_did, scope, purpose, context=None, source=
     capacity_service.evaluate_conditions(consent, now, audit=None if audit is None else ledger.log, save=save)
 
     # Algorithms 6.1 and 6.2: the matrix of this request and the lifecycle check with its STATE_CHECK record.
-    matrix = decide(consent, requester, scope, purpose, context, now, identity=identity, signed=signed["verified"])
+    matrix = decide(consent, requester, scope, purpose, context, now, identity=identity, signed=signed["verified"],
+                    signature_reason=signed["reason"])
     request = {"requester_did": requester, "request_purpose": purpose, "request_scope": scope, "context": request_context}
     lifecycle, check_event = lifecycle_check(consent, time, matrix=matrix, identity=identity, audit=audit, request=request)
 

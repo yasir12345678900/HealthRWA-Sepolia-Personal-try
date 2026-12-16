@@ -87,6 +87,7 @@ wallet key through the approval signature, and a requester through the signature
 did:key requester is the key of its identifier, and a demonstration identifier has the derived demonstration key, which
 only demo mode and the test harness accept.
 """
+import functools
 import json
 import os
 import re
@@ -472,8 +473,19 @@ def _demo_private_key(did):
 def guardian_account(did):
     return Account.from_key(_demo_private_key(did))
 
+@functools.lru_cache(maxsize=None)
 def guardian_address(did):
+    # The address of a derived key is a function of the identifier alone, and it is asked for at every verification
+    # of an approval, which decisions D10 and D11 repeat at every count and every request: it is kept once derived.
     return guardian_account(did).address
+
+
+@functools.lru_cache(maxsize=4096)
+def _recover_message(signable, raw):
+    """Account.recover_message for one encoded message and one 65-byte signature. The recovery of a signature is a
+    function of the two and nothing else, and the same approval is recovered again at every count and every request
+    (decisions D10 and D11), so the result is kept. A malformed signature raises, as before, and is not kept."""
+    return Account.recover_message(signable, signature=raw)
 
 
 def bound_address(did, address=None, allow_demo_key=None):
@@ -543,7 +555,8 @@ def verify_signature(did, consent_id=None, signature=None, allow_demo_key=None):
     if not (consent_id and signature) or not _demo(allow_demo_key):
         return False
     try:
-        recovered = Account.recover_message(_signable(consent_id, did), signature=signature)
+        raw = bytes.fromhex(signature[2:] if signature[:2] in ("0x", "0X") else signature) if isinstance(signature, str) else bytes(signature)
+        recovered = _recover_message(_signable(consent_id, did), raw)
     except Exception:
         return False
     return recovered == guardian_address(did)
@@ -631,7 +644,7 @@ def _recover(signable, signature):
         # One message has one encoding: the second signature that ECDSA allows for the same message (high s) is refused.
         if not (0 < r < _SECP256K1_N and 0 < s <= _SECP256K1_N // 2):
             return None
-        return Account.recover_message(signable, signature=raw)
+        return _recover_message(signable, raw)
     except Exception:
         return None
 

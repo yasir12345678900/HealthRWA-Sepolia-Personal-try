@@ -1,11 +1,12 @@
 """Refusals in which more than one check fails, and requests that are repeated, as the running application gives them
 (Streamlit's test runner, no browser).
 
-Each test makes its requests on the screens and asserts the failed checks, the one deny code of Section 6.3.1 that the
-screen and the DATA_ACCESS record show, the order of the codes that the record keeps, and that no other word stands in
-a deny code field: a consent that waits for its trigger, a trigger and a capacity transition together, a request after
-the expiry of a consent that was never issued, the three conditions of VP failing together, a revoked consent with a
-request outside its scope and with a requester who fails VI, a second revocation in demo mode, a consent whose
+Each test makes its requests on the screens and asserts the failed checks, the deny code that the screen and the
+DATA_ACCESS record show (the first of the table of Section 6.3.1, decision D11), the order of the codes that the record
+keeps (VI, VA, VL, VT, VP), and that no other word stands in a deny code field: a consent that waits for its trigger, a
+trigger and a capacity transition together, a request after the expiry of a consent that was never issued, the three
+conditions of VP failing together, a revoked consent with a request outside its scope and with a requester who fails VI,
+a second revocation in demo mode, a consent whose
 token was revoked on chain without the application, a second request for a revocation whose on-chain step had
 failed, and a proof reference that names the verification of another request (tools/verify_poc.py).
 
@@ -24,8 +25,6 @@ TEST_KEY_LABEL = "halah refusals in combination test owner"    # the owner key i
 PATIENT = "did:patient:y"
 CLINICIAN, REGISTRAR = "did:hospital:001", "did:hospital:002"
 G = ["did:parent:A", "did:parent:B"]
-NINE = ("OUT-OF-SCOPE", "PURPOSE-MISMATCH", "CONTEXT-MISMATCH", "PRE-VALIDITY", "POST-VALIDITY", "AWAITING-TRIGGER",
-        "TRANSITION-PENDING", "EXPIRED", "REVOKED")
 RECORDED = " The denied request is recorded in the audit ledger."
 
 
@@ -259,20 +258,23 @@ def test_trigger_and_transition_together_show_the_trigger_code_and_the_record_ke
 
 # ---- the window of a consent that was never issued -----------------------------------------------------------------------
 
-def test_request_after_the_expiry_of_a_consent_that_was_never_issued_reports_expired_and_names_va(app_test):
+def test_request_after_the_expiry_of_a_consent_that_was_never_issued_reports_the_three_codes_in_the_order_of_the_table(app_test):
     now = datetime.now()
     c = _consent(approvals=["did:parent:A"], token=False, start=now - timedelta(days=10), expiry=now - timedelta(days=1))
     at = _clinician_screen(app_test, c.consent_id)
     assert _failed(at) == ["VA", "VT", "VL"]
     at = _click(at, "Request Data Access")
-    # A consent that was never issued is EXPIRED once its window has passed (decision D12). The state code is reported
-    # by the precedence rule of Section 6.3.1, and not the window code POST-VALIDITY of the state PENDING_SIGNATURE.
-    _denied(at, "Access Denied. Failed checks: VA, VT, VL. Deny code: EXPIRED. Consent state: EXPIRED.")
+    # A consent that was never issued is EXPIRED once its window has passed (decision D12). The table of Section 6.3.1
+    # (decision D11) gives one code for each failed predicate, in the order VA, VL, VT: APPROVAL-PENDING is shown, and
+    # EXPIRED and POST-VALIDITY are recorded beside it.
+    _denied(at, "Access Denied. Failed checks: VA, VT, VL. Deny code: APPROVAL-PENDING. Consent state: EXPIRED.")
     check, access = _last(c.consent_id)
     m = access["metadata"]
     assert check["result"] == "EXPIRED" and check["metadata"]["lifecycle"]["deny_code"] == "EXPIRED"
-    assert (m["deny_code"], m["deny_codes"], m["failed_checks"]) == ("EXPIRED", ["EXPIRED"], ["VA", "VT", "VL"])
-    assert set(_code_fields(check) + _code_fields(access)) == {"EXPIRED"}
+    assert (m["deny_code"], m["deny_codes"], m["failed_checks"]) == ("APPROVAL-PENDING", ["APPROVAL-PENDING", "EXPIRED", "POST-VALIDITY"],
+                                                                     ["VA", "VT", "VL"])
+    assert m["deny_reasons"] == {"APPROVAL-PENDING": "1 of 2 approvals"} and check["metadata"]["DENY"] == m["deny_codes"]
+    assert set(_code_fields(check) + _code_fields(access)) == {"APPROVAL-PENDING", "EXPIRED", "POST-VALIDITY"}
 
 
 # ---- the three conditions of VP together ---------------------------------------------------------------------------------
@@ -306,13 +308,15 @@ def test_revoked_consent_reports_revoked_before_the_scope_and_for_a_requester_wh
     m = access["metadata"]
     assert check["result"] == "REVOKED" and (m["deny_code"], m["deny_codes"], m["failed_checks"]) == ("REVOKED", ["REVOKED", "OUT-OF-SCOPE"], ["VP", "VL"])
     assert m["decision_matrix"]["VA"] is True and m["modules_released"] == []
-    # a requester who is not the named clinician: VI is named, the code of the state is the one code, no state sentence
+    # a requester who is not the named clinician: VI stands first in the order of the table, so its code is the one
+    # shown and the code of the state follows; no state sentence for a requester who fails VI
     at = _click(_clinician_screen(app_test, c.consent_id, requester=REGISTRAR), "Request Data Access")
-    _denied(at, "Access Denied. Failed checks: VI, VL. Deny code: REVOKED.")
+    _denied(at, "Access Denied. Failed checks: VI, VL. Deny code: REQUESTER-NOT-NAMED.")
     check, access = _last(c.consent_id)
     m = access["metadata"]
-    assert (access["actor_did"], m["deny_code"], m["deny_codes"], m["failed_checks"]) == (REGISTRAR, "REVOKED", ["REVOKED"], ["VI", "VL"])
-    assert set(_code_fields(check) + _code_fields(access)) == {"REVOKED"}
+    assert (access["actor_did"], m["deny_code"], m["deny_codes"], m["failed_checks"]) == (REGISTRAR, "REQUESTER-NOT-NAMED",
+                                                                                            ["REQUESTER-NOT-NAMED", "REVOKED"], ["VI", "VL"])
+    assert set(_code_fields(check) + _code_fields(access)) == {"REQUESTER-NOT-NAMED", "REVOKED"}
     assert notification_service.inbox(REGISTRAR) == []               # a refused requester received nothing and is told nothing
 
 
@@ -347,15 +351,15 @@ def test_token_revoked_on_chain_without_the_application_gets_no_proof_and_nothin
     at = _clinician_screen(app_test, c.consent_id)
     assert _failed(at) == [] and any(s.value == "Authorised Data Scope" for s in at.subheader)     # the record alone would allow
     at = _click(at, "Request Data Access")
-    _denied(at, "Access Denied. Failed checks: proof.")
+    _denied(at, "Access Denied. Failed checks: proof. Deny code: PROOF-FAILED.")
     assert any(x.value == "No proof could be made: the record of this consent does not match what the chain holds." for x in at.caption)
     check, access = _last(c.consent_id)
     m = access["metadata"]
     assert check["result"] == "ACTIVE" and m["decision_matrix"]["ALLOW"] is True
-    assert (access["result"], m["deny_code"], m["deny_codes"], m["failed_checks"]) == ("DENIED", None, [], ["proof"])
+    assert (access["result"], m["deny_code"], m["deny_codes"], m["failed_checks"]) == ("DENIED", "PROOF-FAILED", ["PROOF-FAILED"], ["proof"])
     assert m["proof_reference"]["reference"]["predicates"] == ["NOT_REVOKED"] and "tx_hash" not in m["proof_reference"]
     assert m["modules_released"] == [] and m["time_source"] == "block-timestamp"
-    assert _code_fields(check) == [] and _code_fields(access) == []
+    assert _code_fields(check) == [] and set(_code_fields(access)) == {"PROOF-FAILED"}
     assert onchain.w3.eth.block_number == blocks                      # no proof was presented and nothing was sent
 
 

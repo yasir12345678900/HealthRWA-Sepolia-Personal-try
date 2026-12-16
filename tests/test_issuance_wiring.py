@@ -337,7 +337,10 @@ def test_guardian_with_a_registered_wallet_address_is_not_approved_by_the_derive
     assert not at.error and any("Multi-sig: 1/2" in s.value for s in at.success)
 
 
-def test_A2_screen_approval_replayed_into_another_consent_fails_VI(app_test, anchor_calls):
+def test_A2_screen_approval_replayed_into_another_consent_fails_VA(app_test, anchor_calls):
+    """The approval of another consent does not verify over this commitment: the count of Algorithm 5.2 does not count
+    it, so VA fails and the consent reads PENDING_SIGNATURE (decisions D10 and D11); VI, which judges the requester,
+    holds."""
     from database import consent_db
     first, second = _consent(["did:parent:A", "did:parent:B"]), _consent(["did:parent:A", "did:parent:B"])
     for c in (first, second):
@@ -348,9 +351,8 @@ def test_A2_screen_approval_replayed_into_another_consent_fails_VI(app_test, anc
     own = second.signature_data["did:parent:A"]
     second.signature_data["did:parent:A"] = dict(first.signature_data["did:parent:A"])       # the approval of the other consent
     m = _decision(second)
-    assert m["VI"] is False and m["ALLOW"] is False and m["VA"] is True
-    assert not [code for code in m["DENY"] if code in ("OUT-OF-SCOPE", "PURPOSE-MISMATCH", "CONTEXT-MISMATCH", "PRE-VALIDITY",
-                                                         "POST-VALIDITY", "AWAITING-TRIGGER", "TRANSITION-PENDING", "EXPIRED", "REVOKED")]
+    assert m["VA"] is False and m["ALLOW"] is False and m["VI"] is True
+    assert m["DENY"] == ["APPROVAL-PENDING", "NOT-ISSUED"] and m["REASONS"] == {"APPROVAL-PENDING": "APPROVAL-NOT-VERIFIED"}
     second.signature_data["did:parent:A"] = own
     assert _decision(second)["ALLOW"] is True
 
@@ -402,7 +404,7 @@ def test_two_of_three_is_issued_at_the_second_approval_and_the_third_mints_nothi
     from database import consent_db
     m = _decision(consent_db.get(c.consent_id))                       # a request before the threshold
     assert (m["VI"], m["VA"], m["VL"], m["ALLOW"]) == (True, False, False, False)
-    assert set(m["DENY"]) == {"APPROVAL-PENDING"}                    # no deny code of the nine applies
+    assert m["DENY"] == ["APPROVAL-PENDING", "NOT-ISSUED"]           # the codes of VA and VL, in the order of the table (D11)
     at = _approve(at, "did:parent:C")
     assert any("Multi-sig: 2/2" in s.value for s in at.success)
     assert state_lines(at) == [f"Found consent for Patient: `{PATIENT}` (state: ACTIVE)"]     # the state the click left
@@ -892,7 +894,7 @@ def test_mint_not_confirmed_inside_the_window_is_not_submitted_again_after_it(ap
     assert onchain.w3.eth.block_number == blocks and onchain.token.consent_count() == 0
     assert not _rows(c.consent_id, "ONCHAIN_MINT") and not _rows(c.consent_id, "ONCHAIN_LOOKUP")
     record = consent_db.get(c.consent_id)
-    assert state_service.lifecycle_state(record) == "EXPIRED" and _decision(record)["DENY"] == ["EXPIRED"]
+    assert state_service.lifecycle_state(record) == "EXPIRED" and _decision(record)["DENY"] == ["EXPIRED", "POST-VALIDITY"]
 
 
 def test_resubmission_is_sent_when_the_chain_cannot_be_asked_and_cannot_issue_a_second_token(onchain, monkeypatch):
@@ -948,8 +950,10 @@ def test_no_mint_is_offered_again_for_a_consent_changed_after_its_approvals_and_
     assert not any("reached but NOT anchored" in w.value for w in at.warning)
     assert onchain.w3.eth.block_number == blocks and onchain.token.consent_count() == 0
     assert not _rows(c.consent_id, "ONCHAIN_MINT") and not _rows(c.consent_id, "ONCHAIN_LOOKUP")
+    # the approvals no longer verify over the current c, so the lifecycle state reads PENDING_SIGNATURE (decision D11)
     record = consent_db.get(c.consent_id)
-    assert state_service.lifecycle_state(record) == "PENDING_TOKEN" and _decision(record)["ALLOW"] is False
+    assert state_service.lifecycle_state(record) == "PENDING_SIGNATURE" and _decision(record)["ALLOW"] is False
+    assert _decision(record)["DENY"] == ["APPROVAL-PENDING", "NOT-ISSUED"]
 
 
 # ---- E: the deployment command -----------------------------------------------------------------------------------------

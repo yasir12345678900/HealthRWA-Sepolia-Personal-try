@@ -155,5 +155,9 @@ def test_patient_form_keeps_the_start_time_that_was_typed(app_test):
     (cid,) = set(consent_db.CONSENTS) - before
     c = consent_db.get(cid)
     assert c.start_date == start.isoformat()                          # the start that was typed, not the time of the click
-    c.signatures, c.token_id = list(c.guardian_dids), "SBT-LOCAL-x"
+    from services import identity_service as ids
+    for g in c.guardian_dids:                                         # approved over the commitment, as the guardian screen records it
+        sig, addr = ids.sign_consent_v2(g, c.consent_id, c.commitment)
+        c.signatures.append(g); c.signature_data[g] = {"scheme": "EIP-712", "version": 2, "signer": addr, "signature": sig}
+    c.token_id = "SBT-LOCAL-x"
     assert lifecycle_state(c) == "NOT_STARTED" and lifecycle_state(c, start + timedelta(minutes=1)) == "ACTIVE"

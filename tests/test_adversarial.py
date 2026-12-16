@@ -44,7 +44,7 @@ def test_A2_replayed_signature_is_rejected():
     sig, _ = sign_consent("did:parent:A", "some-other-consent")
     assert verify_signature("did:parent:A", "adv-1", sig) is False
     c = consent(); c.signature_data["did:parent:A"]["signature"] = sig
-    m = decide(c); assert m["VI"] is False and m["ALLOW"] is False
+    m = decide(c); assert m["VA"] is False and m["ALLOW"] is False    # the approval is not counted (decision D11)
 
 # A3 - the same guardian approves twice to reach the threshold
 def test_A3_duplicate_approval_does_not_reach_threshold():

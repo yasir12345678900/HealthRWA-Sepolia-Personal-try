@@ -524,7 +524,7 @@
     ],
     "state": "PENDING_SIGNATURE"
    },
-   "deny_code": null,
+   "deny_code": "APPROVAL-PENDING",
    "evidence": [
     "screens/S5-04_01_patient_created.png",
     "screens/S5-04_02_guardian_A_1of2.png",
@@ -562,7 +562,7 @@
      "VL"
     ]
    },
-   "deny_code": null,
+   "deny_code": "APPROVAL-PENDING",
    "evidence": [
     "screens/S5-05_01_guardian_selector_offers_only_G.png",
     "service/S5-05.json",
@@ -596,10 +596,10 @@
     "outcome": "REFUSED",
     "signature_verifies": false,
     "failed_checks_include": [
-     "VI"
+     "VA"
     ]
    },
-   "deny_code": null,
+   "deny_code": "APPROVAL-PENDING",
    "evidence": [
     "service/S5-06.json",
     "test: tests/test_adversarial.py::test_A2_replayed_signature_is_rejected",
@@ -776,7 +776,7 @@
     ],
     "forged_valid": 0
    },
-   "deny_code": null,
+   "deny_code": "IDENTITY-INVALID",
    "evidence": [
     "screens/S5-11_01_patient_clinician_without_credential.png",
     "screens/S5-11_02_guardian_D_revoked_credential_refused.png",
@@ -1021,7 +1021,7 @@
     ],
     "state": "NOT_STARTED"
    },
-   "deny_code": "PRE-VALIDITY",
+   "deny_code": "NOT-STARTED",
    "evidence": [
     "screens/S6-07_01_patient_created_future_start.png",
     "screens/S6-07_02_clinician_denied_pre_validity.png",
@@ -1098,7 +1098,7 @@
     ],
     "state": "PENDING_SIGNATURE"
    },
-   "deny_code": "POST-VALIDITY",
+   "deny_code": "APPROVAL-PENDING",
    "evidence": [
     "screens/S6-09_01_guardian_A_1of2.png",
     "screens/S6-09_02_clinician_denied_post_validity.png",
@@ -1362,7 +1362,7 @@
     ],
     "time_source": "block-timestamp"
    },
-   "deny_code": "PRE-VALIDITY",
+   "deny_code": "NOT-STARTED",
    "evidence": [
     "screens/S6-16_01_clinician_denied_pre_validity_again.png",
     "ledger: STATE_CHECK, DATA_ACCESS DENIED (deny_code PRE-VALIDITY, time_source block-timestamp)",
@@ -2217,7 +2217,7 @@
     ],
     "state": "ACTIVE"
    },
-   "deny_code": "PURPOSE-MISMATCH",
+   "deny_code": "REQUESTER-NOT-NAMED",
    "evidence": [
     "screens/CS-06_01_clinician_registrar_vi_failed.png",
     "screens/CS-06_02_clinician_registrar_denied.png",

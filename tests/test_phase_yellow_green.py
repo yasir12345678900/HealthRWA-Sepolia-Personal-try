@@ -40,7 +40,7 @@ def test_matrix_all_pass_and_each_dimension_can_fail():
     c = _signed(_consent()); c.token_id = None; assert evaluate_allow(c, "AU")["VL"] is False   # PENDING_TOKEN is not ACTIVE
     c = _signed(_consent()); c.purpose = "Marketing"; assert evaluate_allow(c, "AU")["VP"] is False
     c = _signed(_consent()); c.signature_data["did:parent:A"]["signature"] = "0x" + "11" * 65
-    assert evaluate_allow(c, "AU", verify_sig=verify_signature)["VI"] is False
+    assert evaluate_allow(c, "AU", verify_sig=verify_signature)["VA"] is False       # not counted (decision D11)
 
 
 def test_e2e_lifecycle_with_mocked_chain(monkeypatch):
@@ -61,6 +61,7 @@ def test_e2e_lifecycle_with_mocked_chain(monkeypatch):
     consent_db.save(c); assert evaluate_state(c) == "PENDING_SIGNATURE"
     for g in c.guardian_dids:
         sig, addr = sign_consent(g, c.consent_id); assert verify_signature(g, c.consent_id, sig); c.signatures.append(g)
+        c.signature_data[g] = {"signer": addr, "signature": sig}        # the approval as the screen records it, counted by VA
     r = bc.mint_consent(c); c.token_id = f"SBT-{r['token_id']}"; consent_db.update(c)
     assert audit_db.log("Blockchain", "SmartContract", "ONCHAIN_MINT", c.patient_did, c.consent_id, tx_hash=r["tx_hash"], block_number=1)["onchain"] is True
     assert evaluate_state(c) == "ACTIVE"

@@ -13,7 +13,8 @@ from database import audit_db, consent_db, db
 from services import (access_service, data_vault, identity_service, key_store, notification_service, release_service,
                       revocation_service)
 from services.data_vault import DataVault, CopyNotFoundError, ScopeError
-from services.identity_service import sign_consent
+from services.identity_service import sign_consent, sign_consent_v2
+from services import commitment_service
 from services.key_store import KeyStore, DecryptionError, KeyDestroyedError, KeyNotFoundError
 from services.release_service import release, GRANTED, DENIED
 from services.revocation_service import (revoke, complete_revocation, sign_revocation, verify_revocation_signature,
@@ -43,21 +44,24 @@ def accept(proof):
 
 
 def make_consent(guardians=None, **kw):
-    """An issued consent as the earlier steps leave it: approved by its guardians, token recorded, stored."""
+    """An issued consent as the earlier steps leave it: committed with its opening, approved by its guardians over the
+    commitment, token recorded, stored. The count of Algorithm 5.2 (decisions D10 and D11) verifies the approvals over
+    the commitment of the fields the record holds, so the fields of `kw` are set before the record is committed."""
     guardians = list(G if guardians is None else guardians)
     c = Consent(consent_id="rv-" + str(uuid.uuid4()), patient_did=PATIENT, requester_did=DOCTOR, guardian_dids=guardians,
                 purpose="Treatment", scope=["Observation", "Medication"], threshold=len(guardians),
                 start_date=(NOW - timedelta(days=1)).isoformat(), expiry_date=(NOW + timedelta(days=30)).isoformat(),
                 state="ACTIVE", token_id="SBT-41", patient_birth_date="2008-11-20")
-    for g in guardians:
-        sig, addr = sign_consent(g, c.consent_id)
-        c.signatures.append(g)
-        c.signature_data[g] = {"signer": addr, "signature": sig}
-    c.token_address, c.commitment = "0x" + "5a" * 20, "0x" + "c0" * 32
-    c.commitment_opening = {"blinding": "271828182845904523536028747135266249775724709369995"}
-    c.zk_secret = "314159265358979323846264338327950288419716939937510"
     for k, v in kw.items():
         setattr(c, k, v)
+    commitment_service.commit_consent(c)
+    for g in guardians:
+        sig, addr = sign_consent_v2(g, c.consent_id, c.commitment)
+        c.signatures.append(g)
+        c.signature_data[g] = {"scheme": "EIP-712", "version": 2, "signer": addr, "signature": sig}
+    if "token_address" not in kw:
+        c.token_address = "0x" + "5a" * 20
+    c.zk_secret = "314159265358979323846264338327950288419716939937510"
     consent_db.save(c)
     return c
 
@@ -337,9 +341,11 @@ def test_release_needs_a_verified_proof(vault, label, proof, verifier, reason):
     c = sealed_consent(vault)
     r = ask(c, vault, scope=["Observation", "Medication"], proof=proof, verify_proof=verifier)
     assert r["outcome"] == DENIED and r["allow"] is True and r["proof_verified"] is False      # the rule allowed, the proof did not hold
-    assert r["deny_code"] == "PROOF-INVALID" and reason in r["reason"] and r["data"] == {} and r["modules"] == []
+    assert r["deny_code"] == "PROOF-FAILED" and reason in r["reason"] and r["data"] == {} and r["modules"] == []
+    assert r["deny_codes"] == ["PROOF-FAILED"] and r["deny_reasons"] == {"PROOF-FAILED": r["reason"]}
     e = rows(c.consent_id, "DATA_ACCESS")[-1]
-    assert e["result"] == "DENIED" and e["metadata"]["deny_code"] == "PROOF-INVALID" and e["metadata"]["modules_released"] == []
+    assert e["result"] == "DENIED" and e["metadata"]["deny_code"] == "PROOF-FAILED" and e["metadata"]["modules_released"] == []
+    assert e["metadata"]["deny_reasons"] == r["deny_reasons"]
     assert e["metadata"]["zk_proof_verified"] is False and e["scope"] == ["Observation", "Medication"]
 
 
@@ -350,8 +356,8 @@ def test_release_needs_a_verified_proof(vault, label, proof, verifier, reason):
     ("another purpose than the consent purpose", dict(purpose="Research"), "PURPOSE-MISMATCH", "VP"),
     ("no declared purpose", dict(purpose=None), "PURPOSE-MISMATCH", "VP"),
     ("another context", dict(context="US"), "CONTEXT-MISMATCH", "VP"),
-    ("before the start of the window", dict(now=NOW - timedelta(days=2)), "PRE-VALIDITY", "VT"),
-    ("after the expiry, where the state code is reported", dict(now=NOW + timedelta(days=31)), "EXPIRED", "VT")])
+    ("before the start of the window, where the state code stands first", dict(now=NOW - timedelta(days=2)), "NOT-STARTED", "VT"),
+    ("after the expiry, where the state code stands first", dict(now=NOW + timedelta(days=31)), "EXPIRED", "VT")])
 def test_release_denied_with_the_deny_code_of_the_failed_check(vault, label, request_kw, code, failed):
     c = sealed_consent(vault)
     opened, verified = [], []
@@ -372,21 +378,30 @@ def test_release_denied_with_the_deny_code_of_the_failed_check(vault, label, req
 
 def test_release_refuses_a_requester_the_consent_does_not_name(vault):
     c = sealed_consent(vault)
-    # the research registrar asks for Procedure records for a study (Event 2 of the case study)
+    # the research registrar asks for Procedure records for a study (Event 2 of the case study): he holds a valid
+    # credential and is not the clinician the consent names, and that code stands first (decision D11)
     r = ask(c, vault, requester=REGISTRAR, scope=["Procedure"], purpose="Research")
     assert r["outcome"] == DENIED and r["decision"]["VI"] is False and r["decision"]["VP"] is False
-    assert r["deny_code"] == "PURPOSE-MISMATCH"                         # the policy reason that is reported
-    assert {"IDENTITY-INVALID", "PURPOSE-MISMATCH", "OUT-OF-SCOPE"} <= set(r["deny_codes"]) and r["data"] == {}
+    assert r["deny_code"] == "REQUESTER-NOT-NAMED"
+    assert r["deny_codes"] == ["REQUESTER-NOT-NAMED", "PURPOSE-MISMATCH", "OUT-OF-SCOPE"] and r["data"] == {}
     e = rows(c.consent_id, "DATA_ACCESS")[-1]
     assert (e["result"], e["actor_did"], e["purpose"], e["scope"]) == ("DENIED", REGISTRAR, "Research", ["Procedure"])
-    # a request in scope and with the consent purpose is refused as well, because VI fails
-    for requester in (REGISTRAR, "did:hospital:999", "", None):
+    assert e["metadata"]["deny_codes"] == r["deny_codes"] and e["metadata"]["deny_reasons"] == {}
+    # a request in scope and with the consent purpose is refused as well, because VI fails: a requester who proves no
+    # identity gets the identity code, with the reason beside it, and is not compared with the name the consent holds
+    r = ask(c, vault, requester=REGISTRAR)
+    assert r["outcome"] == DENIED and r["decision"]["VI"] is False and r["deny_codes"] == ["REQUESTER-NOT-NAMED"]
+    for requester in ("did:hospital:999", "", None):
         r = ask(c, vault, requester=requester)
-        assert r["outcome"] == DENIED and r["decision"]["VI"] is False and r["deny_code"] == "IDENTITY-INVALID" and r["data"] == {}
-    # an approval that does not verify fails VI too: the release checks the approvals unless it is told not to
+        assert r["outcome"] == DENIED and r["decision"]["VI"] is False and r["deny_codes"] == ["IDENTITY-INVALID"] and r["data"] == {}
+        assert r["deny_reasons"] == {"IDENTITY-INVALID": "the requester holds no valid clinician credential"}
+    # an approval that does not verify is not counted by VA (the count of Algorithm 5.2, decisions D10 and D11): the
+    # consent reads PENDING_SIGNATURE, VI holds, and no caller can switch the count off
     c.signature_data[G[0]]["signature"] = "0x" + "11" * 65
-    assert ask(c, vault)["deny_code"] == "IDENTITY-INVALID"
-    assert ask(c, vault, verify_sig=False)["outcome"] == GRANTED
+    r = ask(c, vault)
+    assert (r["decision"]["VI"], r["decision"]["VA"], r["state"]) == (True, False, "PENDING_SIGNATURE")
+    assert r["deny_codes"] == ["APPROVAL-PENDING", "NOT-ISSUED"] and r["deny_reasons"] == {"APPROVAL-PENDING": "APPROVAL-NOT-VERIFIED"}
+    assert ask(c, vault, verify_sig=False)["outcome"] == DENIED and ask(c, vault, verify_sig=False)["deny_code"] == "APPROVAL-PENDING"
 
 
 def test_release_gives_the_declared_purpose_and_scope_to_the_decision_function(vault, monkeypatch):
@@ -420,7 +435,7 @@ def test_release_gives_the_declared_purpose_and_scope_to_the_decision_function(v
     r = ask(c, vault, scope=["Medication"])
     assert r["outcome"] == GRANTED and r["data"] == {"Medication": RECORD["Medication"]} and r["decision"]["DENY"] == []
     assert seen[-1] == {"requester": DOCTOR, "purpose": "Treatment", "scope": ["Medication"], "context": "AU", "now": NOW,
-                        "verify_sig": identity_service.verify_signature}
+                        "verify_sig": None}                              # the count of Algorithm 5.2 checks the approvals (D11)
     # no purpose and no scope reach the function as an empty purpose and an empty scope, never as "not given"
     r = ask(c, vault, scope=None, purpose=None)
     assert (seen[-1]["purpose"], seen[-1]["scope"]) == ("", [])
@@ -893,10 +908,14 @@ def test_failed_onchain_revoke_does_not_block_the_withdrawal(vault):
 def test_revoked_consent_releases_nothing_even_if_its_record_is_changed_back(vault):
     c = sealed_consent(vault)
     revoke(c, PATIENT, signed(PATIENT, c), now=NOW, onchain_revoke=NO_CHAIN, vault=vault)
-    # the record is set back to a live consent, by an error or by an operator
+    # the record is set back to a live consent, by an error or by an operator. The count of Algorithm 5.2 refuses the
+    # record first (decisions D10 and D11): the completed revocation deleted the commitment c and its opening, so the
+    # approvals given over c verify no more, VA fails and the consent reads as one that was never issued. Before the
+    # table the refusal came from the copy step, whose keys are destroyed; that step still holds (below)
     c.revoked, c.state, c.token_id, c.revoked_at, c.revoked_by = False, "ACTIVE", "SBT-41", None, None
     r = ask(c, vault, scope=c.scope, source=source)
-    assert r["outcome"] == DENIED and r["deny_code"] == "REVOKED" and r["data"] == {}
+    assert r["outcome"] == DENIED and r["deny_codes"] == ["APPROVAL-PENDING", "NOT-ISSUED"] and r["data"] == {}
+    assert r["deny_reasons"] == {"APPROVAL-PENDING": "APPROVAL-NOT-VERIFIED"} and r["state"] == "PENDING_SIGNATURE"
     assert not vault.has_copy(c.consent_id) and not vault.key_store.has_key(c.consent_id)      # no new copy and no new key
     with pytest.raises(KeyDestroyedError):
         vault.seal_from_source(c, source)
@@ -946,7 +965,8 @@ def test_case_study_request_refusal_and_withdrawal(vault):
     assert event_1["data"] == {"Observation": RECORD["Observation"], "Medication": RECORD["Medication"]}
     # Event 2: the research registrar requests Procedure records for a study
     event_2 = ask(c, vault, requester=REGISTRAR, scope=["Procedure"], purpose="Research")
-    assert event_2["outcome"] == DENIED and event_2["deny_code"] == "PURPOSE-MISMATCH" and event_2["data"] == {}
+    assert event_2["outcome"] == DENIED and event_2["deny_code"] == "REQUESTER-NOT-NAMED" and event_2["data"] == {}
+    assert event_2["deny_codes"] == ["REQUESTER-NOT-NAMED", "PURPOSE-MISMATCH", "OUT-OF-SCOPE"]      # decision D11
     assert rows(c.consent_id, "DATA_ACCESS")[-1]["result"] == "DENIED"
     # Event 4: the patient revokes, alone
     delivered = []
