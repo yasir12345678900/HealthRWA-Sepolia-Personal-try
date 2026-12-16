@@ -2,7 +2,7 @@
 Consent Creation for HALAH
 History Access Link for Authorised Healthcare Version 1
 Authors: Charles, Yasir, Daniel, Kejia, Yasmin, Farookh
-Date: 2026-06-10, 2026-08-02, 2026-11-11
+Date: 2026-06-10, 2026-08-02, 2026-11-11, 2026-12-16
 '''
 
 # import uuid
@@ -56,7 +56,8 @@ def create_consent(
     context: the policy context of the consent (the two-letter jurisdiction code). None keeps the default of
     the consent model.
     patient_birth_date: date of birth (ISO string or date), from which the capacity transition at the age of
-    majority is scheduled. It is stored as YYYY-MM-DD.
+    majority is scheduled. It is stored as YYYY-MM-DD. The Patient screen passes the date that the guardians'
+    credentials give (birth_date_from_credentials) and no typed date.
     patient_address: the wallet address of the patient (decision D3). The patient keeps the identifier of the record,
     and the patient's signatures (a revocation, the re-issue at majority) must recover to this address. It is stored
     in its checksum form.
@@ -110,3 +111,38 @@ def create_consent(
             raise ValueError("the patient's wallet address must be an Ethereum address (0x and 40 hexadecimal digits)")
         consent.patient_address = to_checksum_address(patient_address)
     return consent
+
+
+def birth_date_from_credentials(patient, guardians, guardian_claims):
+    """Chapter 6 point 11(b) (decision D7): the date of birth of the patient is taken from a credential, and it is
+    required whenever the guardian set G is not the patient alone. The guardian credential carries the date of birth of
+    each ward beside the ward (the claim wardBirthDates, signed with the credential). `guardian_claims` maps each
+    guardian of G to the claims of its credential as Algorithm 5.1 returns them (identity_service.verify_identity,
+    IdentityResult.claims, read with identity_service.credential_claims); call it with the guardians of G verified for
+    this patient (line 18). Returns the date as YYYY-MM-DD, the date the consent record keeps and from which the
+    transition at majority is scheduled, or None when G is the patient alone.
+    Raises ValueError, and the consent is not created, when no credential of G gives the date of birth of the patient,
+    or when the credentials of G give different dates for the patient."""
+    guardians = list(guardians or [])
+    if guardians == [patient]:
+        return None
+    given = {}
+    for guardian in guardians:
+        if guardian == patient:
+            continue
+        dates = ((guardian_claims or {}).get(guardian) or {}).get("wardBirthDates") or {}
+        born = dates.get(patient) if isinstance(dates, dict) else None
+        if born is None:
+            continue
+        try:
+            given[guardian] = datetime.strptime(str(born), "%Y-%m-%d").date().isoformat()
+        except ValueError:
+            raise ValueError(f"the credential of {guardian} gives a date of birth that is not a date: {born!r}") from None
+    if not given:
+        raise ValueError("no guardian credential gives the date of birth of this patient. A consent whose guardian set "
+                         "is not the patient alone needs it, from the guardian credential, for the transition at "
+                         "majority")
+    if len(set(given.values())) > 1:
+        raise ValueError("the guardians' credentials give different dates of birth for this patient ("
+                         + ", ".join(f"{g}: {d}" for g, d in given.items()) + ")")
+    return next(iter(given.values()))

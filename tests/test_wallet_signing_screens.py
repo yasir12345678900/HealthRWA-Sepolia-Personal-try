@@ -70,14 +70,15 @@ def test_patient_form_with_a_chain_configured_requires_wallet_identifiers_and_th
     identifiers of wallets, and the patient's wallet address is required. Nothing is created until both hold."""
     from database import consent_db
     from services import identity_service as ids
-    from tools.issue_demo_credentials import LAYAN
+    from tools.issue_demo_credentials import BIRTH_DATES, LAYAN
     father, mother, doctor = (did_key(wallet(n)) for n in ("Mr Faisal", "Mrs Huda", "Dr Mitchell"))
     with open(ids.CREDENTIALS_PATH, encoding="utf-8") as f:
         data = json.load(f)
     path = tmp_path / "credentials.json"
+    born = {LAYAN: BIRTH_DATES[LAYAN]}                    # her date of birth, carried beside her (Chapter 6 point 11(b))
     path.write_text(json.dumps(dict(data, credentials=data["credentials"] + [
-        ids.issue_credential(father, "guardian", guardian_of=[LAYAN]),
-        ids.issue_credential(mother, "guardian", guardian_of=[LAYAN]),
+        ids.issue_credential(father, "guardian", guardian_of=[LAYAN], ward_birth_dates=born),
+        ids.issue_credential(mother, "guardian", guardian_of=[LAYAN], ward_birth_dates=born),
         ids.issue_credential(doctor, "doctor", "Hospital 001", context="AU")])), encoding="utf-8")
     monkeypatch.setattr(ids, "CREDENTIALS_PATH", str(path))
     layan = wallet("Layan").address

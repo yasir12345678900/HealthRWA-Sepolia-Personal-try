@@ -4,8 +4,13 @@ Writes data/credentials/demo_credentials.json. The demo issuer key is derived fr
 services/identity_service.py, DEMO ISSUER MODEL), so the output is the same every time.
 Each guardian credential names its wards (the claim guardianOf): the patients of the case study and of the final run
 whose guardian it is. Algorithm 5.1 checks the ward against the patient of the consent (line 18), so a guardian of
-another child is refused. Each clinician credential carries the context of its requests (the claim context), and the
-credential of the clinician of the case study names the patients she treats (the claim treatingClinicianOf).
+another child is refused. Beside each ward whose date of birth is known the credential carries that date (the claim
+wardBirthDates): the consent of a minor takes the date of birth from the guardians' credentials, and is not created
+without it (Chapter 6 point 11(b), decision D7). Each clinician credential carries the context of its requests (the
+claim context), and the credential of the clinician of the case study names the patients she treats (the claim
+treatingClinicianOf). Two clinicians serve later scenarios: one whose credential is issued for US (Chapter 6 point 4,
+a requester whose credential is issued for US declaring AU) and a second clinician who treats the scenario patient
+(decision D33, the second clinician of the linkage measurement).
 
 Decision D3: the guardians and the clinicians sign with keys held in their own wallets, under did:key identifiers made
 from the public keys of the wallets (the wallet identifier in the sidebar of the application shows the did:key of a
@@ -21,6 +26,14 @@ LAYAN = "did:patient:fe621c76-a591-b7be-5668-b77f00240d82"              # the pa
 SCENARIOS = "did:patient:5f01f823-c8e8-9e40-c911-54b7b1ad843a"          # the patient of the scenario consents of Chapters 5 to 7
 TRANSITION = "did:patient:cba958fc-9355-f095-bf77-d56a20511339"         # the patient of the transition scenario
 
+# patient -> date of birth, carried beside the ward in the guardian credentials (the claim wardBirthDates). Each date is
+# one the build already uses for that patient; none is made up here.
+BIRTH_DATES = {LAYAN: "2010-03-14",      # the case study: sixteen at her consent, eighteen on 14 March 2028
+                                         # (tests/test_triggers_capacity.py, BORN)
+               SCENARIOS: "2012-05-04"}  # the minor of consent KGR, scenario S6-02 (tools/final_run_scenarios.json)
+# TRANSITION has no date: the scenario list gives its date only relative to the time of the run (eighteen on the day
+# after the trusted time), so no credential can carry it before the run. Its consent is refused until one does.
+
 # guardian -> the patients it is the guardian of
 GUARDIANS = [("did:parent:A", [LAYAN, SCENARIOS, TRANSITION]),           # Mr Faisal
              ("did:parent:B", [LAYAN, SCENARIOS, TRANSITION]),           # Mrs Huda
@@ -30,12 +43,23 @@ GUARDIANS = [("did:parent:A", [LAYAN, SCENARIOS, TRANSITION]),           # Mr Fa
 # clinician -> organisation, the context of its requests, the patients it treats (None: no treating-clinician claim)
 DOCTORS = [("did:hospital:001", "Hospital 001", "AU", [LAYAN, SCENARIOS, TRANSITION]),     # Dr Mitchell
            ("did:hospital:002", "Hospital 002", "AU", None),                              # the research registrar
-           ("did:hospital:003", "Hospital 003", "AU", None)]
+           ("did:hospital:003", "Hospital 003", "AU", None),
+           # a credential issued for US (Chapter 6 point 4). It treats the scenario patient, so that a request of this
+           # clinician declaring AU is refused for the context of its credential alone
+           ("did:hospital:004", "Hospital 004", "US", [SCENARIOS]),
+           # the second clinician who treats the scenario patient (decision D33)
+           ("did:hospital:005", "Hospital 005", "AU", [SCENARIOS])]
+
+
+def _guardian(subject, wards):
+    """The credential of a guardian: its wards, and the date of birth of each ward that has one."""
+    return issue_credential(subject, "guardian", guardian_of=wards,
+                            ward_birth_dates={w: BIRTH_DATES[w] for w in wards if w in BIRTH_DATES})
 
 
 def demo_credentials():
     """The demonstration credentials, in the order of the file."""
-    return [issue_credential(g, "guardian", guardian_of=wards) for g, wards in GUARDIANS] + \
+    return [_guardian(g, wards) for g, wards in GUARDIANS] + \
            [issue_credential(d, "doctor", org, context=context, treating_clinician_of=treats) for d, org, context, treats in DOCTORS]
 
 
@@ -56,7 +80,7 @@ def wallet_credentials(wallets):
                 raise ValueError
         except Exception:
             raise ValueError(f"the wallet of {party} is not the did:key of a secp256k1 key: {did!r}") from None
-    return [issue_credential(wallets[g], "guardian", guardian_of=wards) for g, wards in GUARDIANS if g in wallets] + \
+    return [_guardian(wallets[g], wards) for g, wards in GUARDIANS if g in wallets] + \
            [issue_credential(wallets[d], "doctor", org, context=context, treating_clinician_of=treats)
             for d, org, context, treats in DOCTORS if d in wallets]
 

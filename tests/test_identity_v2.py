@@ -4,7 +4,7 @@ line that can refuse, the credential status list signed by the issuer, and the E
 the consent commitment with wallet-held addresses. Everything runs offline. The wallets are fixed test keys, and every
 test reads and writes its own status list file."""
 import base64, copy, gzip, json, pytest, tracemalloc
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from functools import partial
 from eth_account import Account
 from eth_keys import keys
@@ -266,7 +266,8 @@ def test_evidence_is_recorded_before_valid_is_returned():
     assert e["checked_at"] == "2026-11-11T09:00:00" and e["verification_method"] == "did:parent:A#key-1"
     assert e["key_address"] == ids.guardian_address("did:parent:A")
     # without the patient of a consent the evidence names no ward: the wards of the credential stay in the result
-    assert e["claims"] == {"role": "guardian", "organisation": "", "context": None, "treatingClinicianOf": [], "guardianOf": []}
+    assert e["claims"] == {"role": "guardian", "organisation": "", "context": None, "treatingClinicianOf": [], "guardianOf": [],
+                           "wardBirthDates": {}}
     assert r.claims["guardianOf"] == ids.get_credential("did:parent:A")["credentialSubject"]["guardianOf"]
     assert e["status_list"] == status.default_list_id(ids.ISSUER_DID) and e["status_sequence"] == 0
     assert json.loads(json.dumps(e)) == e                                                # the evidence can be stored as it is
@@ -361,17 +362,80 @@ def test_claims_are_checked_when_they_are_issued():
     assert ids.issue_credential("did:parent:A", "guardian", guardian_of=[])["credentialSubject"]["guardianOf"] == []
 
 
+def test_date_of_birth_is_signed_beside_the_ward_and_an_old_credential_still_verifies():
+    """Chapter 6 point 11(b) (decision D7): the guardian credential carries the date of birth of each ward beside the
+    ward, signed with the credential, and Algorithm 5.1 returns it through credential_claims."""
+    guardian = ids.issue_credential("did:parent:A", "guardian", guardian_of=[LAYAN, OTHER_CHILD],
+                                    ward_birth_dates={OTHER_CHILD: "2012-05-04", LAYAN: date(2010, 3, 14)})
+    assert guardian["credentialSubject"]["wardBirthDates"] == [{"id": LAYAN, "birthDate": "2010-03-14"},   # in the order
+                                                               {"id": OTHER_CHILD, "birthDate": "2012-05-04"}]   # of the wards
+    assert ids.check_credential("did:parent:A", credential=guardian)["VALID"] is True
+    assert ids.credential_claims(guardian)["wardBirthDates"] == {LAYAN: "2010-03-14", OTHER_CHILD: "2012-05-04"}
+    r = verify_identity("did:parent:A", role="guardian", credential=guardian, patient=LAYAN)
+    assert r.valid is True and r.claims["wardBirthDates"] == {LAYAN: "2010-03-14", OTHER_CHILD: "2012-05-04"}
+    assert r.evidence["claims"]["wardBirthDates"] == {LAYAN: "2010-03-14"}      # the ledger of Layan names her date alone
+    assert verify_identity("did:parent:A", role="guardian", credential=guardian).evidence["claims"]["wardBirthDates"] == {}
+
+    def changed(dates):
+        out = copy.deepcopy(guardian)
+        if dates is None:
+            out["credentialSubject"].pop("wardBirthDates")
+        else:
+            out["credentialSubject"]["wardBirthDates"] = dates
+        return out
+    first, second = guardian["credentialSubject"]["wardBirthDates"]
+    for dates in ([dict(first, birthDate="2010-03-15"), second],          # a date changed
+                  [dict(first, id=OTHER_CHILD), dict(second, id=LAYAN)],  # the dates swapped between the wards
+                  [second, first],                                        # the entries reordered
+                  [first],                                                # a date removed
+                  [first, second, {"id": "did:patient:x", "birthDate": "2010-01-01"}],     # a date added
+                  None,                                                   # the claim removed
+                  [dict(first, note="x"), second],                        # an entry with another key
+                  [first, first],                                         # a ward twice
+                  {LAYAN: "2010-03-14"},                                  # not a list
+                  [{"id": LAYAN, "birthDate": 20100314}]):                # not a date string
+        assert ids.check_credential("did:parent:A", credential=changed(dates))["Sig_VC"] is False, dates
+        assert verify_identity("did:parent:A", credential=changed(dates)).reason == R.CREDENTIAL_SIGNATURE_INVALID
+    # a credential with the wards and no date, the form before the dates existed, still verifies, and gives no date
+    old = ids.issue_credential("did:parent:A", "guardian", guardian_of=[LAYAN, OTHER_CHILD])
+    assert "wardBirthDates" not in old["credentialSubject"] and verify_identity("did:parent:A", credential=old).valid is True
+    assert ids.credential_claims(old)["wardBirthDates"] == {}
+    added = copy.deepcopy(old)
+    added["credentialSubject"]["wardBirthDates"] = [{"id": LAYAN, "birthDate": "2010-03-14"}]          # added later
+    assert ids.check_credential("did:parent:A", credential=added)["Sig_VC"] is False
+    # the dates, the other claims and the status entry are signed together
+    both = ids.issue_credential("did:parent:A", "guardian", guardian_of=[LAYAN], ward_birth_dates={LAYAN: "2010-03-14"},
+                                status_index=11)
+    assert verify_identity("did:parent:A", role="guardian", credential=both, patient=LAYAN).valid is True
+    assert ids.check_credential("did:parent:A", credential={k: v for k, v in both.items() if k != "credentialStatus"})["Sig_VC"] is False
+
+
+def test_dates_of_birth_are_checked_when_they_are_issued():
+    for wards, dates in (([LAYAN], {OTHER_CHILD: "2012-05-04"}),           # a patient the credential does not name
+                         (None, {LAYAN: "2010-03-14"}),                    # no wards at all
+                         ([LAYAN], [(LAYAN, "2010-03-14")]),               # not a mapping
+                         ([LAYAN], {LAYAN: "2010-3-14"}), ([LAYAN], {LAYAN: "2010-02-30"}), ([LAYAN], {LAYAN: "14/03/2010"}),
+                         ([LAYAN], {LAYAN: "2010-03-14T00:00:00"}), ([LAYAN], {LAYAN: 20100314}),
+                         ([LAYAN], {LAYAN: datetime(2010, 3, 14)}), ([LAYAN], {LAYAN: None})):
+        with pytest.raises(ValueError):
+            ids.issue_credential("did:parent:A", "guardian", guardian_of=wards, ward_birth_dates=dates)
+    # a ward without a date is allowed: the credential carries the dates it knows
+    some = ids.issue_credential("did:parent:A", "guardian", guardian_of=[LAYAN, OTHER_CHILD], ward_birth_dates={LAYAN: "2010-03-14"})
+    assert ids.credential_claims(some)["wardBirthDates"] == {LAYAN: "2010-03-14"}
+
+
 def test_algorithm_5_1_returns_the_claims_beside_the_role_and_the_organisation():
     doctor = ids.issue_credential("did:hospital:001", "doctor", "Hospital 001", context="AU", treating_clinician_of=[LAYAN])
     r = verify_identity("did:hospital:001", role="doctor", credential=doctor)
     assert r.claims == {"role": "doctor", "organisation": "Hospital 001", "context": "AU", "guardianOf": [],
-                        "treatingClinicianOf": [LAYAN]}
+                        "treatingClinicianOf": [LAYAN], "wardBirthDates": {}}
     assert json.loads(json.dumps(r.as_dict()))["claims"] == r.claims
     assert r.evidence["claims"] == dict(r.claims, treatingClinicianOf=[])          # the evidence names no patient without one
     mine = verify_identity("did:hospital:001", role="doctor", credential=doctor, patient=LAYAN)
     assert mine.valid is True and mine.evidence["claims"] == r.claims             # the patient of C, when the claim names it
     old = verify_identity("did:hospital:001", role="doctor", credential=ids.issue_credential("did:hospital:001", "doctor", "Hospital 001"))
-    assert old.claims == {"role": "doctor", "organisation": "Hospital 001", "context": None, "guardianOf": [], "treatingClinicianOf": []}
+    assert old.claims == {"role": "doctor", "organisation": "Hospital 001", "context": None, "guardianOf": [], "treatingClinicianOf": [],
+                          "wardBirthDates": {}}
     assert "Ward_match" not in r.checks and "Ward_match" not in old.checks         # line 18 checks a ward for a guardian only
 
 
@@ -389,8 +453,10 @@ def test_the_ledger_of_one_patient_names_no_other_patient_of_a_guardian_or_a_cli
     assert a.valid is True and m.valid is True
     assert set(others) <= set(a.claims["guardianOf"]) and set(others) <= set(m.claims["treatingClinicianOf"])   # in the result
     assert guardian["patient_did"] == LAYAN and guardian["metadata"]["claims"]["guardianOf"] == [LAYAN]
+    assert SCENARIOS in a.claims["wardBirthDates"]                                  # another ward's date, in the result
+    assert guardian["metadata"]["claims"]["wardBirthDates"] == {LAYAN: a.claims["wardBirthDates"][LAYAN]}  # her date alone
     assert clinician["metadata"]["claims"] == {"role": "doctor", "organisation": "Hospital 001", "context": "AU",
-                                               "guardianOf": [], "treatingClinicianOf": [LAYAN]}
+                                               "guardianOf": [], "treatingClinicianOf": [LAYAN], "wardBirthDates": {}}
     for row in (guardian, clinician):
         assert not any(p in json.dumps(row) for p in others)                       # nowhere in the row
     # a claim that does not name the patient of C is recorded empty, and a request without a patient names none
@@ -442,6 +508,29 @@ def test_demonstration_credentials_name_the_wards_and_the_context_of_the_case_st
     assert all(ids.credential_claims(c)["context"] is None for c in store.values() if c["credentialSubject"]["role"] == "guardian")
 
 
+def test_demonstration_credentials_carry_the_dates_of_birth_and_the_clinicians_of_later_scenarios():
+    """The re-issue of decision D7: the dates of birth beside the wards, each taken from what the build already uses
+    for that patient, and two clinicians for later scenarios (Chapter 6 point 4 and decision D33). The identifiers and
+    the issuer key of before are kept."""
+    from tools.issue_demo_credentials import BIRTH_DATES, SCENARIOS, TRANSITION
+    store = ids.load_credentials()
+    assert BIRTH_DATES == {LAYAN: "2010-03-14", SCENARIOS: "2012-05-04"}     # the transition patient has none yet
+    assert SCENARIOS == OTHER_CHILD and ids.TRUSTED_ISSUERS[ids.ISSUER_DID] == "0xB2Af7F4a0f03B9A04fb901CA6E3b07A1f5df0E5D"
+    for parent in ("did:parent:A", "did:parent:B"):
+        r = verify_identity(parent, role="guardian", patient=LAYAN)
+        assert r.valid is True and r.claims["wardBirthDates"] == {LAYAN: "2010-03-14", SCENARIOS: "2012-05-04"}
+        assert TRANSITION in r.claims["guardianOf"] and TRANSITION not in r.claims["wardBirthDates"]
+    for g in ("did:parent:C", "did:parent:D", "did:parent:E"):
+        assert verify_identity(g, role="guardian", patient=SCENARIOS).claims["wardBirthDates"] == {SCENARIOS: "2012-05-04"}
+    # every identifier of before is still there, and two clinicians are added
+    assert set(store) == {f"did:parent:{x}" for x in "ABCDE"} | {f"did:hospital:00{n}" for n in range(1, 6)}
+    us = verify_identity("did:hospital:004", role="doctor", patient=SCENARIOS)     # issued for US (Chapter 6 point 4)
+    assert us.valid is True and us.claims["context"] == "US" and us.claims["treatingClinicianOf"] == [SCENARIOS]
+    second = verify_identity("did:hospital:005", role="doctor", patient=SCENARIOS)  # the second clinician (D33)
+    assert second.valid is True and second.claims["context"] == "AU" and second.claims["treatingClinicianOf"] == [SCENARIOS]
+    assert all(ids.credential_claims(c)["wardBirthDates"] == {} for c in store.values() if c["credentialSubject"]["role"] == "doctor")
+
+
 # ---------------------------------------------------------------------------
 # Credential status list
 # ---------------------------------------------------------------------------
@@ -477,7 +566,7 @@ def test_status_list_encoding_follows_the_bitstring_recommendation(status_store)
 
 def test_nothing_is_revoked_until_the_issuer_publishes_a_list(status_store):
     creds = list(ids.load_credentials().values())
-    assert len(creds) == 8 and len({status.status_entry(c) for c in creds}) == 8        # no two demonstration credentials share a position
+    assert len(creds) == 10 and len({status.status_entry(c) for c in creds}) == 10      # no two demonstration credentials share a position
     assert all(status.is_revoked(c) is False for c in creds) and not status_store.exists()
     first = status.current_status_list(ids.ISSUER_DID)
     assert first["sequence"] == 0 and first["issuer"] == ids.ISSUER_DID and status.verify_status_list(first) == EMPTY
@@ -597,8 +686,9 @@ def test_status_entry_is_signed_with_the_credential(status_store):
     assert verify_identity(did, role="guardian").valid is True                           # the stored credential has its own position
     with pytest.raises(ValueError):
         ids.issue_credential(did, "guardian", status_index=status.LIST_SIZE)
-    wards = ids.get_credential("did:parent:A")["credentialSubject"]["guardianOf"]
-    plain = ids.issue_credential("did:parent:A", "guardian", guardian_of=wards)         # without a position nothing changes
+    stored = ids.get_credential("did:parent:A")
+    plain = ids.issue_credential("did:parent:A", "guardian", guardian_of=stored["credentialSubject"]["guardianOf"],
+                                 ward_birth_dates=ids.credential_claims(stored)["wardBirthDates"])   # without a position nothing changes
     assert plain == ids.get_credential("did:parent:A") and "credentialStatus" not in plain
 
 

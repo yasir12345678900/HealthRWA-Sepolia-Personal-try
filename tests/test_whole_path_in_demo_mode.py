@@ -9,6 +9,7 @@ In demo mode the time is the server clock and every row that names its source sa
 local ledger, the proof is checked locally, no row carries a transaction, and a deny code field holds one of the nine
 codes of Section 6.3.1 or nothing."""
 import os
+from datetime import datetime, timedelta
 import pytest
 from request_signing import sign_on_screen, sign_steps, submit_signed
 
@@ -105,7 +106,9 @@ def test_one_consent_from_the_patient_form_to_the_auditor_screen_in_demo_mode(ap
     from services import blockchain_service as bc, data_vault, notification_service
     assert not bc.onchain_enabled()                                   # no chain is configured: demo mode
     patient = repository.SyntheaRepository(os.path.join(ROOT, "data", "synthea")).get_patient_dids()["DID"].tolist()[100]
-    guardian_of(patient)                                              # the guardians of G name the patient (line 18)
+    # the guardians of G name the patient (line 18), and their credentials give her date of birth beside her (Chapter 6
+    # point 11(b)): a child of ten, so her transition at majority is scheduled when the consent is created
+    guardian_of(patient, born=(datetime.now() - timedelta(days=3653)).date().isoformat())
     treating_clinician_of(patient, clinicians=(CLINICIAN, REGISTRAR))       # both treat her (D8): the registrar fails VI alone
 
     # ---- Patient: the form ----
@@ -192,7 +195,7 @@ def test_one_consent_from_the_patient_form_to_the_auditor_screen_in_demo_mode(ap
 
     # ---- the ledger of the consent, as the screens wrote it ----
     rows = _rows(cid)
-    assert [e["action"] for e in rows[:2]] == ["CREATE_CONSENT", "IDENTITY_VERIFICATION"]
+    assert [e["action"] for e in rows[:3]] == ["CREATE_CONSENT", "SCHEDULE_TRANSITION", "IDENTITY_VERIFICATION"]
     assert [(e["result"], e["metadata"]["deny_code"]) for e in rows if e["action"] == "DATA_ACCESS"] == [
         ("DENIED", None), ("GRANTED", None), ("DENIED", "OUT-OF-SCOPE"), ("DENIED", "OUT-OF-SCOPE"), ("DENIED", None),
         ("DENIED", "REVOKED")]

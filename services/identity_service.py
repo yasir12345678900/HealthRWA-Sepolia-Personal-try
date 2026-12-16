@@ -16,11 +16,13 @@ verify_identity(did, role=None, now=None, patient=None)
 record_verification(result, record)    -> line 21 for a verification made without `record`, once the caller knows that
                                           it enters the ledger (a signed access request)
 credential_claims(credential)         -> the claims beside role and organisation: guardianOf (the patients a guardian
-                                          is the guardian of), context (the jurisdiction code of a clinician) and
-                                          treatingClinicianOf (the patients a clinician treats), signed with the credential
-evidence_claims(claims, patient=None)  -> the claims as the evidence of line 21 keeps them: of guardianOf and
-                                          treatingClinicianOf only the patient of the consent, so the ledger of one
-                                          patient does not name the other patients of a guardian or a clinician
+                                          is the guardian of), wardBirthDates (the date of birth of each ward, beside the
+                                          ward), context (the jurisdiction code of a clinician) and treatingClinicianOf
+                                          (the patients a clinician treats), signed with the credential
+evidence_claims(claims, patient=None)  -> the claims as the evidence of line 21 keeps them: of guardianOf,
+                                          wardBirthDates and treatingClinicianOf only the patient of the consent, so the
+                                          ledger of one patient does not name the other patients of a guardian or a
+                                          clinician
 guardian_address(did) | sign_consent(did, consent_id) -> (sig, addr)
 verify_signature(did, consent_id, signature) -> bool  (ecrecover of typed data == guardian address)
 sign_consent_v2(did, consent_id, commitment) -> (sig, addr)
@@ -66,8 +68,9 @@ DEMO ISSUER MODEL: the credentials in data/credentials/demo_credentials.json are
 derived from a fixed tag (tools/issue_demo_credentials.py). In production the issuer signs with its own key and the
 verifier only needs the issuer's registered address (TRUSTED_ISSUERS). Like the guardian demo keys, the demo issuer
 key can be reproduced from the source, so the credential check demonstrates the verification, not the secrecy of the
-issuer key. The claims guardianOf, context and treatingClinicianOf are attested by the same issuer, so the relationship
-of a guardian to a patient and of a clinician to a patient rests on that issuer. DID resolution is implemented for the
+issuer key. The claims guardianOf, wardBirthDates, context and treatingClinicianOf are attested by the same issuer, so
+the relationship of a guardian to a patient, the date of birth of a patient and the relationship of a clinician to a
+patient rest on that issuer. DID resolution is implemented for the
 did:key method, and the demonstration identifiers resolve through a local resolver. A guardian shows control of a
 wallet key through the approval signature, and a requester through the signature of each access request: the key of a
 did:key requester is the key of its identifier, and a demonstration identifier has the derived demonstration key, which
@@ -76,7 +79,7 @@ only demo mode and the test harness accept.
 import json
 import os
 import re
-from datetime import datetime
+from datetime import date, datetime
 from eth_account import Account
 from eth_account.messages import encode_typed_data
 from web3 import Web3
@@ -139,16 +142,49 @@ CRED_STATUS_TYPES = {"Credential": CRED_TYPES["Credential"] + CRED_STATUS_FIELDS
 #   guardianOf           the patients the subject is the guardian of (Algorithm 5.1, line 18: guardian of this patient)
 #   context              the jurisdiction code of a clinician, the context its requests are made in
 #   treatingClinicianOf  the patients the clinician treats (an attested claim for the purpose Treatment)
-# A credential that carries any of them signs all three in a second typed form, the same way as the status entry,
-# so a claim cannot be added, changed or removed after issue. A credential without them is signed exactly as before.
-CLAIM_NAMES = ("context", "guardianOf", "treatingClinicianOf")
+#   wardBirthDates       the date of birth of each ward of a guardian, beside the ward: a list of {id, birthDate}, each
+#                        id a patient named in guardianOf and each birthDate a date YYYY-MM-DD (Chapter 6 point 11(b):
+#                        the date of birth is taken from a credential)
+# A credential that carries any of them signs the first three in a second typed form, the same way as the status entry,
+# so a claim cannot be added, changed or removed after issue. A credential that carries wardBirthDates signs it after
+# them, in a third typed form, so a date cannot be added, changed or removed after issue either. A credential without
+# wardBirthDates is signed exactly as before it existed, and a credential without any claim exactly as before them.
+CLAIM_NAMES = ("context", "guardianOf", "treatingClinicianOf", "wardBirthDates")
 CRED_CLAIM_FIELDS = [{"name": "context", "type": "string"}, {"name": "guardianOf", "type": "string[]"},
                      {"name": "treatingClinicianOf", "type": "string[]"}]
+CRED_BIRTH_DATE_FIELDS = [{"name": "wardBirthDates", "type": "WardBirthDate[]"}]
+WARD_BIRTH_DATE_TYPE = [{"name": "id", "type": "string"}, {"name": "birthDate", "type": "string"}]
+_ISO_DATE_RE = re.compile(r"\d{4}-\d{2}-\d{2}")
 
 
 def _has_claims(cred):
     subject = cred.get("credentialSubject")
     return isinstance(subject, dict) and any(name in subject for name in CLAIM_NAMES)
+
+
+def _has_birth_dates(cred):
+    subject = cred.get("credentialSubject")
+    return isinstance(subject, dict) and "wardBirthDates" in subject
+
+
+def _birth_date_list(value):
+    """The claim wardBirthDates as the entries it signs: a list of {"id": <ward>, "birthDate": <YYYY-MM-DD>}, each ward
+    named once. Anything else raises ValueError (an entry with another key as well), so a malformed date of birth
+    cannot be signed or verified."""
+    if value is None:
+        return []
+    if not isinstance(value, (list, tuple)):
+        raise ValueError("wardBirthDates is a list of wards with their dates of birth")
+    entries, seen = [], set()
+    for entry in value:
+        if not (isinstance(entry, dict) and set(entry) == {"id", "birthDate"}
+                and isinstance(entry["id"], str) and isinstance(entry["birthDate"], str)):
+            raise ValueError("each entry of wardBirthDates names a ward (id) and its date of birth (birthDate)")
+        if entry["id"] in seen:
+            raise ValueError("wardBirthDates names a ward twice")
+        seen.add(entry["id"])
+        entries.append({"id": entry["id"], "birthDate": entry["birthDate"]})
+    return entries
 
 
 def _claim_list(value):
@@ -172,21 +208,28 @@ def _claim_message(cred):
 
 def credential_claims(cred):
     """The claims of the thesis design that a credential carries: context (None without one), guardianOf and
-    treatingClinicianOf (empty lists without them). Read them only from a credential whose signature verified."""
+    treatingClinicianOf (empty lists without them), and wardBirthDates as a mapping ward -> date of birth (empty
+    without it). Read them only from a credential whose signature verified."""
     claims = _claim_message(cred)
+    births = _birth_date_list((cred.get("credentialSubject") or {}).get("wardBirthDates"))
     return {"context": claims["context"] or None, "guardianOf": claims["guardianOf"],
-            "treatingClinicianOf": claims["treatingClinicianOf"]}
+            "treatingClinicianOf": claims["treatingClinicianOf"],
+            "wardBirthDates": {entry["id"]: entry["birthDate"] for entry in births}}
 
 
 LIST_CLAIMS = ("guardianOf", "treatingClinicianOf")
+PATIENT_KEYED_CLAIMS = ("wardBirthDates",)
 
 
 def evidence_claims(claims, patient=None):
     """The claims as they enter the evidence of a verification (Algorithm 5.1, line 21). The evidence is recorded in
     the ledger of one consent, so a list claim keeps only the patient of that consent, when the claim names it, and is
-    empty otherwise (also when no patient is given). The other patients of a guardian or of a clinician do not enter
-    it. The role, the organisation and the context are kept as they are. The full claims stay in the result."""
+    empty otherwise (also when no patient is given). The dates of birth of wardBirthDates keep only the date of that
+    patient in the same way. The other patients of a guardian or of a clinician do not enter it. The role, the
+    organisation and the context are kept as they are. The full claims stay in the result."""
     def kept(name, value):
+        if name in PATIENT_KEYED_CLAIMS:
+            return {patient: value[patient]} if patient is not None and patient in value else {}
         if name not in LIST_CLAIMS:
             return value
         return [patient] if patient is not None and patient in value else []
@@ -196,14 +239,19 @@ def evidence_claims(claims, patient=None):
 def _cred_signable(cred):
     status = cred.get("credentialStatus")
     fields, message = list(CRED_TYPES["Credential"]), _cred_message(cred)
+    types = {}
     if _has_claims(cred):
         fields += CRED_CLAIM_FIELDS
         message.update(_claim_message(cred))
+        if _has_birth_dates(cred):
+            fields += CRED_BIRTH_DATE_FIELDS
+            types["WardBirthDate"] = WARD_BIRTH_DATE_TYPE
+            message["wardBirthDates"] = _birth_date_list(cred["credentialSubject"]["wardBirthDates"])
     if status is not None:
         fields += CRED_STATUS_FIELDS
         message.update(statusListCredential=str(status.get("statusListCredential", "")),
                        statusListIndex=str(status.get("statusListIndex", "")), statusPurpose=str(status.get("statusPurpose", "")))
-    return encode_typed_data(domain_data=CRED_DOMAIN, message_types={"Credential": fields}, message_data=message)
+    return encode_typed_data(domain_data=CRED_DOMAIN, message_types=dict(types, Credential=fields), message_data=message)
 
 
 def assertion_method(issuer_did):
@@ -225,17 +273,43 @@ def _claim_identifiers(name, value):
     return list(value)
 
 
+def _issued_birth_dates(ward_birth_dates, wards):
+    """The claim wardBirthDates at issue: `ward_birth_dates` maps a ward of `wards` (the claim guardianOf) to its date of
+    birth, a date or a string YYYY-MM-DD. The entries follow the order of the wards."""
+    if not isinstance(ward_birth_dates, dict):
+        raise ValueError("wardBirthDates maps each ward to its date of birth")
+    unknown = [w for w in ward_birth_dates if w not in wards]
+    if unknown:
+        raise ValueError(f"wardBirthDates names a patient that guardianOf does not name: {', '.join(map(str, unknown))}")
+    entries = []
+    for ward in wards:
+        if ward not in ward_birth_dates:
+            continue
+        born = ward_birth_dates[ward]
+        if isinstance(born, date) and not isinstance(born, datetime):
+            born = born.isoformat()
+        try:
+            if not (isinstance(born, str) and _ISO_DATE_RE.fullmatch(born)):
+                raise ValueError
+            date.fromisoformat(born)
+        except ValueError:
+            raise ValueError(f"the date of birth of {ward} is a date YYYY-MM-DD, for example 2010-03-14") from None
+        entries.append({"id": ward, "birthDate": born})
+    return entries
+
+
 def issue_credential(subject_did, role, organisation="", valid_from="2026-01-01T00:00:00",
                      valid_until="2030-12-31T23:59:59", issuer_did=ISSUER_DID, signer=None, status_index=None,
-                     guardian_of=None, context=None, treating_clinician_of=None):
+                     guardian_of=None, context=None, treating_clinician_of=None, ward_birth_dates=None):
     """Issue a role credential for subject_did. `signer` (an eth_account LocalAccount) defaults to the demo issuer key;
     tests pass another key to forge a credential. `status_index` gives the credential its own position in the issuer's
     revocation list (a W3C Bitstring Status List entry, signed with the credential). Without it the credential is
     issued exactly as before and its position is derived from its identifier (services/credential_status.py).
     `guardian_of` names the patients the subject is the guardian of, `context` is the jurisdiction code of a clinician
     (two capital letters, as the consent context, for example AU) and `treating_clinician_of` names the patients a
-    clinician treats. Each one given is a claim signed with the credential; without them the credential is issued
-    exactly as before."""
+    clinician treats. `ward_birth_dates` maps wards named in `guardian_of` to their dates of birth (YYYY-MM-DD), which
+    the credential carries beside the wards in the claim wardBirthDates (Chapter 6 point 11(b)). Each one given is a
+    claim signed with the credential; without them the credential is issued exactly as before."""
     subject = {"id": subject_did, "role": role, "organisation": organisation}
     if context is not None:
         # the rule of the consent context (services/consent_service.create_consent), so the two can be compared
@@ -245,6 +319,8 @@ def issue_credential(subject_did, role, organisation="", valid_from="2026-01-01T
         subject["context"] = context
     if guardian_of is not None:
         subject["guardianOf"] = _claim_identifiers("guardianOf", guardian_of)
+    if ward_birth_dates is not None:
+        subject["wardBirthDates"] = _issued_birth_dates(ward_birth_dates, subject.get("guardianOf", []))
     if treating_clinician_of is not None:
         subject["treatingClinicianOf"] = _claim_identifiers("treatingClinicianOf", treating_clinician_of)
     cred = {"@context": ["https://www.w3.org/ns/credentials/v2"],
@@ -796,8 +872,9 @@ def verify_identity(did, role=None, now=None, credential=None, resolver=None, re
     `patient` is the patient of the consent C (I of C). With the role guardian, line 18 then also requires the
     credential to name that patient in its claim guardianOf, so the holder of a guardian credential for another child
     is refused (AUTHORITY_MISMATCH, with the check Ward_match false). The claims of the credential (role, organisation,
-    context, guardianOf and treatingClinicianOf) are returned in the result. The evidence keeps them as
-    evidence_claims gives them: of the two list claims only `patient`, when the claim names it.
+    context, guardianOf, treatingClinicianOf and wardBirthDates) are returned in the result. The evidence keeps them as
+    evidence_claims gives them: of the two list claims and of the dates of birth only `patient`, when the claim names
+    it.
     The procedure stops at the first failed condition and never raises."""
     from services import did_resolver, credential_status     # imported here: both modules import this one
     now = now or datetime.now()

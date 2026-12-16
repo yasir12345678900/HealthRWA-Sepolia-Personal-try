@@ -64,6 +64,50 @@ def test_patient_form_refuses_a_guardian_of_another_child_for_layan(app_test):
     assert consent_db.get(cid).patient_did == LAYAN
 
 
+def test_patient_form_takes_the_date_of_birth_from_the_guardians_credentials(app_test, guardian_of):
+    """Chapter 6 point 11(b) (decision D7) where the consent is made: the form has no date of birth to type. The date
+    comes from the credentials of the guardians of G, which carry it beside the ward, and it is required whenever G is
+    not the patient alone. A minor whose guardians' credentials give no date, or give different dates, gets no consent."""
+    import database.repository as repository
+    from database import audit_db, consent_db
+    from tools.issue_demo_credentials import BIRTH_DATES, LAYAN, TRANSITION
+
+    def create(patient, guardians="did:parent:A,did:parent:B"):
+        at = app_test.from_file(os.path.join(ROOT, "app.py"), default_timeout=120).run()
+        assert not [t for t in at.text_input if "Date of Birth" in t.label]          # nothing to type
+        [s for s in at.selectbox if s.label == "Patient DID (Identity Pointer)"][0].set_value(patient).run()
+        at.multiselect[0].set_value(["Observation"]).run()
+        [t for t in at.text_area if t.label.startswith("Designated Guardian DIDs")][0].set_value(guardians).run()
+        [b for b in at.button if b.label == "Initial Consent"][0].click().run()
+        return at
+
+    missing = ("Consent specification rejected: no guardian credential gives the date of birth of this patient. A consent "
+               "whose guardian set is not the patient alone needs it, from the guardian credential, for the transition "
+               "at majority")
+    before, rows = set(consent_db.CONSENTS), len(audit_db.get())
+    # the patient of the transition scenario: her parents' demonstration credentials name her and give no date
+    at = create(TRANSITION)
+    assert [e.value for e in at.error] == [missing] and not any("created and logged" in s.value for s in at.success)
+    # another child: the credentials of both parents name her, without a date, and then with two different dates
+    child = repository.SyntheaRepository(os.path.join(ROOT, "data", "synthea")).get_patient_dids()["DID"].tolist()[5]
+    guardian_of(child)
+    assert [e.value for e in create(child).error] == [missing]
+    guardian_of(child, guardians=("did:parent:A",), born="2012-01-01")
+    guardian_of(child, guardians=("did:parent:B",), born="2012-01-02")
+    assert [e.value for e in create(child).error] == [
+        "Consent specification rejected: the guardians' credentials give different dates of birth for this patient "
+        "(did:parent:A: 2012-01-01, did:parent:B: 2012-01-02)"]
+    assert set(consent_db.CONSENTS) == before and len(audit_db.get()) == rows          # nothing created, nothing recorded
+    # Layan: the date her parents' credentials carry is the date the consent keeps, and her transition falls due on it
+    at = create(LAYAN)
+    assert not at.error and any("created and logged" in s.value for s in at.success)
+    (cid,) = set(consent_db.CONSENTS) - before
+    c = consent_db.get(cid)
+    assert c.patient_birth_date == BIRTH_DATES[LAYAN] == "2010-03-14"
+    from datetime import datetime                                     # demo mode: the server clock says she is a minor
+    assert [t["due"] for t in c.transitions] == (["2028-03-14T00:00:00"] if datetime.now() < datetime(2028, 3, 14) else [])
+
+
 def test_doctor_screen_refuses_another_doctor_and_records_it(app_test, treating_clinician_of):
     from database import consent_db, audit_db
     from services.consent_service import create_consent

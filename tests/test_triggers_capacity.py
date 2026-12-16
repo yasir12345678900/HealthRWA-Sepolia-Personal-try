@@ -497,6 +497,65 @@ def test_layan_at_eighteen_the_authority_passes_to_her():
         ("SIGN_CONSENT", "SUCCESS"), ("ONCHAIN_MINT", "SUCCESS")]
 
 
+def _guardian_claims(*credentials):
+    """The claims of each guardian credential as Algorithm 5.1 returns them for Layan (line 18 with I of C)."""
+    out = {}
+    for cred in credentials:
+        r = ids.verify_identity(cred["credentialSubject"]["id"], role="guardian", credential=cred, now=NOW, patient=LAYAN)
+        assert r.valid is True
+        out[r.did] = r.claims
+    return out
+
+
+def test_date_of_birth_comes_from_the_guardians_credentials_and_the_transition_follows_it():
+    """Chapter 6 point 11(b) (decision D7): the date of birth is taken from a credential, and it is required whenever G
+    is not the patient alone. The transition at majority reads it from the consent record, as before."""
+    from services.consent_service import birth_date_from_credentials, create_consent
+    father = issue_credential(FATHER, "guardian", guardian_of=[LAYAN], ward_birth_dates={LAYAN: BORN})
+    mother = issue_credential(MOTHER, "guardian", guardian_of=[LAYAN], ward_birth_dates={LAYAN: BORN})
+    born = birth_date_from_credentials(LAYAN, [FATHER, MOTHER], _guardian_claims(father, mother))
+    assert born == BORN
+    c = create_consent(LAYAN, DR_MITCHELL, [FATHER, MOTHER], ["Observation", "Medication"], "Treatment", START, EXPIRY,
+                       threshold=2, patient_birth_date=born)
+    assert c.patient_birth_date == BORN                               # the date the consent record keeps
+    for g in (FATHER, MOTHER):
+        approve(c, g)
+    c.token_id = "SBT-1"
+    t = cap.schedule_majority_transition(c, now=NOW)
+    assert t["due"] == EIGHTEEN.isoformat()                           # her eighteenth birthday, from the credential
+    chain = Chain()
+    assert cap.evaluate_conditions(c, BIRTHDAY)["deny_codes"] == ["TRANSITION-PENDING"]
+    r = cap.execute_transition(c, chain.mint, chain.revoke, now=BIRTHDAY)
+    assert r["status"] == "COMPLETED" and r["successor"].guardian_dids == [LAYAN] and r["successor"].patient_birth_date == BORN
+    # one credential with the date is enough when the other gives none
+    plain = issue_credential(MOTHER, "guardian", guardian_of=[LAYAN])
+    assert birth_date_from_credentials(LAYAN, [FATHER, MOTHER], _guardian_claims(father, plain)) == BORN
+    # the patient alone as G needs no date
+    assert birth_date_from_credentials(LAYAN, [LAYAN], {}) is None
+
+
+def test_consent_of_a_minor_without_a_date_of_birth_in_any_guardian_credential_is_refused():
+    """The supervisor's test (Chapter 6 point 11(b)): no guardian credential gives the date of birth, so the consent of
+    a minor is not created, and her guardians cannot keep their authority for ever. Guardians whose credentials give
+    different dates are refused as well."""
+    from services.consent_service import birth_date_from_credentials
+    father = issue_credential(FATHER, "guardian", guardian_of=[LAYAN])
+    mother = issue_credential(MOTHER, "guardian", guardian_of=[LAYAN], ward_birth_dates={})
+    other = issue_credential(MOTHER, "guardian", guardian_of=[LAYAN, "did:patient:other"],
+                             ward_birth_dates={"did:patient:other": "2011-01-01"})          # the date of another child
+    for claims in (_guardian_claims(father, mother), _guardian_claims(father, other), {}):
+        with pytest.raises(ValueError, match="no guardian credential gives the date of birth of this patient"):
+            birth_date_from_credentials(LAYAN, [FATHER, MOTHER], claims)
+    with pytest.raises(ValueError, match="no guardian credential gives the date of birth"):
+        birth_date_from_credentials(LAYAN, [FATHER, LAYAN], _guardian_claims(father))   # G is not the patient alone
+    one = issue_credential(FATHER, "guardian", guardian_of=[LAYAN], ward_birth_dates={LAYAN: BORN})
+    two = issue_credential(MOTHER, "guardian", guardian_of=[LAYAN], ward_birth_dates={LAYAN: "2010-03-15"})
+    with pytest.raises(ValueError) as refused:
+        birth_date_from_credentials(LAYAN, [FATHER, MOTHER], _guardian_claims(one, two))
+    assert str(refused.value) == ("the guardians' credentials give different dates of birth for this patient "
+                                  f"({FATHER}: {BORN}, {MOTHER}: 2010-03-15)")
+
+
 def test_transition_is_refused_for_a_consent_that_cannot_be_reissued():
     cases = [(minor(revoked=True), "CONSENT-REVOKED"),
              (consent(patient_birth_date=BORN, expiry_date="2027-12-31T00:00:00"), "CONSENT-EXPIRED"),

@@ -41,11 +41,13 @@ def guardian_of(tmp_path_factory, monkeypatch):
     guardians named in `guardians` (by default Mr Faisal and Mrs Huda, did:parent:A and did:parent:B) are re-issued by
     the demo issuer with those patients added to their wards, into a credential store of the test's own. Every other
     credential is the demonstration credential as it stands, so the uncle (did:parent:C) stays the guardian of another
-    child unless a test names him."""
+    child unless a test names him. The dates of birth the credentials carry beside their wards are kept. `born` gives
+    the patients named a date of birth beside them (Chapter 6 point 11(b): the consent of a minor takes it from the
+    guardians' credentials), in place of the date a credential carried for them; without it they are added without one."""
     from services import identity_service as ids
     folder = tmp_path_factory.mktemp("guardian_of")                    # not the test's own tmp_path, which a test may read
 
-    def name(*patients, guardians=("did:parent:A", "did:parent:B")):
+    def name(*patients, guardians=("did:parent:A", "did:parent:B"), born=None):
         with open(ids.CREDENTIALS_PATH, encoding="utf-8") as f:
             data = json.load(f)
         creds = []
@@ -53,8 +55,12 @@ def guardian_of(tmp_path_factory, monkeypatch):
             subject = cred["credentialSubject"]
             if subject.get("role") == "guardian" and subject["id"] in guardians:
                 wards = list(subject.get("guardianOf", []))
+                dates = ids.credential_claims(cred)["wardBirthDates"]
+                if born is not None:
+                    dates.update({p: str(born) for p in patients})
                 cred = ids.issue_credential(subject["id"], "guardian", subject.get("organisation", ""), cred["validFrom"],
-                                            cred["validUntil"], guardian_of=wards + [p for p in patients if p not in wards])
+                                            cred["validUntil"], guardian_of=wards + [p for p in patients if p not in wards],
+                                            ward_birth_dates=dates or None)
             creds.append(cred)
         path = folder / f"credentials_{len(list(folder.iterdir()))}.json"           # a new file at each call
         path.write_text(json.dumps(dict(data, credentials=creds)), encoding="utf-8")

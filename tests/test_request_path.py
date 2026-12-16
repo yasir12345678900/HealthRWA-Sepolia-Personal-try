@@ -401,28 +401,33 @@ def test_guardian_approval_is_checked_at_the_block_time_and_names_its_time_sourc
     assert (rejected["action"], rejected["result"], rejected["metadata"]["time_source"]) == ("SIGN_CONSENT", "REJECTED", "block-timestamp")
 
 
-def test_patient_form_checks_the_credentials_and_the_majority_at_the_block_time(app_test, onchain, monkeypatch):
+def test_patient_form_checks_the_credentials_and_the_majority_at_the_block_time(app_test, onchain, monkeypatch, guardian_of):
     from database import consent_db
     from services import identity_service as ids
+    from tools.issue_demo_credentials import LAYAN
     onchain.tester.time_travel(onchain.w3.eth.get_block("latest").timestamp + 5 * 86400)        # the chain is five days ahead
     block = datetime.fromtimestamp(onchain.w3.eth.get_block("latest").timestamp)
+    # eighteen in three days by the server clock, and two days ago by the time of the chain: the date of birth is the
+    # one her parents' credentials carry beside her (Chapter 6 point 11(b)), not a date typed into the form
+    day = datetime.now().date() + timedelta(days=3)
+    born = day.replace(year=day.year - 18, day=28) if (day.month, day.day) == (2, 29) else day.replace(year=day.year - 18)
+    guardian_of(LAYAN, born=born.isoformat())
     checked, verify = [], ids.verify_identity
 
     def seen(did, **more):
         checked.append((did, more.get("now")))
         return verify(did, **more)
     monkeypatch.setattr(ids, "verify_identity", seen)
-    # eighteen in three days by the server clock, and two days ago by the time of the chain
-    day = datetime.now().date() + timedelta(days=3)
-    born = day.replace(year=day.year - 18, day=28) if (day.month, day.day) == (2, 29) else day.replace(year=day.year - 18)
     before = set(consent_db.CONSENTS)
     at = app_test.from_file(os.path.join(ROOT, "app.py"), default_timeout=120).run()
+    [s for s in at.selectbox if s.label == "Patient DID (Identity Pointer)"][0].set_value(LAYAN).run()
     at.multiselect[0].set_value(["Observation"]).run()
-    [t for t in at.text_input if t.label.startswith("Patient Date of Birth")][0].set_value(born.isoformat()).run()
+    assert not [t for t in at.text_input if "Date of Birth" in t.label]          # no date of birth is typed
     [b for b in at.button if b.label == "Initial Consent"][0].click().run()
     assert not at.error and any("created and logged" in s.value for s in at.success)
     assert checked == [(CLINICIAN, block), ("did:parent:A", block), ("did:parent:B", block)]
     (cid,) = set(consent_db.CONSENTS) - before
+    assert consent_db.get(cid).patient_birth_date == born.isoformat()
     # by the time of the chain the patient is of age already, so no transition is scheduled
     assert consent_db.get(cid).transitions == [] and not _rows(cid, "SCHEDULE_TRANSITION")
 
@@ -446,16 +451,15 @@ def test_no_approval_and_no_consent_is_recorded_while_the_time_of_the_chain_cann
     assert not _rows(c.consent_id)                                    # no IDENTITY_VERIFICATION and no SIGN_CONSENT row
     stored = [r for r in db.all_rows("consents") if r["consent_id"] == c.consent_id][0]      # the row in SQLite
     assert stored["signatures"] == [] and not stored["signature_data"]
-    # the form: nothing is created, with or without a date of birth
+    # the form: nothing is created, also for Layan, a minor whose date of birth her parents' credentials carry
+    from tools.issue_demo_credentials import LAYAN
     before, rows = set(consent_db.CONSENTS), len(audit_db.get())
-    for born in ("", "2015-01-01"):
-        at = app_test.from_file(os.path.join(ROOT, "app.py"), default_timeout=120).run()
-        at.multiselect[0].set_value(["Observation"]).run()
-        if born:
-            [t for t in at.text_input if t.label.startswith("Patient Date of Birth")][0].set_value(born).run()
-        [b for b in at.button if b.label == "Initial Consent"][0].click().run()
-        assert cannot + "so the consent cannot be created now." in [e.value for e in at.error]
-        assert not any("created and logged" in s.value for s in at.success)
+    at = app_test.from_file(os.path.join(ROOT, "app.py"), default_timeout=120).run()
+    [s for s in at.selectbox if s.label == "Patient DID (Identity Pointer)"][0].set_value(LAYAN).run()
+    at.multiselect[0].set_value(["Observation"]).run()
+    [b for b in at.button if b.label == "Initial Consent"][0].click().run()
+    assert cannot + "so the consent cannot be created now." in [e.value for e in at.error]
+    assert not any("created and logged" in s.value for s in at.success)
     assert set(consent_db.CONSENTS) == before and len(audit_db.get()) == rows     # no CREATE_CONSENT, no SCHEDULE_TRANSITION
 
 
@@ -794,7 +798,7 @@ def test_every_submitted_request_writes_state_check_and_then_data_access(app_tes
     assert identity["metadata"]["required_role"] == "doctor" and identity["metadata"]["reason"] == "OK"
     # of the patients the clinician treats, only the patient of this consent is written into its ledger
     assert identity["metadata"]["claims"] == {"role": "doctor", "organisation": "Hospital 001", "context": "AU",
-                                              "guardianOf": [], "treatingClinicianOf": [PATIENT]}
+                                              "guardianOf": [], "treatingClinicianOf": [PATIENT], "wardBirthDates": {}}
 
 
 # ---- D2: what the two records carry -----------------------------------------------------------------------------------

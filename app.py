@@ -2,7 +2,7 @@
 HALAH: A Blockchain-Based Patient Consent Management System
 History Access Link for Authorised Healthcare Version 1
 Authors: Charles, Yasir, Daniel, Kejia, Yasmin, Farookh
-Date (YYYY-MM-DD): 2026-06-08, 2026-08-02, 2026-11-17, 2026-12-12
+Date (YYYY-MM-DD): 2026-06-08, 2026-08-02, 2026-11-17, 2026-12-12, 2026-12-16
 '''
 from datetime import datetime, date, time
 import functools
@@ -344,8 +344,8 @@ if role == "Patient":
         # the context of the consent, which VP compares with the context of a request
         jurisdiction = st.selectbox("Consent Context (jurisdiction code)", ["AU", "SA", "GB", "US"], index=0)
         scope = st.multiselect("Data Access Scope (EMR Modules)", ["Observation", "Medication", "Condition", "Procedure"])
-        birth_text = st.text_input("Patient Date of Birth (YYYY-MM-DD, optional)", value="",
-                                   help="When given, the consent passes to the patient's own authority at the age of majority.")
+        # No date of birth is typed here (Chapter 6 point 11(b), decision D7): it is taken from the guardians'
+        # credentials when the consent is created, below.
         trigger_event = st.text_input("Conditional Trigger Event (optional)", value="",
                                       help="An event that a clinician must attest before the consent becomes active.")
         
@@ -375,13 +375,6 @@ if role == "Patient":
         st.stop()
 
     guardian_list = [g.strip() for g in guardians.split(",") if g.strip()]
-    birth_date = None
-    if birth_text.strip():
-        try:
-            birth_date = datetime.strptime(birth_text.strip(), "%Y-%m-%d").date()
-        except ValueError:
-            st.error("Date of birth format must be YYYY-MM-DD")
-            st.stop()
 
     st.markdown("---")
     if st.button("Initial Consent"):
@@ -404,14 +397,23 @@ if role == "Patient":
             st.error("Enter at least one guardian DID; each must be a valid DID that holds a valid guardian credential.")
             st.stop()
         # Line 18 of Algorithm 5.1 against I of C: each guardian's credential must name this patient as a ward.
+        _guardian_claims = {}
         for _g in guardian_list:
             _gid = identity_service.verify_identity(_g, role="guardian", now=_ct["time"], patient=patient_did)
             if not _gid:
                 st.error("Each guardian must be a valid DID that holds a valid guardian credential for this patient "
                          f"({_g}: {identity_service.refusal_words(_gid)}).")
                 st.stop()
+            _guardian_claims[_g] = _gid.claims
         if len(set(guardian_list)) != len(guardian_list):
             st.error("Each guardian DID may appear only once.")
+            st.stop()
+        # Chapter 6 point 11(b) (decision D7): the date of birth is taken from the guardians' credentials, which carry
+        # it beside the ward, and it is required whenever G is not the patient alone. The credentials must agree.
+        try:
+            birth_date = birth_date_from_credentials(patient_did, guardian_list, _guardian_claims)
+        except ValueError as _e:
+            st.error(f"Consent specification rejected: {_e}")
             st.stop()
         # With a chain configured every party signs with a key held in its own wallet (decisions D3 and D4): the
         # guardians and the clinician have did:key identifiers made from their wallet keys, and the patient's wallet
