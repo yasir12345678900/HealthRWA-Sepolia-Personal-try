@@ -417,8 +417,10 @@ def test_request_must_state_its_requester_purpose_scope_and_patient():
     assert m["VI"] is False and m["VP"] is True and m["ALLOW"] is False and m["DENY"] == ["IDENTITY-INVALID"]
     assert m["REASONS"] == {"IDENTITY-INVALID": "the request names another patient than the consent"}
     assert ask(patient_did=None)["ALLOW"] is False
+    # an identity that is not proved is not judged on the name the consent holds: IDENTITY-INVALID alone for VI
     m = ask(patient_did="did:patient:y", doctor_did=OTHER_DOCTOR, scope=["Procedure"])
-    assert m["DENY"] == ["IDENTITY-INVALID", "REQUESTER-NOT-NAMED", "OUT-OF-SCOPE"]
+    assert m["DENY"] == ["IDENTITY-INVALID", "OUT-OF-SCOPE"]
+    assert m["REASONS"] == {"IDENTITY-INVALID": "the request names another patient than the consent"}
 
 
 def test_VA_over_the_approvals_alone_leaves_the_token_and_the_revocation_to_VL():

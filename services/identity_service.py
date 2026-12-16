@@ -473,10 +473,11 @@ def _demo_private_key(did):
 def guardian_account(did):
     return Account.from_key(_demo_private_key(did))
 
-@functools.lru_cache(maxsize=None)
+@functools.lru_cache(maxsize=4096)
 def guardian_address(did):
     # The address of a derived key is a function of the identifier alone, and it is asked for at every verification
-    # of an approval, which decisions D10 and D11 repeat at every count and every request: it is kept once derived.
+    # of an approval, which decisions D10 and D11 repeat at every count and every request: it is kept once derived,
+    # in a store of bounded size, as the recoveries of _recover_message are.
     return guardian_account(did).address
 
 

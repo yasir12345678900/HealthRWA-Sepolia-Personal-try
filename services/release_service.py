@@ -277,12 +277,15 @@ def release(consent, requester_did, request_scope, request_purpose, context="AU"
         codes.append(DENY_RECORD_INVALID)
     state = _state(consent, now)
 
-    # The proof is verified only for a request that the decision rule allows.
+    # The proof is verified only for a request that the decision rule allows. A step of Algorithm 6.5 that fails after
+    # an ALLOW (the proof, then the consent-bound copy) adds its own code, kept in step_code, with its reason.
+    step_code = None
     proof_verified = None
     if allow:
         proof_verified, reason = _verify(proof, verify_proof)
         if not proof_verified:
-            codes.append(DENY_PROOF_FAILED)
+            step_code = DENY_PROOF_FAILED
+            codes.append(step_code)
 
     # Decrypt, inside the Controller, the modules of the requested scope and no other module.
     data = {}
@@ -294,21 +297,23 @@ def release(consent, requester_did, request_scope, request_purpose, context="AU"
             data = vault.open(consent.consent_id, scope)
         except key_store.KeyDestroyedError:
             copy_failed = True
-            codes.append(DENY_REVOKED)
+            step_code = DENY_REVOKED
+            codes.append(step_code)
             reason = "the keys of the consent were destroyed"
         except Exception as error:
             copy_failed = True
-            codes.append(DENY_COPY_UNAVAILABLE)
+            step_code = DENY_COPY_UNAVAILABLE
+            codes.append(step_code)
             reason = f"the consent-bound copy could not be opened: {str(error)[:200]}"
     granted = allow and proof_verified is True and not codes
     if not granted:
         data = {}
     code = None if granted else primary_deny_code(codes)
     # the reasons beside the codes (decision D11): those the decision gives, and the reason of the step of Algorithm
-    # 6.5 that failed after an ALLOW, beside the code it added last
+    # 6.5 that failed after an ALLOW, beside the code that step added (step_code) and beside no other code
     reasons = {} if granted else {c: r for c, r in (matrix.get("REASONS") or {}).items() if c in codes}
-    if not granted and reason and codes and codes[-1] not in reasons:
-        reasons[codes[-1]] = reason
+    if not granted and step_code is not None and reason and step_code not in reasons:
+        reasons[step_code] = reason
     reference = proof_reference(proof, proof_ref)
     failed = None
     if section_codes_only:

@@ -96,24 +96,39 @@ for _row in [r for r in DENY_TABLE if r.check in PREDICATES] + [r for r in DENY_
     DENY_CODE_CHECK.setdefault(_row.code, (_row.check, _row.condition))
 DENY_CODE_CHECK[DENY_TRANSITION_NOT_PERMITTED] = ("VL", "transition policy")
 del _row
+# Every (check, condition) that has a row of the table: a condition is matched by its whole name, never by its letters.
+DENY_TABLE_ROWS = frozenset((row.check, row.condition) for row in DENY_TABLE)
 
 
 def deny_codes(failed):
     """The code table of Section 6.3.1 applied to one decision (decision D11). `failed` maps each check that fails to
     the conditions of the table that fail inside it, by the names of the rows, for example
-    {"VI": ["REQUESTER"], "VL": ["EXPIRED"], "VT": ["AFTER"], "VP": ["VU", "VS"]}. A check given with no condition did
-    not fail. Returns the codes in the order of the table, VI, VA, VL, VT, VP, and inside a predicate in the order of
-    its rows, each code once, so that any combination of failing predicates gives one list and its first entry is the
-    code shown. A check that fails on a condition the table has no row for gives RECORD-INVALID (fail closed): a denied
-    request never has an empty list."""
+    {"VI": ["REQUESTER"], "VL": ["EXPIRED"], "VT": ["AFTER"], "VP": ["VU", "VS"]}. A check given with no condition
+    (None or an empty list) did not fail. Returns the codes in the order of the table, VI, VA, VL, VT, VP, and inside a
+    predicate in the order of its rows, each code once, so that any combination of failing predicates gives one list
+    and its first entry is the code shown. Fail closed: every condition given must be the name of a row of its check,
+    and the conditions of a check must be given as a list (a tuple or a set also serves). A condition the table has no
+    row for, a check the table does not have, or conditions given as a string or any other single value (a string is
+    refused, never matched by the letters it contains) give RECORD-INVALID, beside the codes of the conditions that do
+    have a row: a denied request never has an empty list."""
+    named, unreadable = set(), False
+    for check, conditions in failed.items():
+        if conditions is None:
+            continue                                   # no condition: the check did not fail
+        if not isinstance(conditions, (list, tuple, set, frozenset)):
+            unreadable = True                          # a string or another single value is refused
+            continue
+        for condition in conditions:
+            if isinstance(condition, str) and (check, condition) in DENY_TABLE_ROWS:
+                named.add((check, condition))
+            else:
+                unreadable = True                      # a condition the table has no row for
     codes = []
     for row in DENY_TABLE:
-        if row.condition in (failed.get(row.check) or ()) and row.code not in codes:
+        if (row.check, row.condition) in named and row.code not in codes:
             codes.append(row.code)
-    for check, conditions in failed.items():
-        if conditions and not any(row.check == check and row.condition in conditions for row in DENY_TABLE):
-            if DENY_RECORD_INVALID not in codes:
-                codes.append(DENY_RECORD_INVALID)
+    if unreadable and DENY_RECORD_INVALID not in codes:
+        codes.append(DENY_RECORD_INVALID)
     return codes
 
 
@@ -484,8 +499,12 @@ def evaluate_request(consent, request, context="AU", now=None, verify_sig=None, 
                         request_scope=request.scope if request.scope is not None else [],
                         va_approvals_only=va_approvals_only)
     if request.patient_did != consent.patient_did:
-        # the identity proof is the first condition of VI and the first row of the table: its code stands first
+        # the identity proof is the first condition of VI and the first row of the table: its code stands first. As in
+        # _decide, a requester whose identity is not proved is not judged on the name the consent holds, so
+        # REQUESTER-NOT-NAMED is not recorded beside IDENTITY-INVALID (decision D11)
         m["VI"] = m["ALLOW"] = False
+        m["DENY"] = [code for code in m["DENY"] if code != DENY_REQUESTER_NOT_NAMED]
+        m["REASONS"].pop(DENY_REQUESTER_NOT_NAMED, None)
         if DENY_IDENTITY_INVALID not in m["DENY"]:
             m["DENY"].insert(0, DENY_IDENTITY_INVALID)
         m["REASONS"].setdefault(DENY_IDENTITY_INVALID, "the request names another patient than the consent")

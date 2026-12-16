@@ -466,6 +466,38 @@ def test_release_cannot_open_a_module_outside_the_consent_scope_even_on_a_wrong_
     assert ask(c, vault, decide=lambda *a: dict(wrong(*a), DENY=["REVOKED"]))["outcome"] == DENIED
 
 
+def test_reason_of_a_release_step_stands_beside_the_code_of_that_step_only(vault):
+    """Algorithm 6.5: the reason of the step that fails after an ALLOW (the proof, or the consent-bound copy) is recorded
+    beside the code that step added, and beside no other code of the list."""
+    c = sealed_consent(vault)
+
+    def allows(consent, requester, scope, purpose, context, now, deny=(), reasons=None):
+        return {"VI": True, "VA": True, "VP": True, "VT": True, "VL": True, "ALLOW": True, "DENY": list(deny),
+                "REASONS": dict(reasons or {})}
+    # the proof fails: its reason beside PROOF-FAILED
+    r = ask(c, vault, proof=None, decide=allows)
+    assert r["deny_codes"] == ["PROOF-FAILED"] and r["deny_reasons"] == {"PROOF-FAILED": "no proof was presented"}
+    # the copy of a requested module does not open: its reason beside COPY-UNAVAILABLE
+    r = ask(c, vault, scope=["Observation", "Procedure"], decide=allows)
+    assert r["deny_codes"] == ["COPY-UNAVAILABLE"] and list(r["deny_reasons"]) == ["COPY-UNAVAILABLE"]
+    assert r["deny_reasons"]["COPY-UNAVAILABLE"] == r["reason"] and r["reason"].startswith("the consent-bound copy could not be opened")
+    # a decision that allows and names a code: the reason of the proof stands beside PROOF-FAILED, not beside that code
+    r = ask(c, vault, proof=None, decide=lambda *a: allows(*a, deny=["PURPOSE-MISMATCH"]))
+    assert r["deny_codes"] == ["PURPOSE-MISMATCH", "PROOF-FAILED"] and r["deny_reasons"] == {"PROOF-FAILED": "no proof was presented"}
+    r = ask(c, vault, proof=None, decide=lambda *a: allows(*a, deny=["PURPOSE-MISMATCH"], reasons={"PURPOSE-MISMATCH": "given"}))
+    assert r["deny_reasons"] == {"PURPOSE-MISMATCH": "given", "PROOF-FAILED": "no proof was presented"}
+    # a refusal of the decision rule runs no step, and no step reason is recorded
+    r = ask(c, vault, proof=None, purpose="Research")
+    assert r["allow"] is False and r["reason"] is None and r["deny_codes"] == ["PURPOSE-MISMATCH"] and r["deny_reasons"] == {}
+    # the keys of the consent are destroyed: the reason of the copy step beside the code it adds
+    vault.key_store.destroy(c.consent_id, now=NOW)
+    r = ask(c, vault, decide=allows)
+    assert r["deny_codes"] == ["REVOKED"] and r["deny_reasons"] == {"REVOKED": "the keys of the consent were destroyed"}
+    # a decision that cannot be evaluated keeps its own reason beside RECORD-INVALID
+    r = ask(c, vault, decide=lambda *a: 1 / 0)
+    assert r["deny_codes"] == ["RECORD-INVALID"] and r["deny_reasons"] == {"RECORD-INVALID": r["reason"]}
+
+
 def test_release_seals_the_copy_from_the_source_record_when_the_vault_has_none(vault):
     c = make_consent()
     r = ask(c, vault, scope=["Medication"])                             # no copy and no source: nothing to release

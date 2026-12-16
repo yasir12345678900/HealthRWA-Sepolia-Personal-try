@@ -97,6 +97,64 @@ def test_every_combination_of_failing_predicates_gives_a_non_empty_list_in_the_s
     assert acc.deny_codes({}) == [] and deny_code({"DENY": codes}) == "IDENTITY-INVALID"
 
 
+def test_table_fails_closed_on_a_condition_it_has_no_row_for_and_refuses_a_string():
+    """deny_codes fails closed as its docstring says: every condition given for a check must be the name of a row of that
+    check, otherwise RECORD-INVALID is recorded, also beside a condition that has a row; conditions given as a string are
+    refused, never matched by the letters they contain."""
+    # an unknown condition beside a known one: the known one keeps its code, and RECORD-INVALID is recorded beside it
+    assert acc.deny_codes({"VL": ["REVOKED", "FROZEN"]}) == ["REVOKED", "RECORD-INVALID"]
+    assert acc.deny_codes({"VP": ["VS", "VZ"]}) == ["OUT-OF-SCOPE", "RECORD-INVALID"]
+    assert acc.deny_codes({"VI": ["REQUESTER"], "VZ": ["X"]}) == ["REQUESTER-NOT-NAMED", "RECORD-INVALID"]
+    assert acc.deny_codes({"VI": ["EXPIRED"]}) == ["RECORD-INVALID"]            # a row of another check is not a row of VI
+    assert acc.deny_codes({"VL": [None]}) == ["RECORD-INVALID"] and acc.deny_codes({"VL": [["EXPIRED"]]}) == ["RECORD-INVALID"]
+    # a string is refused: no substring matching
+    assert acc.deny_codes({"VL": "EXPIRED"}) == ["RECORD-INVALID"]
+    assert acc.deny_codes({"VP": "VUVS"}) == ["RECORD-INVALID"]                 # not PURPOSE-MISMATCH and OUT-OF-SCOPE
+    assert acc.deny_codes({"VT": "BEFORE_AFTER"}) == ["RECORD-INVALID"]
+    assert acc.deny_codes({"VL": ["NOT_STARTED_OR_EXPIRED"]}) == ["RECORD-INVALID"]
+    assert acc.deny_codes({"VL": ""}) == ["RECORD-INVALID"] and acc.deny_codes({"VA": True}) == ["RECORD-INVALID"]
+    assert acc.deny_codes({"VI": ["REQUESTER"], "VP": "VS"}) == ["REQUESTER-NOT-NAMED", "RECORD-INVALID"]
+    # the forms every caller uses keep working: lists of row names, a tuple or a set, and no condition as None or []
+    assert acc.deny_codes({"VP": ("VS",)}) == acc.deny_codes({"VP": {"VS"}}) == acc.deny_codes({"VP": ["VS"]}) == ["OUT-OF-SCOPE"]
+    assert acc.deny_codes({"VI": None, "VA": [], "VT": ()}) == []
+    assert acc.deny_codes({"VL": ["EXPIRED"], "VT": [acc.VT_AFTER]}) == ["EXPIRED", "POST-VALIDITY"]
+
+
+def test_request_for_another_patient_by_a_clinician_the_consent_does_not_name_is_identity_invalid_alone():
+    """The rule of _decide: an identity that is not proved is never judged on the name the consent holds. A request
+    that names another patient fails the identity proof of VI, so a valid clinician the consent does not name records
+    IDENTITY-INVALID for VI and not REQUESTER-NOT-NAMED beside it, with the reason of the patient beside the code."""
+    from models.access import AccessRequest
+    c = offline()
+
+    def ask(**change):
+        fields = {"doctor_did": DOCTOR, "patient_did": c.patient_did, "scope": ["Observation"], "purpose": "Treatment",
+                  "request_time": NOW.isoformat()}
+        fields.update(change)
+        return acc.evaluate_request(c, AccessRequest(**fields), "AU", now=NOW, verify_sig=verify_signature, verify_did=verify_vc)
+    assert ask(doctor_did=OTHER_DOCTOR)["DENY"] == ["REQUESTER-NOT-NAMED"]         # the same patient: judged on the name
+    m = ask(doctor_did=OTHER_DOCTOR, patient_did="did:patient:y")
+    assert (m["VI"], m["ALLOW"]) == (False, False) and m["DENY"] == ["IDENTITY-INVALID"] and deny_code(m) == "IDENTITY-INVALID"
+    assert m["REASONS"] == {"IDENTITY-INVALID": "the request names another patient than the consent"}
+    # with a policy failure beside it, the policy codes stay in the list after IDENTITY-INVALID, and the name is not judged
+    m = ask(doctor_did=OTHER_DOCTOR, patient_did="did:patient:y", purpose="Research", scope=["Procedure"])
+    assert m["DENY"] == ["IDENTITY-INVALID", "PURPOSE-MISMATCH", "OUT-OF-SCOPE"] and "REQUESTER-NOT-NAMED" not in m["REASONS"]
+    # the named clinician asking about another patient: IDENTITY-INVALID, as before
+    m = ask(patient_did="did:patient:y")
+    assert m["DENY"] == ["IDENTITY-INVALID"] and m["REASONS"] == {"IDENTITY-INVALID": "the request names another patient than the consent"}
+    # a requester without a credential keeps the reason of the credential beside the code
+    m = ask(doctor_did="did:hospital:999", patient_did="did:patient:y")
+    assert m["DENY"] == ["IDENTITY-INVALID"] and m["REASONS"] == {"IDENTITY-INVALID": "the requester holds no valid clinician credential"}
+
+
+def test_stores_of_the_count_are_bounded():
+    """The address of a derived key and the recovery of a signature are kept once computed (decision D11), in stores of
+    bounded size."""
+    from services import identity_service
+    assert identity_service.guardian_address.cache_info().maxsize == 4096
+    assert identity_service._recover_message.cache_info().maxsize == 4096
+
+
 # ---- one test for each new code, with the combination that produces it -----------------------------------------------------
 
 def test_requester_not_named_is_the_code_of_a_valid_clinician_the_consent_does_not_name():
