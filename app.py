@@ -20,7 +20,7 @@ import database.repository as repository
 import database.consent_db as consent_db
 import database.audit_db as audit_db
 from services import capacity_service, trigger_service, time_source
-from services import commitment_service, identity_service
+from services import commitment_service, did_resolver, identity_service
 from services import data_vault, request_service
 from services import notification_service, revocation_service, safe_text, wallet_signing
 
@@ -403,7 +403,9 @@ if role == "Patient":
         st.error("Datetime format must be YYYY-MM-DD HH:MM:SS")
         st.stop()
 
-    guardian_list = [g.strip() for g in guardians.split(",") if g.strip()]
+    # The guardian set G is built in one form of each identifier (did_resolver.canonical_did): a did:key is written
+    # did:key:<multibase>, so one key is one guardian, and two identifiers of one key are a guardian named twice.
+    guardian_list = [did_resolver.canonical_did(g.strip()) for g in guardians.split(",") if g.strip()]
 
     st.markdown("---")
     if st.button("Initial Consent"):
@@ -680,12 +682,14 @@ if role == "Guardian":
 
         # Decisions D3 and SEC1: with a chain configured a guardian signs with its wallet and is named by the did:key
         # of that wallet, which binds its own key. Any other identifier would be bound only by an address the record
-        # registers, which whoever writes the record can change, so its approval is refused before anything is signed.
+        # registers, which whoever writes the record can change, so its approval is refused before anything is signed;
+        # so is a did:key of a key that is not secp256k1 (Ed25519), which has no address of its own.
         # The patient, the sole guardian of a re-issued consent, keeps the address bound inside the commitment.
         _no_did_key = did != consent.patient_did and identity_service.did_key_required(did)
         if _no_did_key:
             st.error("With a chain configured a guardian signs with its wallet and must be the did:key identifier of that "
-                     f"wallet: {did} is not a did:key, so no key is bound to it and its approval is refused.")
+                     f"wallet: {did} is not " + ("the did:key of a wallet (a secp256k1 key)" if str(did).startswith("did:key:")
+                                                 else "a did:key") + ", so no key is bound to it and its approval is refused.")
 
         # Algorithm 5.2: the approval is an EIP-712 signature over the consent commitment c, made in the guardian's own
         # wallet (decisions D3 and D4): the signature must recover to the key of the guardian identifier. A record made
@@ -722,7 +726,8 @@ if role == "Guardian":
                 address=identity_service.party_address(consent, did))
 
         if st.button("Sign Consent via VC"):
-            if did in consent.signatures:
+            # one key is one approval: the identifiers that have signed are compared in one form (canonical_did)
+            if did_resolver.canonical_did(did) in {did_resolver.canonical_did(_s) for _s in consent.signatures}:
                 st.warning("This guardian has already signed this consent (one signature per guardian).")
                 st.stop()
             if _no_did_key:

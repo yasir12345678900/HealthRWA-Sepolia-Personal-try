@@ -2,7 +2,7 @@
 Consent Creation for HALAH
 History Access Link for Authorised Healthcare Version 1
 Authors: Charles, Yasir, Daniel, Kejia, Yasmin, Farookh
-Date: 2026-06-10, 2026-08-02, 2026-11-11, 2026-12-16
+Date: 2026-06-10, 2026-08-02, 2026-11-11, 2026-12-16, 2026-12-17
 '''
 
 # import uuid
@@ -61,12 +61,18 @@ def create_consent(
     patient_address: the wallet address of the patient (decision D3). The patient keeps the identifier of the record,
     and the patient's signatures (a revocation, the re-issue at majority) must recover to this address. It is stored
     in its checksum form.
+    The guardian set G is built from the guardians in one form of their identifiers (did_resolver.canonical_did): a
+    did:key is written did:key:<multibase>, so that one key is one member of G. Two identifiers of one key, for example
+    did:key:<multibase> and did:key:1:<multibase>, name one guardian twice and are refused, as any guardian named twice.
     Raises ValueError for an empty guardian set, a guardian named twice, a threshold outside the range, or an address
     that is not an Ethereum address."""
+    from services.did_resolver import canonical_did
     if not isinstance(guardians, (list, tuple)) or len(guardians) == 0:
         raise ValueError("the guardian set G must name at least one guardian")
+    guardians = [canonical_did(g) for g in guardians]
     if len(set(guardians)) != len(guardians):
-        raise ValueError("each guardian may appear only once in the guardian set G")
+        raise ValueError("each guardian may appear only once in the guardian set G (two identifiers of one key name "
+                         "one guardian)")
     n = len(guardians)
     if threshold is None:
         threshold = n

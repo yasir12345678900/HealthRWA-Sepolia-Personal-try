@@ -8,7 +8,7 @@ a chain configured, a signature made with a key derived from an identifier is re
 approval, the revocation request, the attestation, the re-issued consent and the access request, and a guardian is
 bound by a did:key alone. The wallets of these tests are keys made in the tests themselves. Offline: the chain
 setting is a name in the environment, and no chain is read."""
-import json, os, uuid
+import copy, json, os, uuid
 from datetime import datetime, timedelta
 import pytest
 from eth_account import Account
@@ -432,8 +432,10 @@ def test_patient_address_written_over_after_the_approvals_is_refused_at_the_coun
 
 def test_revocation_request_signed_by_a_wallet_written_into_the_record_is_refused(application, wallet_credentials):
     """Whoever can write the record can register another address; the commitment c does not bind it, so the address
-    counts for nothing (identity_service.party_address) and the request is refused. The patient's own wallet does not
-    open the rewritten record either: it verifies again once the record holds the address its c binds."""
+    counts for nothing (identity_service.party_address) and the request is refused: revoke() reads the record against c
+    first, and the count of Algorithm 5.2 refuses it (COMMITMENT-NOT-CURRENT, the patient field changed). The patient's
+    own wallet does not open the rewritten record either: it verifies again once the record holds the address its c
+    binds."""
     vault = DataVault(KeyStore())
     c = consent()
     approve(c, FATHER, FATHER_WALLET)
@@ -445,8 +447,10 @@ def test_revocation_request_signed_by_a_wallet_written_into_the_record_is_refuse
     assert ids.party_address(c, PATIENT) is None and commitment_service.patient_address_committed(c) is False
     for account in (other, PATIENT_WALLET):
         r = rev.revoke(c, PATIENT, signature=signed(account, typed), now=NOW, onchain_revoke=rev.NO_CHAIN, vault=vault)
-        assert r["result"] == "DENIED" and r["reason"] == rev.REFUSED_SIGNATURE_INVALID and not c.revoked
-        assert rows(c.consent_id, "REVOKE_CONSENT")[-1]["result"] == "DENIED"
+        assert r["result"] == "DENIED" and r["reason"] == rev.REFUSED_COMMITMENT_NOT_CURRENT and not c.revoked
+        assert r["count"]["changed_fields"] == ["patient"]
+        row = rows(c.consent_id, "REVOKE_CONSENT")[-1]
+        assert row["result"] == "DENIED" and row["metadata"]["count"]["reason"] == "COMMITMENT-NOT-CURRENT"
     assert consent_db.get(c.consent_id).revoked is False
     c.patient_address = PATIENT_WALLET.address
     assert ids.party_address(c, PATIENT) == PATIENT_WALLET.address
@@ -518,7 +522,8 @@ def test_patient_address_blanked_and_registered_in_guardian_addresses_binds_noth
     typed = rev.revocation_typed_data(PATIENT, c.consent_id)
     for account in (other, PATIENT_WALLET):
         r = rev.revoke(c, PATIENT, signature=signed(account, typed), now=NOW, onchain_revoke=rev.NO_CHAIN, vault=vault)
-        assert r["result"] == "DENIED" and r["reason"] == rev.REFUSED_SIGNATURE_INVALID and not c.revoked
+        assert r["result"] == "DENIED" and r["reason"] == rev.REFUSED_COMMITMENT_NOT_CURRENT and not c.revoked
+        assert r["count"]["changed_fields"] == ["patient"]                    # the record is read against c first
     assert rows(c.consent_id, "REVOKE_CONSENT")[-1]["result"] == "DENIED"
     # the re-issued consent, the patient's alone, rewritten the same way with the other wallet's approval in place
     old = _minor()
@@ -564,15 +569,16 @@ def test_record_without_an_opening_that_registers_an_address_verifies_no_signatu
     assert commitment_service.patient_address_committed(c) is None and ids.party_address(c, PATIENT) is None
     typed = rev.revocation_typed_data(PATIENT, c.consent_id)
     for account in (other, PATIENT_WALLET):
+        # the record holds a c and no opening of it: it is not the record c commits to, and the count refuses it first
         r = rev.revoke(c, PATIENT, signature=signed(account, typed), now=NOW, onchain_revoke=rev.NO_CHAIN, vault=vault)
-        assert r["result"] == "DENIED" and r["reason"] == rev.REFUSED_SIGNATURE_INVALID and not c.revoked
+        assert r["result"] == "DENIED" and r["reason"] == rev.REFUSED_COMMITMENT_NOT_CURRENT and not c.revoked
         assert rows(c.consent_id, "REVOKE_CONSENT")[-1]["result"] == "DENIED"
     assert consent_db.get(c.consent_id).revoked is False
     # the patient's own address without an opening is refused the same way: no opening, nothing to bind it
     c.patient_address = PATIENT_WALLET.address
     assert ids.party_address(c, PATIENT) is None
     r = rev.revoke(c, PATIENT, signature=signed(PATIENT_WALLET, typed), now=NOW, onchain_revoke=rev.NO_CHAIN, vault=vault)
-    assert r["result"] == "DENIED" and r["reason"] == rev.REFUSED_SIGNATURE_INVALID and not c.revoked
+    assert r["result"] == "DENIED" and r["reason"] == rev.REFUSED_COMMITMENT_NOT_CURRENT and not c.revoked
     # a revoked record keeps the registered address (the revocation deleted the opening): ALREADY_REVOKED
     c = consent()
     typed = rev.revocation_typed_data(PATIENT, c.consent_id)
@@ -583,11 +589,19 @@ def test_record_without_an_opening_that_registers_an_address_verifies_no_signatu
     assert r["result"] == "ALREADY_REVOKED"
     r = rev.revoke(c, PATIENT, signature=signed(other, typed), now=NOW, onchain_revoke=rev.NO_CHAIN, vault=vault)
     assert r["result"] == "DENIED" and r["reason"] == rev.REFUSED_SIGNATURE_INVALID
-    # a record that registers no address and holds no opening: as before, the derived key where it is accepted
+    # a record that registers no address and holds a c without its opening is not the record c commits to either, in
+    # demo mode as well
     c = consent(patient_address=None)
     c.commitment_opening = None
     assert ids.party_address(c, PATIENT) is None
     typed = rev.revocation_typed_data(PATIENT, c.consent_id)
+    for demo in (None, True):
+        r = rev.revoke(c, PATIENT, signature=signed(ids.guardian_account(PATIENT), typed), now=NOW,
+                       onchain_revoke=rev.NO_CHAIN, vault=vault, allow_demo_key=demo)
+        assert r["result"] == "DENIED" and r["reason"] == rev.REFUSED_COMMITMENT_NOT_CURRENT and not c.revoked
+    # a record made before the commitment existed (no c, no opening, no address): as before, the derived key where it
+    # is accepted
+    c.commitment = None
     r = rev.revoke(c, PATIENT, signature=signed(ids.guardian_account(PATIENT), typed), now=NOW, onchain_revoke=rev.NO_CHAIN,
                    vault=vault)
     assert r["result"] == "DENIED" and r["reason"] == rev.REFUSED_SIGNATURE_INVALID         # a chain is configured
@@ -676,8 +690,18 @@ def test_guardian_that_is_not_a_did_key_is_refused_wherever_the_derived_keys_are
     # the revocation request of the same guardian, signed by the registered wallet
     typed = rev.revocation_typed_data("did:parent:B", c.consent_id)
     assert rev.verify_revocation_signature("did:parent:B", c.consent_id, signed(registered, typed), address=registered.address) is True
+    # with its approval in the record, the count refuses the record first: that approval does not verify where the
+    # derived keys are refused
     r = rev.revoke(c, "did:parent:B", signature=signed(registered, typed), now=NOW, onchain_revoke=rev.NO_CHAIN, vault=vault)
-    assert r["result"] == "DENIED" and r["reason"] == rev.REFUSED_SIGNATURE_INVALID and not c.revoked
+    assert r["result"] == "DENIED" and r["reason"] == rev.REFUSED_APPROVAL_NOT_VERIFIED and not c.revoked
+    assert r["count"]["approvals_not_counted"] == ["did:parent:B"]
+    # without it (the father alone has approved), the request itself is refused: the guardian is not a did:key
+    pending = copy.deepcopy(c)
+    pending.signatures.remove("did:parent:B")
+    del pending.signature_data["did:parent:B"]
+    assert acc.threshold_check(pending)["result"] == "PENDING"
+    r = rev.revoke(pending, "did:parent:B", signature=signed(registered, typed), now=NOW, onchain_revoke=rev.NO_CHAIN, vault=vault)
+    assert r["result"] == "DENIED" and r["reason"] == rev.REFUSED_SIGNATURE_INVALID and not pending.revoked
     r = rev.revoke(c, "did:parent:B", signature=signed(registered, typed), now=NOW, onchain_revoke=rev.NO_CHAIN, vault=vault,
                    allow_demo_key=True)
     assert r["result"] == "REVOKED" and c.revoked

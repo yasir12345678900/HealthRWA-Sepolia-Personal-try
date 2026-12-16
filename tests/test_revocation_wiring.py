@@ -289,9 +289,10 @@ def test_my_consents_shows_the_state_without_writing_it_into_the_record(app_test
 
 # ---- B5: the guardian's Revoke -----------------------------------------------------------------------------------------
 
-def test_one_guardian_alone_revokes_before_majority_on_the_guardian_screen(app_test, patients):
+def test_one_guardian_alone_revokes_before_majority_on_the_guardian_screen(app_test, patients, guardian_of):
     from services import data_vault
     patient = patients[2]
+    guardian_of(patient)                                              # Algorithm 5.1 for the guardian who revokes (line 18)
     c = _consent(patient, majority_in=3000)                           # a minor: majority lies years ahead
     assert _ask(c, source=_source)["outcome"] == "GRANTED"
     at = _guardian_screen(app_test, c.consent_id, "did:parent:B")
@@ -303,7 +304,8 @@ def test_one_guardian_alone_revokes_before_majority_on_the_guardian_screen(app_t
     assert any(i.value == f"Consent-bound copy deleted: Observation. Keys destroyed: 1. Recipients notified: {CLINICIAN}." for i in at.info)
     assert any(i.value == f"Found consent for Patient: `{patient}` (state: REVOKED)" for i in at.info)
     assert not any("NOT anchored" in w.value for w in at.warning)     # a revoked consent is not offered for anchoring again
-    assert [e["action"] for e in _rows(c.consent_id)][-3:] == ["STATE_CHECK", "WITHDRAWAL_NOTIFICATION", "REVOKE_CONSENT"]
+    assert [e["action"] for e in _rows(c.consent_id)][-4:] == ["STATE_CHECK", "IDENTITY_VERIFICATION", "WITHDRAWAL_NOTIFICATION",
+                                                               "REVOKE_CONSENT"]
     revoke = _rows(c.consent_id, "REVOKE_CONSENT")[-1]
     m = revoke["metadata"]
     assert (revoke["result"], revoke["actor_did"], revoke["actor_role"]) == ("SUCCESS", "did:parent:B", "Guardian")
@@ -375,7 +377,11 @@ def test_refused_revocation_and_unfinished_transition_are_explained_in_plain_wor
     assert rev.refusal_words(rev.REFUSED_SIGNATURE_INVALID) == "the request is not signed by the key of the revoker"
     assert rev.refusal_words(rev.REFUSED_SUPERSEDED) == "this consent was re-issued: revoke the re-issued consent"
     assert set(rev.REFUSAL_WORDS) == {rev.REFUSED_NOT_A_PARTY, rev.REFUSED_FORMER_GUARDIAN, rev.REFUSED_GUARDIAN_AFTER_MAJORITY,
-                                      rev.REFUSED_SIGNATURE_INVALID, rev.REFUSED_SUPERSEDED}
+                                      rev.REFUSED_SIGNATURE_INVALID, rev.REFUSED_SUPERSEDED,
+                                      rev.REFUSED_COMMITMENT_NOT_CURRENT, rev.REFUSED_APPROVAL_NOT_VERIFIED}
+    assert rev.refusal_words("CREDENTIAL_REVOKED") == "the guardian credential is not valid (the credential was revoked by its issuer)"
+    assert rev.refusal_words("AUTHORITY_MISMATCH") == ("the guardian credential is not valid (it does not name this guardian as "
+                                                      "a guardian of the patient)")
     assert rev.pending_words(["onchain_revoke", "link_deletion", "notification:did:hospital:001"]) == \
         "on-chain revoke, link deletion, notification of did:hospital:001"
     assert cap.outcome_words({"status": cap.REFUSED, "reason": cap.NO_TRANSITION_DUE}) == "The consent was not re-issued: no transition is due."
@@ -577,9 +583,11 @@ def test_revoke_finds_a_mint_that_is_on_chain_and_not_recorded_yet_and_revokes_i
     assert revocation_service.pending_steps(c.consent_id) == [] and onchain.token.check_valid(1) is False
 
 
-def test_revoke_of_a_consent_whose_mint_no_job_recorded_records_the_mint_and_revokes_on_chain(app_test, onchain, patients):
+def test_revoke_of_a_consent_whose_mint_no_job_recorded_records_the_mint_and_revokes_on_chain(app_test, onchain, patients,
+                                                                                               guardian_of):
     from services import blockchain_service as bc
     patient = patients[15]
+    guardian_of(patient, patients[16])                                # Algorithm 5.1 for the guardian who revokes (line 18)
     c = _consent(patient, majority_in=3000)                           # the local token, and no anchoring job in this process
     address, _ = bc.chain_v4.derive_consent_address(c.patient_did, c.consent_id)
     sent = bc.token_client().mint_consent(address, c.commitment)      # the mint is on chain, the record does not know it
@@ -587,7 +595,8 @@ def test_revoke_of_a_consent_whose_mint_no_job_recorded_records_the_mint_and_rev
     assert any(s.value.startswith("Revoked on-chain. Tx: 0x") for s in at.success)
     (minted,) = _rows(c.consent_id, "ONCHAIN_MINT")
     assert minted["tx_hash"] == sent["tx_hash"] and minted["metadata"]["reconciled_from_chain"] is True
-    assert [e["action"] for e in _rows(c.consent_id)][-4:] == ["STATE_CHECK", "ONCHAIN_MINT", "ONCHAIN_REVOKE", "REVOKE_CONSENT"]
+    assert [e["action"] for e in _rows(c.consent_id)][-5:] == ["STATE_CHECK", "ONCHAIN_MINT", "IDENTITY_VERIFICATION",
+                                                               "ONCHAIN_REVOKE", "REVOKE_CONSENT"]
     assert onchain.token.check_valid(sent["token_id"]) is False and not _stored(c.consent_id)["token_id"]
     # a consent with a local token and no mint on chain is revoked in the local ledger, as before
     other = _consent(patients[16], majority_in=3000)
@@ -599,7 +608,7 @@ def test_revoke_of_a_consent_whose_mint_no_job_recorded_records_the_mint_and_rev
 
 @pytest.mark.parametrize("failure, index", [("raised", 18), ("not recorded", 19)])
 def test_a_mint_on_chain_that_cannot_be_recorded_keeps_the_on_chain_revoke_pending(failure, index, app_test, onchain,
-                                                                                    monkeypatch, patients):
+                                                                                    monkeypatch, patients, guardian_of):
     """The mint of the consent is on chain and the record does not name it, and it cannot be recorded now: the chain
     fails while it is asked again for the token (raised), or no longer answers with it (not recorded). The on-chain
     step fails with the reason and stays pending, and the link to the token is kept: the revocation is not completed
@@ -608,6 +617,7 @@ def test_a_mint_on_chain_that_cannot_be_recorded_keeps_the_on_chain_revoke_pendi
     from services import anchor_service, blockchain_service as bc, revocation_service
     from services.safe_text import markdown_text
     key = "made-up-key-0123456789abcdef"
+    guardian_of(patients[index])                                      # Algorithm 5.1 for the guardian who revokes (line 18)
     c = _consent(patients[index], majority_in=3000)                   # the local token, and no anchoring job
     address, _ = bc.chain_v4.derive_consent_address(c.patient_did, c.consent_id)
     sent = bc.token_client().mint_consent(address, c.commitment)      # the mint is on chain, the record does not know it

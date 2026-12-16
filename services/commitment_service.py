@@ -267,8 +267,12 @@ def unix_seconds(value, round_up=False):
 def guardians_digest(guardian_dids, threshold):
     '''Digest of the guardian set G and its threshold k. The guardians' field elements are sorted,
     folded from the left (acc = g_1, then acc = Poseidon(acc, g_i)) and closed with the threshold:
-    Poseidon(acc, k). The order in which the guardians were entered does not change the digest.'''
-    elements = sorted(to_field(did) for did in (guardian_dids or []))
+    Poseidon(acc, k). The order in which the guardians were entered does not change the digest.
+    Each guardian is taken in the one form of its identifier (did_resolver.canonical_did, the form in which a
+    consent is created), so two identifiers of one key are one guardian: listed together they are a guardian
+    listed twice.'''
+    from services.did_resolver import canonical_did      # imported here: did_resolver imports a module that imports this one
+    elements = sorted(to_field(canonical_did(did)) for did in (guardian_dids or []))
     if not elements:
         raise ValueError("a consent needs at least one guardian")
     if len(set(elements)) != len(elements):

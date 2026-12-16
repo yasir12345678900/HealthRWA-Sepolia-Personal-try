@@ -41,9 +41,10 @@ sign_request(did, typed_data) | recover_request_signer(typed_data, signature) | 
 verify_request_signature(did, typed_data, signature) -> bool  (ecrecover of the request == the key bound to did)
 chain_configured() | demo_key_allowed() -> whether a chain is configured, and whether a signature made with a derived
                                           demonstration key is accepted (decisions D3 and D4)
+wallet_did_key(did)                    -> whether `did` is the did:key of a secp256k1 key, the key a wallet holds
 did_key_required(did)                  -> whether `did` must be, and is not, the did:key of a wallet: the rule for the
                                           guardians, the clinicians and the attesters wherever the derived keys are
-                                          refused (decisions D3 and SEC1)
+                                          refused (decisions D3 and SEC1); a did:key of an Ed25519 key is not one
 bound_address(did, address=None)       -> the binding rule: the address a signature of `did` must recover to
 party_address(consent, did)            -> the wallet address registered in the consent record for a party; for the
                                           patient, only the address bound inside the commitment c of the record
@@ -71,7 +72,10 @@ or whose opening is gone while it is not revoked, verifies no signature of the p
 holds the consent its c commits to. A guardian is bound by a did:key
 alone wherever the derived keys are refused (did_key_required): an address the record registers for a guardian is a
 field the holder of the record can write, so with a chain configured a guardian named by any other identifier is
-refused at the creation of a consent, at its approval and at a revocation request. With a chain configured a signature
+refused at the creation of a consent, at its approval and at a revocation request. The did:key must be the did:key of
+a secp256k1 key, the key of a wallet (wallet_did_key): a did:key of an Ed25519 key has no address of its own, and no
+address the record registers is taken in its place. A did:key has one form (services/did_resolver.canonical_did), in
+which the guardian set G is built, compared and counted. With a chain configured a signature
 made with a derived key is refused wherever it is verified (demo_key_allowed). Demo mode without a chain keeps the
 derived keys behind a button labelled as a demonstration, and the automated test suite keeps them on its own chain
 through a setting of the test harness (DEMO_KEYS_IN_TESTS).
@@ -453,17 +457,39 @@ def _demo(allow_demo_key):
     return demo_key_allowed() if allow_demo_key is None else bool(allow_demo_key)
 
 
+def wallet_did_key(did):
+    """True when `did` is the did:key of a secp256k1 key, in either of its forms: the kind of key a wallet holds, the
+    only kind that signs the typed data of this module, and the only kind whose Ethereum address follows from the
+    identifier. False for a did:key of any other key (Ed25519), for a did:key that does not resolve and for every other
+    identifier or value."""
+    return isinstance(did, str) and did.startswith("did:key:") and _secp256k1_did_key(did)
+
+
+@functools.lru_cache(maxsize=4096)
+def _secp256k1_did_key(did):
+    # The answer is a function of the identifier alone, so it is kept once computed, in a store of bounded size, as the
+    # derived addresses are.
+    from services import did_resolver                         # imported here: did_resolver imports this module
+    try:
+        return did_resolver.ethereum_address(did_resolver.resolve(did)) is not None
+    except Exception:
+        return False
+
+
 def did_key_required(did, allow_demo_key=None):
     """Decisions D3 and SEC1: wherever the derived demonstration keys are refused (a chain is configured on the
     application path), the guardians, the clinicians and the attesting clinicians sign with their wallets and are named
     by the did:key identifiers of those wallets. A did:key binds its own key, so no address the record registers can
     put another key in its place; any other identifier would be bound only by an address of the record, which whoever
-    writes the record can change. True when `did` must be a did:key and is not: the derived keys are refused
-    (demo_key_allowed, or allow_demo_key for one call) and the identifier is not a did:key. In demo mode without a
-    chain, and in the automated tests, it is False for every identifier, so the demonstration identifiers keep working.
+    writes the record can change. The key must be a secp256k1 key, whose address follows from the identifier
+    (wallet_did_key): a did:key of an Ed25519 key, or of any other key, has no address of its own, and binding it
+    through an address the record registers would put the record in the place of the key. True when `did` must be the
+    did:key of a wallet and is not: the derived keys are refused (demo_key_allowed, or allow_demo_key for one call) and
+    the identifier is not the did:key of a secp256k1 key. In demo mode without a chain, and in the automated tests, it
+    is False for every identifier, so the demonstration identifiers keep working.
     The callers leave the patient out of this rule: the patient keeps did:patient:<record id>, with the wallet address
     registered in the record and bound inside the commitment c."""
-    return not _demo(allow_demo_key) and not str(did).startswith("did:key:")
+    return not _demo(allow_demo_key) and not wallet_did_key(did)
 
 
 # ---------------------------------------------------------------------------
@@ -494,8 +520,12 @@ def _recover_message(signable, raw):
 def bound_address(did, address=None, allow_demo_key=None):
     """The binding rule of decision D3: the address that a signature of `did` must recover to, or None when no key is
     bound to the identifier. For a did:key, the address of the secp256k1 key the identifier names: a registered address
-    cannot put another key in its place, and one that differs binds nothing. Otherwise the wallet address registered for
-    the party (party_address), and without one, where the derived demonstration keys are accepted, the derived key."""
+    cannot put another key in its place, and one that differs binds nothing. A did:key of a key that is not secp256k1
+    (Ed25519) has no address of its own and cannot sign typed data: wherever the derived keys are refused (a chain is
+    configured) no key is bound to it, and an address the record registers for it is never taken in its place
+    (decisions D3 and SEC1). Demo mode and the test harness keep the registered address for it, as before. Otherwise
+    the wallet address registered for the party (party_address), and without one, where the derived demonstration keys
+    are accepted, the derived key."""
     if str(did).startswith("did:key:"):
         from services import did_resolver                     # imported here: did_resolver imports this module
         try:
@@ -505,7 +535,7 @@ def bound_address(did, address=None, allow_demo_key=None):
         if own is not None:
             same = address is None or (isinstance(address, str) and address.lower() == own.lower())
             return own if same else None
-        return address if isinstance(address, str) else None
+        return address if isinstance(address, str) and _demo(allow_demo_key) else None
     if address is not None:
         return address if isinstance(address, str) else None
     return guardian_address(did) if _demo(allow_demo_key) else None

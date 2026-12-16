@@ -478,7 +478,9 @@ def test_consent_revoked_before_any_approval_is_not_committed_again_by_a_click_o
     stored = _stored(c.consent_id)
     assert not stored["commitment"] and not stored["commitment_opening"] and stored["signatures"] == [] and not stored["signature_data"]
     assert not stored["token_id"] and anchor_calls == []
-    assert not _rows(c.consent_id, "SIGN_CONSENT") and not _rows(c.consent_id, "IDENTITY_VERIFICATION") and not _rows(c.consent_id, "MINT_SBT")
+    assert not _rows(c.consent_id, "SIGN_CONSENT") and not _rows(c.consent_id, "MINT_SBT")
+    # the one verification recorded is Algorithm 5.1 for the guardian who revoked: the click on Sign added none
+    assert [e["actor_did"] for e in _rows(c.consent_id, "IDENTITY_VERIFICATION")] == ["did:parent:A"]
     assert revocation_service.revocation_evidence(consent_db.get(c.consent_id))["link_deleted"] is True
 
 

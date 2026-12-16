@@ -37,6 +37,12 @@ def treated(treating_clinician_of):
     treating_clinician_of(PATIENT, clinicians=(CLINICIAN, REGISTRAR))
 
 
+@pytest.fixture(autouse=True)
+def guardians_of_the_patient(guardian_of):
+    """Mr Faisal and Mrs Huda name the test patient as their ward: a guardian who revokes passes Algorithm 5.1 first."""
+    guardian_of(PATIENT)
+
+
 @pytest.fixture()
 def app_test(monkeypatch):
     try:
@@ -332,7 +338,9 @@ def test_second_revocation_in_demo_mode_is_answered_as_already_revoked_and_chang
     at = _click(_guardian_screen(app_test, c.consent_id, "did:parent:B"), "Revoke Consent (as guardian)")
     assert any(i.value == "This consent is already revoked." for i in at.info)
     assert not any("revoked" in s.value.lower() for s in at.success)   # no second revocation is announced
-    check, again = _rows(c.consent_id)[rows:]
+    # the second guardian passes Algorithm 5.1 (line 21 recorded) before the request is answered
+    check, verified, again = _rows(c.consent_id)[rows:]
+    assert (verified["action"], verified["actor_did"], verified["result"]) == ("IDENTITY_VERIFICATION", "did:parent:B", "VALID")
     lifecycle = check["metadata"]["lifecycle"]
     assert (check["action"], lifecycle["target"], lifecycle["VALID"], lifecycle["deny_code"]) == ("STATE_CHECK", "REVOKED", False, "REVOKED")
     assert (again["action"], again["result"], again["metadata"]["revocation"]) == ("REVOKE_CONSENT", "SUCCESS", "ALREADY_REVOKED")
@@ -386,8 +394,9 @@ def test_second_request_for_a_revocation_submits_the_on_chain_revoke_that_had_fa
     rows = len(_rows(c.consent_id))
     at = _click(_guardian_screen(app_test, c.consent_id, "did:parent:B"), "Revoke Consent (as guardian)")
     assert onchain.token.check_valid(token) is False
-    check, sent, again = _rows(c.consent_id)[rows:]
+    check, verified, sent, again = _rows(c.consent_id)[rows:]
     assert (check["action"], sent["action"], sent["result"], again["action"]) == ("STATE_CHECK", "ONCHAIN_REVOKE", "SUCCESS", "REVOKE_CONSENT")
+    assert (verified["action"], verified["actor_did"]) == ("IDENTITY_VERIFICATION", "did:parent:B")   # Algorithm 5.1, line 21
     assert sent["tx_hash"] and sent["block_number"] == onchain.w3.eth.block_number
     # the screen shows the transaction that this click sent, as the Patient screen does, and announces no second revocation
     assert any(i.value == "This consent is already revoked." for i in at.info)

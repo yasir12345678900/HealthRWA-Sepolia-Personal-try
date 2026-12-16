@@ -30,11 +30,28 @@ The three limits of the claim, in the words of Section 6.2.4:
 # The revoker signs in its own wallet, and the server holds no key of a party (decisions D3 and D4): the signature must
 # recover to the key of a did:key guardian, or to the wallet address registered for the patient in the consent record.
 # The patient's address counts only when the commitment c of the record binds it (decision SEC1,
-# identity_service.party_address), and wherever the derived keys are refused a guardian is bound by a did:key alone
-# (identity_service.did_key_required): no address the record registers stands in for the key of a guardian.
+# identity_service.party_address), and wherever the derived keys are refused a guardian is bound by the did:key of a
+# secp256k1 key alone (identity_service.did_key_required): no address the record registers stands in for the key of a
+# guardian.
+# The record is held by the server, so what the authority and the signature are read from is checked against c first:
+# the patient's address, the guardian set G and the threshold N are terms of c, and the count of Algorithm 5.2
+# (access_service.threshold_check) compares the record with c and verifies again every recorded approval over it, as
+# at issuance (decisions D10 and SEC1). A record that no longer holds the consent its c commits to is refused with the
+# reason of the count, COMMITMENT-NOT-CURRENT, or APPROVAL-NOT-VERIFIED when its c is not the c the guardians approved,
+# and the refusal is recorded. A consent that has ended (revoked, recorded REVOKED, or replaced at a capacity
+# transition) has had its opening deleted by the revocation: as at the count (decision D38), its approvals are verified
+# over the c the record still stores, which stays until the token is revoked on chain, and the registered address of
+# a revoked record is kept (identity_service.party_address), so a second request is answered ALREADY_REVOKED, or
+# CONSENT-SUPERSEDED for a replaced consent, and nothing is withdrawn twice.
+# Guardians are compared in one form of their identifiers (did_resolver.canonical_did), so one key is one guardian.
+# A guardian is a guardian while its credential says so: Algorithm 5.1 runs for a guardian who revokes (the credential
+# valid, not revoked by its issuer, and naming the patient of this consent as a ward, line 18), and a guardian whose
+# credential fails it cannot withdraw the consent; the refusal is recorded with the reason of Algorithm 5.1. Any one
+# guardian whose credential is valid may still revoke alone before majority (Chapter 6 point 15(c)).
 #
 # What revoke() does, in the order of Algorithm 6.4:
-#   1. authenticates the revocation request and checks the authority of the revoker
+#   1. authenticates the revocation request and checks the authority of the revoker: the record against c, the
+#      authority, Algorithm 5.1 for a guardian, and the signature
 #   2. marks the consent REVOKED, so that no decision allows a request while the next steps run, and submits the
 #      on-chain revoke through the callable the caller gives
 #   3. deletes the consent-bound encrypted copy and destroys its keys in the key store
@@ -52,12 +69,14 @@ The three limits of the claim, in the words of Section 6.2.4:
 # What is deleted in step 4 is the link in the consent record. The audit ledger keeps its records, as the chapter
 # requires, and its ONCHAIN_MINT and ONCHAIN_REVOKE records name the transactions of the token beside the consent.
 import copy
+import functools
 from datetime import date, datetime
 
 from eth_account.messages import encode_typed_data
 
 from database import audit_db, consent_db
-from services import data_vault, identity_service, notification_service, safe_text
+from services import access_service, data_vault, identity_service, notification_service, safe_text
+from services.did_resolver import canonical_did
 
 # ---------------------------------------------------------------------------
 # The revocation request and its signature
@@ -74,6 +93,12 @@ REFUSED_FORMER_GUARDIAN = "FORMER-GUARDIAN"                  # a guardian of the
 REFUSED_GUARDIAN_AFTER_MAJORITY = "GUARDIAN-AFTER-MAJORITY"  # after majority the patient alone may revoke
 REFUSED_SIGNATURE_INVALID = "SIGNATURE-INVALID"              # the request is not signed by the key of the revoker
 REFUSED_SUPERSEDED = "CONSENT-SUPERSEDED"                    # the consent was replaced, its successor is the one to revoke
+# The record no longer holds the consent its commitment c commits to: the reasons of the count of Algorithm 5.2
+# (access_service.threshold_check, decisions D10 and SEC1).
+REFUSED_COMMITMENT_NOT_CURRENT = access_service.COUNT_COMMITMENT_NOT_CURRENT   # the record is not the record c commits to
+REFUSED_APPROVAL_NOT_VERIFIED = access_service.COUNT_APPROVAL_NOT_VERIFIED     # c is not the c the guardians approved
+# A guardian whose credential fails Algorithm 5.1 is refused with the reason of Algorithm 5.1
+# (identity_service.IdentityReason), as at an approval.
 
 # The reasons of a refused revocation in plain words, for the screens. The ledger keeps the reason itself.
 REFUSAL_WORDS = {
@@ -82,6 +107,11 @@ REFUSAL_WORDS = {
     REFUSED_GUARDIAN_AFTER_MAJORITY: "the patient has reached the age of majority, and only the patient may revoke now",
     REFUSED_SIGNATURE_INVALID: "the request is not signed by the key of the revoker",
     REFUSED_SUPERSEDED: "this consent was re-issued: revoke the re-issued consent",
+    REFUSED_COMMITMENT_NOT_CURRENT: "the consent record no longer holds the consent its commitment c commits to (a "
+                                    "committed term, such as the patient's wallet address, the guardian set G or the "
+                                    "threshold N, was written over)",
+    REFUSED_APPROVAL_NOT_VERIFIED: "a recorded approval does not verify over the commitment c of this consent, so the "
+                                   "record is not the consent the guardians approved",
 }
 
 # The steps that a revocation can leave pending, in plain words.
@@ -90,8 +120,15 @@ PENDING_WORDS = {"onchain_revoke": "on-chain revoke", "crypto_shredding": "delet
 
 
 def refusal_words(reason):
-    """A refused revocation in the words a screen shows, without the reason code."""
-    return REFUSAL_WORDS.get(reason, "the request could not be verified")
+    """A refused revocation in the words a screen shows, without the reason code. A guardian refused by Algorithm 5.1
+    is told which check of its credential failed."""
+    if reason in REFUSAL_WORDS:
+        return REFUSAL_WORDS[reason]
+    if reason == identity_service.IdentityReason.AUTHORITY_MISMATCH:
+        return "the guardian credential is not valid (it does not name this guardian as a guardian of the patient)"
+    if reason in identity_service.REASON_WORDS:
+        return f"the guardian credential is not valid ({identity_service.REASON_WORDS[reason][1]})"
+    return "the request could not be verified"
 
 
 def pending_words(pending):
@@ -187,23 +224,32 @@ def majority_reached(consent, now=None):
     return now.date() >= day
 
 
+def _members(identifiers):
+    """The identifiers in one form each (did_resolver.canonical_did), so that one key is one guardian."""
+    return {canonical_did(d) for d in (identifiers or []) if isinstance(d, str)}
+
+
 def revocation_authority(consent, revoker_did, now=None, consent_store=None):
     """The authority rule of Algorithm 6.4: the patient may revoke at any time, any one guardian may revoke alone
-    before majority, and after majority the patient alone may revoke. There is no threshold.
+    before majority, and after majority the patient alone may revoke. There is no threshold. The revoker and the
+    guardians are compared in one form of their identifiers (did_resolver.canonical_did): two identifiers of one key
+    are one guardian. Whether the credential of a guardian still makes it a guardian of this patient is checked by
+    revoke(), with Algorithm 5.1.
     Returns authorised, role (Patient or Guardian), basis or the reason of the refusal, and after_majority."""
     after = majority_reached(consent, now)
     result = {"authorised": False, "role": None, "basis": None, "reason": None, "after_majority": after}
-    if isinstance(revoker_did, str) and revoker_did and revoker_did == consent.patient_did:
+    revoker = canonical_did(revoker_did) if isinstance(revoker_did, str) and revoker_did else None
+    if revoker is not None and revoker == canonical_did(consent.patient_did):
         result.update(authorised=True, role="Patient", basis="patient")
-    elif isinstance(revoker_did, str) and revoker_did in (consent.guardian_dids or []):
+    elif revoker is not None and revoker in _members(consent.guardian_dids):
         result["role"] = "Guardian"
         if after:
             result["reason"] = REFUSED_GUARDIAN_AFTER_MAJORITY
         else:
             result.update(authorised=True, basis="one guardian before majority")
     else:
-        former = any(isinstance(revoker_did, str) and revoker_did in (c.guardian_dids or [])
-                     for c in predecessors(consent, consent_store))
+        former = revoker is not None and any(revoker in _members(c.guardian_dids)
+                                             for c in predecessors(consent, consent_store))
         result["reason"] = REFUSED_FORMER_GUARDIAN if former else REFUSED_NOT_A_PARTY
     return result
 
@@ -402,7 +448,9 @@ def revoke(consent, revoker_did, signature=None, now=None, time_label=None, auth
     Returns a dict: result (REVOKED, ALREADY_REVOKED or DENIED), revoked, reason, the revoker with role and basis,
     revoked_at, onchain, shredded, link, recipients, notifications, complete, pending and audit_event. A refused
     request returns result DENIED with the reason, and successor_id names the consent to revoke when the consent
-    was replaced."""
+    was replaced. A request refused because the record does not hold the consent its c commits to also returns count,
+    the count of Algorithm 5.2 that refused it, and a guardian refused by Algorithm 5.1 credential_checks, the checks
+    of its credential; the DENIED record in E keeps the same."""
     ledger = audit or audit_db
     store = consent_store or consent_db
     vault = vault if vault is not None else data_vault.default_vault()
@@ -412,34 +460,66 @@ def revoke(consent, revoker_did, signature=None, now=None, time_label=None, auth
     # Step 1: authenticate the revocation request. The authority rule has no threshold.
     authority = revocation_authority(consent, revoker_did, now, store)
     reason = authority["reason"]
-    if authority["authorised"]:
-        if authenticate is not None:
-            signed = authenticate(revoker_did, consent, signature) is True
-        elif revoker_did != consent.patient_did and identity_service.did_key_required(revoker_did, allow_demo_key):
-            # decisions D3 and SEC1: wherever the derived keys are refused a guardian signs as a did:key, and no address
-            # the record registers stands in for its key
-            signed = False
-        else:
-            # the key bound to the revoker: the key of a did:key, or the address registered for the party (for the
-            # patient, the address bound inside the commitment c of the record)
-            signed = verify_revocation_signature(revoker_did, consent.consent_id, signature,
-                                                 address=identity_service.party_address(consent, revoker_did),
-                                                 allow_demo_key=allow_demo_key)
-        if not signed:
-            reason = REFUSED_SIGNATURE_INVALID
-        elif getattr(consent, "successor_id", None):
-            reason = REFUSED_SUPERSEDED
+    refused = {}                           # what the refusal is recorded with, beside its reason
+    # The record against its commitment c (decision SEC1): the patient's address, the guardian set G and the threshold
+    # N that the authority and the signature are read from are terms of c. The count of Algorithm 5.2 compares the
+    # record with c and verifies every recorded approval over it again, as at issuance (decision D10); for a consent
+    # that has ended it verifies them over the stored c (decision D38). A refused count refuses the request: the record
+    # is not the consent the guardians approved, so no party can be read from it.
+    count = access_service.threshold_check(consent, allow_demo_key=allow_demo_key)
+    if count["result"] == access_service.APPROVAL_REJECTED:
+        reason = count["reason"]
+        refused["count"] = {name: count[name] for name in ("result", "reason", "changed_fields", "approvals_counted",
+                                                           "approvals_not_counted", "commitment", "commitment_recorded")}
+    elif authority["authorised"]:
+        identity = None
+        if authority["role"] == "Guardian":
+            # Algorithm 5.1 for the guardian (Chapter 6 point 15(c) keeps one guardian enough): its credential must be
+            # valid, not revoked by its issuer, carry the role guardian and name the patient of this consent (line 18).
+            # A guardian whose credential fails it is no guardian of this consent, and its request is refused with the
+            # reason of Algorithm 5.1, as an approval is. The credential read is the credential of the member of G, in
+            # the one form of its identifier in which G holds it.
+            identity = identity_service.verify_identity(canonical_did(revoker_did), role="guardian", now=now,
+                                                        patient=consent.patient_did)
+            if not identity.valid:
+                reason = identity.reason
+                refused["credential_checks"] = dict(identity.checks)
+        if reason is None:
+            if authenticate is not None:
+                signed = authenticate(revoker_did, consent, signature) is True
+            elif authority["role"] == "Guardian" and identity_service.did_key_required(revoker_did, allow_demo_key):
+                # decisions D3 and SEC1: wherever the derived keys are refused a guardian signs as the did:key of a
+                # secp256k1 key, and no address the record registers stands in for its key
+                signed = False
+            else:
+                # the key bound to the revoker: the key of a did:key, or the address registered for the party (for the
+                # patient, the address bound inside the commitment c of the record)
+                signed = verify_revocation_signature(revoker_did, consent.consent_id, signature,
+                                                     address=identity_service.party_address(consent, revoker_did),
+                                                     allow_demo_key=allow_demo_key)
+            if not signed:
+                reason = REFUSED_SIGNATURE_INVALID
+            elif identity is not None:
+                # line 21 of Algorithm 5.1, once the request is signed by the key bound to the guardian: the evidence of
+                # the verification is recorded, and a request whose evidence cannot be recorded is refused
+                identity = identity_service.record_verification(identity, functools.partial(
+                    identity_service.record_identity_evidence, consent_id=consent.consent_id,
+                    patient_did=consent.patient_did, actor_role="Guardian", audit=ledger))
+                if not identity.valid:
+                    reason = identity.reason
+            if reason is None and getattr(consent, "successor_id", None):
+                reason = REFUSED_SUPERSEDED
     if reason is not None:
         event = ledger.log(actor_did=str(revoker_did), actor_role=authority["role"] or "Unknown", action="REVOKE_CONSENT",
                            patient_did=consent.patient_did, consent_id=consent.consent_id, scope=consent.scope,
                            purpose=consent.purpose, result="DENIED",
-                           metadata={"reason": reason, "after_majority": authority["after_majority"],
-                                     "successor_id": getattr(consent, "successor_id", None),
-                                     "requested_at": stamp, "time_source": label})
-        return {"result": "DENIED", "revoked": bool(getattr(consent, "revoked", False)), "reason": reason,
-                "consent_id": consent.consent_id, "revoker_did": revoker_did, "revoker_role": authority["role"],
-                "after_majority": authority["after_majority"], "successor_id": getattr(consent, "successor_id", None),
-                "audit_event": event}
+                           metadata=dict({"reason": reason, "after_majority": authority["after_majority"],
+                                          "successor_id": getattr(consent, "successor_id", None),
+                                          "requested_at": stamp, "time_source": label}, **copy.deepcopy(refused)))
+        return dict({"result": "DENIED", "revoked": bool(getattr(consent, "revoked", False)), "reason": reason,
+                     "consent_id": consent.consent_id, "revoker_did": revoker_did, "revoker_role": authority["role"],
+                     "after_majority": authority["after_majority"], "successor_id": getattr(consent, "successor_id", None),
+                     "audit_event": event}, **refused)
 
     # The consent is REVOKED from this moment, so no decision allows a request while the next steps run.
     already = bool(getattr(consent, "revoked", False))

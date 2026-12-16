@@ -434,8 +434,10 @@ def test_second_revocation_on_chain_sends_no_second_transaction_and_notifies_nob
     assert not any("revoked" in s.value.lower() for s in at.success)   # no second revocation is announced
     assert onchain.w3.eth.block_number == blocks and onchain.token.revocation_root() == root     # nothing was sent
     new = _rows(c.consent_id)[rows:]
-    assert [e["action"] for e in new] == ["STATE_CHECK", "REVOKE_CONSENT"]
-    check, again = new
+    # the second guardian passes Algorithm 5.1 (line 21 recorded) before the request is answered
+    assert [e["action"] for e in new] == ["STATE_CHECK", "IDENTITY_VERIFICATION", "REVOKE_CONSENT"]
+    check, verified, again = new
+    assert (verified["actor_did"], verified["result"]) == ("did:parent:B", "VALID")
     lifecycle = check["metadata"]["lifecycle"]
     assert (lifecycle["target"], lifecycle["VALID"], lifecycle["state"], lifecycle["deny_code"]) == ("REVOKED", False, "REVOKED", "REVOKED")
     assert again["metadata"]["revocation"] == "ALREADY_REVOKED" and again["metadata"]["onchain"]["status"] == "ALREADY_CONFIRMED"

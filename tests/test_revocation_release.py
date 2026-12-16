@@ -66,6 +66,14 @@ def make_consent(guardians=None, **kw):
     return c
 
 
+@pytest.fixture(autouse=True)
+def guardians_of_the_patient(guardian_of):
+    """A guardian who revokes passes Algorithm 5.1 first (its credential valid, not revoked and naming the patient of
+    the consent): Mr Faisal and Mrs Huda (did:parent:A and did:parent:B) hold guardian credentials that name the patient
+    of these tests. The uncle (did:parent:C) stays the guardian of another child."""
+    guardian_of(PATIENT)
+
+
 @pytest.fixture()
 def vault():
     return DataVault(KeyStore())
@@ -707,12 +715,22 @@ def test_revocation_request_must_be_signed_by_a_party_of_the_consent(vault):
     assert vault.has_copy(c.consent_id) and rows(c.consent_id, "ONCHAIN_REVOKE") == [] and ask(c, vault)["outcome"] == GRANTED
     # with a wallet address registered for the guardian, the derived key is refused and the wallet revokes, where the
     # derived keys are accepted (demo mode, the tests). Where they are refused a guardian is bound by a did:key alone
-    # (decisions D3 and SEC1), so the registered wallet of a demonstration identifier does not revoke there either
+    # (decisions D3 and SEC1), so the registered wallet of a demonstration identifier does not revoke there either.
+    # The address registered after the guardian approved with another key changes whose key its approval must
+    # recover to: the record is not the consent the guardians approved, and the count refuses the request first
     c.guardian_addresses = {"did:parent:A": wallet.address}
+    out = revoke(c, "did:parent:A", signed("did:parent:A", c, signer=wallet), now=NOW, vault=vault)
+    assert out["reason"] == "APPROVAL-NOT-VERIFIED" and out["count"]["approvals_not_counted"] == ["did:parent:A"]
+    # the wallet registered before it approved: its approval is the approval of that wallet
+    sig_a, _ = sign_consent_v2("did:parent:A", c.consent_id, c.commitment, signer=wallet)
+    c.signature_data["did:parent:A"] = {"scheme": "EIP-712", "version": 2, "signer": wallet.address, "signature": sig_a}
+    assert access_service.threshold_check(c)["result"] == "THRESHOLD-MET"
     assert revoke(c, "did:parent:A", signed("did:parent:A", c), now=NOW, vault=vault)["reason"] == "SIGNATURE-INVALID"
-    assert revoke(c, "did:parent:B", signed("did:parent:B", c), now=NOW, vault=vault, allow_demo_key=False)["reason"] == "SIGNATURE-INVALID"
+    # where the derived keys are refused the approvals of demonstration identifiers do not verify either, so the count
+    # refuses the record before the request is read
+    assert revoke(c, "did:parent:B", signed("did:parent:B", c), now=NOW, vault=vault, allow_demo_key=False)["reason"] == "APPROVAL-NOT-VERIFIED"
     assert revoke(c, "did:parent:A", signed("did:parent:A", c, signer=wallet), now=NOW, vault=vault,
-                  allow_demo_key=False)["reason"] == "SIGNATURE-INVALID"
+                  allow_demo_key=False)["reason"] == "APPROVAL-NOT-VERIFIED"
     out = revoke(c, "did:parent:A", signed("did:parent:A", c, signer=wallet), now=NOW, onchain_revoke=chain(), vault=vault)
     assert out["result"] == "REVOKED"
     # another authentication can be given, and it must answer True
@@ -942,7 +960,9 @@ def test_audit_record_is_preserved_by_revocation(vault):
     assert all(audit_db.event_digest(e) == e["event_digest"] for e in after)
     persisted_after = {r["event_id"]: r for r in db.all_rows("audit") if r["consent_id"] == c.consent_id}
     assert all(persisted_after[i] == r for i, r in persisted_before.items())
-    assert [e["action"] for e in after[5:]] == ["ONCHAIN_REVOKE", "WITHDRAWAL_NOTIFICATION", "REVOKE_CONSENT"]
+    # the guardian's request is checked with Algorithm 5.1, whose evidence (line 21) is recorded before the revocation
+    assert [e["action"] for e in after[5:]] == ["IDENTITY_VERIFICATION", "ONCHAIN_REVOKE", "WITHDRAWAL_NOTIFICATION",
+                                                "REVOKE_CONSENT"]
     granted = [e for e in after if e["action"] == "DATA_ACCESS" and e["result"] == "GRANTED"][0]
     assert granted["actor_did"] == DOCTOR and granted["scope"] == c.scope and granted["patient_did"] == PATIENT
 

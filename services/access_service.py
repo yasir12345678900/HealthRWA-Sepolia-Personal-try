@@ -7,6 +7,7 @@ Date: 2026-06-10, 2026-10-11, 2026-11-11, 2026-12-12, 2026-12-16, 2026-12-17
 from collections import namedtuple
 from datetime import datetime
 from services import commitment_service, identity_service
+from services.did_resolver import canonical_did
 from services.identity_service import is_valid_did, verify_vc
 
 # ---------------------------------------------------------------------------
@@ -159,17 +160,28 @@ MATRIX_KEYS = ("VI", "VA", "VP", "VT", "VL", "ALLOW")           # the matrix of 
 MATRIX_KEYS_FULL = MATRIX_KEYS + ("VU", "VS", "VX", "DENY", "REASONS")
 
 
+def _members(identifiers):
+    """The identifiers in the one form of each (did_resolver.canonical_did): a did:key in the form did:key:<multibase>,
+    so that two identifiers of one key are one member of G and one approval. Anything that is not a string is left out,
+    as it names no guardian."""
+    return {canonical_did(d) for d in (identifiers or []) if isinstance(d, str)}
+
+
 def guardian_approvals(consent):
     """Distinct approvals from members of the guardian set G (a signer outside G, or the same
-    guardian twice, does not advance the count towards the threshold N)."""
-    return {g for g in (consent.signatures or []) if g in (consent.guardian_dids or [])}
+    guardian twice, does not advance the count towards the threshold N). Guardians and signers are compared in the one
+    form of their identifiers (did_resolver.canonical_did): one key is one member of G and one approval, whichever form
+    of its did:key the record names. The approvals are returned in that form."""
+    members = _members(getattr(consent, "guardian_dids", None))
+    return {g for g in _members(getattr(consent, "signatures", None)) if g in members}
 
 
 def threshold_valid(consent):
     """The patient-defined threshold N of a k-of-n consent lies in 1 <= N <= |G| (thesis Section 3.2.4),
-    with |G| the number of distinct guardians. A threshold of zero would be met by no approval at all."""
+    with |G| the number of distinct guardians, one for each key (two identifiers of one key are one guardian).
+    A threshold of zero would be met by no approval at all."""
     k = getattr(consent, "threshold", None)
-    n = len(set(getattr(consent, "guardian_dids", None) or []))
+    n = len(_members(getattr(consent, "guardian_dids", None)))
     return isinstance(k, int) and not isinstance(k, bool) and 1 <= k <= n
 
 
@@ -217,7 +229,7 @@ def threshold_check(consent, chain_id=None, allow_demo_key=None, verify=None):
       result                 THRESHOLD-MET, PENDING or REJECTED
       reason                 None, COMMITMENT-NOT-CURRENT or APPROVAL-NOT-VERIFIED
       threshold              N
-      approvals_recorded     the distinct approvals of members of G in the record, sorted
+      approvals_recorded     the distinct approvals of members of G in the record, one for each key, sorted
       approvals_counted      those that verify over the current c (the set Av of Equation (3.9))
       approvals_not_counted  those that do not
       commitment             the current c as a 0x string, or None (no opening, or a field that cannot be committed)
@@ -252,13 +264,25 @@ def threshold_check(consent, chain_id=None, allow_demo_key=None, verify=None):
     entries = getattr(consent, "signature_data", None) or {}
 
     def verified(did):
-        entry = entries.get(did) if isinstance(entries, dict) else None
-        if verify is None or not isinstance(entry, dict):
+        # One key is one approval (did_resolver.canonical_did): the approvals recorded under any form of the identifier
+        # of `did` are its approval, each signed over the form it names, and it is counted once when every one of them
+        # verifies. A guardian whose recorded approval does not verify in one of its forms is not counted.
+        if verify is None or not isinstance(entries, dict):
             return False
-        try:
-            return bool(verify(did, consent.consent_id, entry.get("signature")))
-        except Exception:
+        named = [s for s in dict.fromkeys(getattr(consent, "signatures", None) or [])
+                 if isinstance(s, str) and canonical_did(s) == did]
+        if not named:
             return False
+        for signer in named:
+            entry = entries.get(signer)
+            if not isinstance(entry, dict):
+                return False
+            try:
+                if not verify(signer, consent.consent_id, entry.get("signature")):
+                    return False
+            except Exception:
+                return False
+        return True
 
     counted = [g for g in recorded if verified(g)]
     not_counted = [g for g in recorded if g not in counted]

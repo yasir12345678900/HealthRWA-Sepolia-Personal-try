@@ -2,7 +2,7 @@
 DID Resolution for HALAH
 History Access Link for Authorised Healthcare Version 1
 Authors: Charles, Yasir, Daniel, Kejia, Yasmin, Farookh
-Date: 2026-11-11
+Date: 2026-11-11, 2026-12-17
 '''
 # Lines 1 to 8 of Algorithm 5.1: resolve a decentralised identifier to its DID document and verify the document.
 #
@@ -11,6 +11,7 @@ Date: 2026-11-11
 # verify_document(did, doc)    -> True only when every condition holds
 # ethereum_address(doc)        -> the Ethereum address of the key the document authenticates with, or None
 # did_key(public_key, type)    -> the did:key identifier of a raw public key
+# canonical_did(did)           -> the one form of a did:key (did:key:<multibase>), so that one key is one identifier
 #
 # Two kinds of identifier are resolved, both offline:
 #   did:key   the method of the W3C CCG did:key specification. The identifier is the public key itself (multibase
@@ -159,6 +160,25 @@ def did_key(public_key, key_type="secp256k1"):
     did = "did:key:z" + _b58encode(_varint(code) + bytes(public_key))
     _decode_multikey(did.rsplit(":", 1)[1])
     return did
+
+
+def canonical_did(did):
+    """One identifier for one key. A did:key is written in one form, did:key:<multibase>, whatever form it is given in:
+    the form with the version written out (did:key:1:<multibase>) names the same key and is rewritten to it, and so is
+    any other spelling that resolves to the same key (the key is decoded and encoded again). The guardian set G is
+    built, compared and counted in this form, so that one key is one member of G and one approval. Any other
+    identifier, and a did:key that does not resolve, is returned as it is: such a did:key is refused later, at its
+    resolution (Algorithm 5.1, lines 1-4)."""
+    if not isinstance(did, str) or did_method(did) != "key":
+        return did
+    parts = did.split(":")
+    if not (len(parts) == 3 or (len(parts) == 4 and parts[2] == "1")):
+        return did
+    try:
+        code, raw = _decode_multikey(parts[-1])
+    except DIDResolutionError:
+        return did
+    return "did:key:z" + _b58encode(_varint(code) + raw)
 
 
 # ---------------------------------------------------------------------------
