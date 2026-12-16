@@ -2,10 +2,13 @@
 its token by an observer who reads the chain only) and the pairing of the mint and the revoke of the transition at
 majority (Chapter 6, point 12).
 
-tests/fixtures/linkage_november_run holds what the script reads of the evidence of the final run on Sepolia of 18 to
-20 November 2026 (FINAL RUN SEPOLIA 2), and nothing else: the 24 events of chain/events.json with their transaction,
-block and token, or the result of a verification; and 21 rows of ledger/audit_ledger.json, the 11 ONCHAIN_MINT rows,
-the 8 DATA_ACCESS rows with a proof reference and the 2 CAPACITY_TRANSITION rows, with the fields the script reads. The
+tests/fixtures/linkage_november_run holds what this script and tools/submit_confirmation.py read of the evidence of the
+final run on Sepolia of 18 to 20 November 2026 (FINAL RUN SEPOLIA 2), and nothing else: the 24 events of
+chain/events.json with their transaction, block and token, or the result of a verification; and 48 rows of
+ledger/audit_ledger.json, in the order of the ledger, each with its timestamp: the 11 ONCHAIN_MINT rows, the 8
+DATA_ACCESS rows with a proof reference and the 2 CAPACITY_TRANSITION rows that this script reads, and the rows from
+which the submit-to-confirmation times are read: the 5 ONCHAIN_REVOKE rows, the 9 MINT_SBT rows and the 13 STATE_CHECK
+rows (lifecycle operation TRANSITION or ACCESS) that start a transaction, with the fields the scripts read. The
 consents are of synthetic patients. The other tests build small inputs of their own."""
 import json
 import os
@@ -89,7 +92,7 @@ def test_command_writes_the_result_next_to_the_inputs_or_to_the_named_file(tool,
         written = json.load(f)
     assert (written["task_1"]["correct"], written["task_1"]["with_ground_truth"]) == (6, 8)
     assert written["inputs"] == {"events": "chain/events.json", "events_read": 24,
-                                 "ledger": "ledger/audit_ledger.json", "ledger_rows_read": 21}
+                                 "ledger": "ledger/audit_ledger.json", "ledger_rows_read": 48}
     printed = capsys.readouterr().out
     assert "6 of 8 proofs" in printed and "chance level 0.1765" in printed and "2 of 2 transitions" in printed
     named = tmp_path / "elsewhere" / "linkage.json"

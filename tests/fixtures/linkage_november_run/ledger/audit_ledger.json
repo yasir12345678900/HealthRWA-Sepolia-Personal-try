@@ -1,6 +1,13 @@
 [
  {
+  "action": "MINT_SBT",
+  "timestamp": "2026-11-18T01:01:54.795853",
+  "result": "SUCCESS",
+  "consent_id": "eaf82b72-6881-44bb-ba3d-06a239dbbec7"
+ },
+ {
   "action": "ONCHAIN_MINT",
+  "timestamp": "2026-11-18T01:02:02.093856",
   "result": "SUCCESS",
   "consent_id": "eaf82b72-6881-44bb-ba3d-06a239dbbec7",
   "tx_hash": "0xe0576d8dbeea75846a6fa8f859fa8fe3deb0b19ca4063fd34b068cf782b3f905",
@@ -9,7 +16,14 @@
   }
  },
  {
+  "action": "MINT_SBT",
+  "timestamp": "2026-11-18T01:02:49.769091",
+  "result": "SUCCESS",
+  "consent_id": "ed5e78cc-05e5-4f73-945f-9dccbc28d3f7"
+ },
+ {
   "action": "ONCHAIN_MINT",
+  "timestamp": "2026-11-18T01:03:05.426386",
   "result": "SUCCESS",
   "consent_id": "ed5e78cc-05e5-4f73-945f-9dccbc28d3f7",
   "tx_hash": "0xa52e0359a66d1cdb33d1b6492fae1c1f5796e48239fdfd3478c8daf340b3ef4c",
@@ -18,7 +32,14 @@
   }
  },
  {
+  "action": "MINT_SBT",
+  "timestamp": "2026-11-18T01:04:04.618223",
+  "result": "SUCCESS",
+  "consent_id": "be1bb121-3a4f-4bf4-8dc3-c3488c009c72"
+ },
+ {
   "action": "ONCHAIN_MINT",
+  "timestamp": "2026-11-18T01:04:13.522880",
   "result": "SUCCESS",
   "consent_id": "be1bb121-3a4f-4bf4-8dc3-c3488c009c72",
   "tx_hash": "0x6f91907a066f735192c49db9978a78d5c417834aee43492a2b719abf689531d3",
@@ -27,7 +48,14 @@
   }
  },
  {
+  "action": "MINT_SBT",
+  "timestamp": "2026-11-18T01:06:52.315936",
+  "result": "SUCCESS",
+  "consent_id": "61dec297-e223-4a29-86e2-25e7aa578ba0"
+ },
+ {
   "action": "ONCHAIN_MINT",
+  "timestamp": "2026-11-18T01:07:13.928448",
   "result": "SUCCESS",
   "consent_id": "61dec297-e223-4a29-86e2-25e7aa578ba0",
   "tx_hash": "0xcc0cd21ef4c9fe49a464401714b3d9dfb72ac371ac8cf69fa2f060dead750851",
@@ -36,8 +64,20 @@
   }
  },
  {
+  "action": "STATE_CHECK",
+  "timestamp": "2026-11-18T01:07:26.876438",
+  "result": "ACTIVE",
+  "consent_id": "61dec297-e223-4a29-86e2-25e7aa578ba0",
+  "metadata": {
+   "lifecycle": {
+    "operation": "ACCESS"
+   }
+  }
+ },
+ {
   "event_id": "29b09138-c762-472a-9be4-5f6b12bff691",
   "action": "DATA_ACCESS",
+  "timestamp": "2026-11-18T01:07:48.985146",
   "consent_id": "61dec297-e223-4a29-86e2-25e7aa578ba0",
   "metadata": {
    "proof_reference": {
@@ -46,7 +86,14 @@
   }
  },
  {
+  "action": "MINT_SBT",
+  "timestamp": "2026-11-18T01:08:52.614180",
+  "result": "SUCCESS",
+  "consent_id": "26d43d69-a655-4213-a935-e7cad5f114b2"
+ },
+ {
   "action": "ONCHAIN_MINT",
+  "timestamp": "2026-11-18T01:09:01.363819",
   "result": "SUCCESS",
   "consent_id": "26d43d69-a655-4213-a935-e7cad5f114b2",
   "tx_hash": "0xda961d815c05cdf9745cc2b00e24531bf163acd1f39d644ca226dcd36c6002d1",
@@ -55,8 +102,20 @@
   }
  },
  {
+  "action": "STATE_CHECK",
+  "timestamp": "2026-11-18T01:09:49.131345",
+  "result": "ACTIVE",
+  "consent_id": "eaf82b72-6881-44bb-ba3d-06a239dbbec7",
+  "metadata": {
+   "lifecycle": {
+    "operation": "ACCESS"
+   }
+  }
+ },
+ {
   "event_id": "20b943de-f897-4202-9dcb-a27e3bcb9311",
   "action": "DATA_ACCESS",
+  "timestamp": "2026-11-18T01:10:01.241757",
   "consent_id": "eaf82b72-6881-44bb-ba3d-06a239dbbec7",
   "metadata": {
    "proof_reference": {
@@ -65,8 +124,20 @@
   }
  },
  {
+  "action": "STATE_CHECK",
+  "timestamp": "2026-11-18T01:10:18.094976",
+  "result": "ACTIVE",
+  "consent_id": "eaf82b72-6881-44bb-ba3d-06a239dbbec7",
+  "metadata": {
+   "lifecycle": {
+    "operation": "ACCESS"
+   }
+  }
+ },
+ {
   "event_id": "375dfe5d-7bac-482b-a90f-284924d6a806",
   "action": "DATA_ACCESS",
+  "timestamp": "2026-11-18T01:10:36.717382",
   "consent_id": "eaf82b72-6881-44bb-ba3d-06a239dbbec7",
   "metadata": {
    "proof_reference": {
@@ -75,7 +146,14 @@
   }
  },
  {
+  "action": "MINT_SBT",
+  "timestamp": "2026-11-18T01:13:54.221587",
+  "result": "SUCCESS",
+  "consent_id": "6e33841f-8084-4956-94a0-865aad33e839"
+ },
+ {
   "action": "ONCHAIN_MINT",
+  "timestamp": "2026-11-18T01:14:03.960797",
   "result": "SUCCESS",
   "consent_id": "6e33841f-8084-4956-94a0-865aad33e839",
   "tx_hash": "0x3710e04162e67f16ed29eb596ebc8ab0b5a1b49a7c84c4bd5bdc3717943e6083",
@@ -84,8 +162,20 @@
   }
  },
  {
+  "action": "STATE_CHECK",
+  "timestamp": "2026-11-18T01:14:23.666105",
+  "result": "ACTIVE",
+  "consent_id": "6e33841f-8084-4956-94a0-865aad33e839",
+  "metadata": {
+   "lifecycle": {
+    "operation": "ACCESS"
+   }
+  }
+ },
+ {
   "event_id": "4ffec383-4025-4dc5-94cd-110642eba81f",
   "action": "DATA_ACCESS",
+  "timestamp": "2026-11-18T01:14:50.743829",
   "consent_id": "6e33841f-8084-4956-94a0-865aad33e839",
   "metadata": {
    "proof_reference": {
@@ -94,7 +184,32 @@
   }
  },
  {
+  "action": "STATE_CHECK",
+  "timestamp": "2026-11-18T01:15:12.499195",
+  "result": "ACTIVE",
+  "consent_id": "6e33841f-8084-4956-94a0-865aad33e839",
+  "metadata": {
+   "lifecycle": {
+    "operation": "TRANSITION"
+   }
+  }
+ },
+ {
+  "action": "ONCHAIN_REVOKE",
+  "timestamp": "2026-11-18T01:15:25.332957",
+  "result": "SUCCESS",
+  "consent_id": "6e33841f-8084-4956-94a0-865aad33e839",
+  "tx_hash": "0x83a138f3db327d1d047b68ef2b0a318dc6394d6a74bcf94f183797c0112d64c7"
+ },
+ {
+  "action": "MINT_SBT",
+  "timestamp": "2026-11-18T01:16:25.035002",
+  "result": "SUCCESS",
+  "consent_id": "375ee1ba-21c6-4713-805c-4112cb36324e"
+ },
+ {
   "action": "ONCHAIN_MINT",
+  "timestamp": "2026-11-18T01:16:37.938975",
   "result": "SUCCESS",
   "consent_id": "375ee1ba-21c6-4713-805c-4112cb36324e",
   "tx_hash": "0x5bda39bb4eb475490dc25c443329dd24208a75969c1a9f5a3e9b65ca7cefffdf",
@@ -103,8 +218,20 @@
   }
  },
  {
+  "action": "STATE_CHECK",
+  "timestamp": "2026-11-18T01:17:20.377047",
+  "result": "ACTIVE",
+  "consent_id": "375ee1ba-21c6-4713-805c-4112cb36324e",
+  "metadata": {
+   "lifecycle": {
+    "operation": "ACCESS"
+   }
+  }
+ },
+ {
   "event_id": "3acf3276-f385-485d-a653-8ebea235182e",
   "action": "DATA_ACCESS",
+  "timestamp": "2026-11-18T01:17:37.604358",
   "consent_id": "375ee1ba-21c6-4713-805c-4112cb36324e",
   "metadata": {
    "proof_reference": {
@@ -113,7 +240,14 @@
   }
  },
  {
+  "action": "MINT_SBT",
+  "timestamp": "2026-11-18T01:18:18.331299",
+  "result": "SUCCESS",
+  "consent_id": "a242490e-af4b-4e00-a5e4-479f140b22d3"
+ },
+ {
   "action": "ONCHAIN_MINT",
+  "timestamp": "2026-11-18T01:18:25.315193",
   "result": "SUCCESS",
   "consent_id": "a242490e-af4b-4e00-a5e4-479f140b22d3",
   "tx_hash": "0xceb975c36630495a2268b6645800310871019dfd04f546b2f88f68fa4ca78374",
@@ -122,8 +256,20 @@
   }
  },
  {
+  "action": "STATE_CHECK",
+  "timestamp": "2026-11-18T01:18:36.848415",
+  "result": "ACTIVE",
+  "consent_id": "a242490e-af4b-4e00-a5e4-479f140b22d3",
+  "metadata": {
+   "lifecycle": {
+    "operation": "ACCESS"
+   }
+  }
+ },
+ {
   "event_id": "baa54842-9ef9-40bb-9ddc-e7788f9fdb3d",
   "action": "DATA_ACCESS",
+  "timestamp": "2026-11-18T01:19:01.196605",
   "consent_id": "a242490e-af4b-4e00-a5e4-479f140b22d3",
   "metadata": {
    "proof_reference": {
@@ -132,7 +278,32 @@
   }
  },
  {
+  "action": "STATE_CHECK",
+  "timestamp": "2026-11-18T01:20:26.606083",
+  "result": "ACTIVE",
+  "consent_id": "eaf82b72-6881-44bb-ba3d-06a239dbbec7",
+  "metadata": {
+   "lifecycle": {
+    "operation": "TRANSITION"
+   }
+  }
+ },
+ {
+  "action": "ONCHAIN_REVOKE",
+  "timestamp": "2026-11-18T01:20:38.024226",
+  "result": "SUCCESS",
+  "consent_id": "eaf82b72-6881-44bb-ba3d-06a239dbbec7",
+  "tx_hash": "0xceb440d083383bfc534390c0186eddd01ff30f6bb7833b697d4f737210e78d47"
+ },
+ {
+  "action": "MINT_SBT",
+  "timestamp": "2026-11-18T01:22:10.347592",
+  "result": "SUCCESS",
+  "consent_id": "bcddbae6-774f-4d2b-8839-3b1441dab2ae"
+ },
+ {
   "action": "ONCHAIN_MINT",
+  "timestamp": "2026-11-18T01:22:25.111972",
   "result": "SUCCESS",
   "consent_id": "bcddbae6-774f-4d2b-8839-3b1441dab2ae",
   "tx_hash": "0x513e2232dd9ffbfbc816ccf5c88c280310fcf6c16589914cb47d2de47ebce228",
@@ -141,8 +312,20 @@
   }
  },
  {
+  "action": "STATE_CHECK",
+  "timestamp": "2026-11-18T01:22:58.313709",
+  "result": "ACTIVE",
+  "consent_id": "bcddbae6-774f-4d2b-8839-3b1441dab2ae",
+  "metadata": {
+   "lifecycle": {
+    "operation": "ACCESS"
+   }
+  }
+ },
+ {
   "event_id": "f109336d-0cfc-4f65-a705-47b90bcaacde",
   "action": "DATA_ACCESS",
+  "timestamp": "2026-11-18T01:23:14.019779",
   "consent_id": "bcddbae6-774f-4d2b-8839-3b1441dab2ae",
   "metadata": {
    "proof_reference": {
@@ -151,16 +334,37 @@
   }
  },
  {
+  "action": "STATE_CHECK",
+  "timestamp": "2026-11-19T01:03:15.234444",
+  "result": "SUSPENDED",
+  "consent_id": "a242490e-af4b-4e00-a5e4-479f140b22d3",
+  "metadata": {
+   "lifecycle": {
+    "operation": "TRANSITION"
+   }
+  }
+ },
+ {
   "action": "ONCHAIN_MINT",
+  "timestamp": "2026-11-19T01:03:38.594239",
   "result": "SUCCESS",
   "consent_id": "016beb90-7fc4-4a6a-b5af-72cea212ae7f",
   "tx_hash": "0x36785b9af1a999fb9f90591f8a101e57f4c95f8d2dc46f1a46053990437e53bf",
   "metadata": {
-   "token_id": "SBT-10"
+   "token_id": "SBT-10",
+   "predecessor_id": "a242490e-af4b-4e00-a5e4-479f140b22d3"
   }
  },
  {
+  "action": "ONCHAIN_REVOKE",
+  "timestamp": "2026-11-19T01:03:50.360219",
+  "result": "SUCCESS",
+  "consent_id": "a242490e-af4b-4e00-a5e4-479f140b22d3",
+  "tx_hash": "0x8782e5d41031b42f313eaa1fd42df384ee1f1fd45abbef026b59b389755fefb0"
+ },
+ {
   "action": "CAPACITY_TRANSITION",
+  "timestamp": "2026-11-19T01:03:50.375535",
   "result": "SUCCESS",
   "metadata": {
    "transition_id": "trn-c3936d5ad428",
@@ -169,16 +373,37 @@
   }
  },
  {
+  "action": "STATE_CHECK",
+  "timestamp": "2026-11-19T01:04:15.677699",
+  "result": "SUSPENDED",
+  "consent_id": "bcddbae6-774f-4d2b-8839-3b1441dab2ae",
+  "metadata": {
+   "lifecycle": {
+    "operation": "TRANSITION"
+   }
+  }
+ },
+ {
   "action": "ONCHAIN_MINT",
+  "timestamp": "2026-11-19T01:04:25.516424",
   "result": "SUCCESS",
   "consent_id": "d9927e22-d68f-4ee3-9923-482e53ff1010",
   "tx_hash": "0xb097fd5d9f73afd2b50b7a664c82f30f256398f0384ac241e5b6b309946a76a7",
   "metadata": {
-   "token_id": "SBT-11"
+   "token_id": "SBT-11",
+   "predecessor_id": "bcddbae6-774f-4d2b-8839-3b1441dab2ae"
   }
  },
  {
+  "action": "ONCHAIN_REVOKE",
+  "timestamp": "2026-11-19T01:04:37.205345",
+  "result": "SUCCESS",
+  "consent_id": "bcddbae6-774f-4d2b-8839-3b1441dab2ae",
+  "tx_hash": "0x29036afd5e299d84d121f54c76e553a74d42aef6cb6588737609b5fe8a6993f4"
+ },
+ {
   "action": "CAPACITY_TRANSITION",
+  "timestamp": "2026-11-19T01:04:37.215791",
   "result": "SUCCESS",
   "metadata": {
    "transition_id": "trn-2d4de46a9686",
@@ -187,13 +412,43 @@
   }
  },
  {
+  "action": "STATE_CHECK",
+  "timestamp": "2026-11-20T01:12:18.070734",
+  "result": "ACTIVE",
+  "consent_id": "d9927e22-d68f-4ee3-9923-482e53ff1010",
+  "metadata": {
+   "lifecycle": {
+    "operation": "ACCESS"
+   }
+  }
+ },
+ {
   "event_id": "d491304d-7c27-4ddf-bc0d-3ed761954233",
   "action": "DATA_ACCESS",
+  "timestamp": "2026-11-20T01:12:36.896276",
   "consent_id": "d9927e22-d68f-4ee3-9923-482e53ff1010",
   "metadata": {
    "proof_reference": {
     "tx_hash": "0x72aac1bf3c9f510d2d32db34844e42b27905a3d77eac60c80509aadba8973e7f"
    }
   }
+ },
+ {
+  "action": "STATE_CHECK",
+  "timestamp": "2026-11-20T01:13:01.952862",
+  "result": "ACTIVE",
+  "consent_id": "d9927e22-d68f-4ee3-9923-482e53ff1010",
+  "metadata": {
+   "lifecycle": {
+    "operation": "TRANSITION"
+   }
+  }
+ },
+ {
+  "action": "ONCHAIN_REVOKE",
+  "timestamp": "2026-11-20T01:13:13.727453",
+  "result": "SUCCESS",
+  "consent_id": "d9927e22-d68f-4ee3-9923-482e53ff1010",
+  "tx_hash": "0xaf568e30d241bc70ecc4da20aa2ffd107beef9443ea2a39de6f0e6b8dd96ab3d"
  }
 ]

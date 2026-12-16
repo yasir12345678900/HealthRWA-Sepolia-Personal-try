@@ -1,112 +1,570 @@
-"""Local timings after the credential check was added (no chain access, nothing is written to the ledger).
-Run:  python3 tools/measure_local_timing.py
-      N_RUNS=1000 TIMING_OUT=<file> python3 tools/measure_local_timing.py      (at least 1,000 trials of each operation)
-Writes TIMING_OUT, or docs/final_check/metrics_local_<today>.json, so the file of 11 October is not written over.
-The decision rule is timed exactly as in tools/collect_metrics.py
-(evaluate_allow on consent f050c29a, predicates only with a DID-syntax checker, 1,000 runs), so the two files can be
-compared. Consent f050c29a is REVOKED, as it was on 1 October; the state is written to the output.
+"""Local timings of the decision components and of the off-chain issuance, with the machine they were measured on (no
+chain access, nothing is written to the ledger of the application). Every off-chain row of Table 5.8 comes from this
+script, measured in one process on one machine (Chapter 5, point 11; decision D27).
+Run:  python3 tools/measure_local_timing.py                         (1,000 trials of each operation)
+      python3 tools/measure_local_timing.py --runs 3 --out <file>   (a short run, for the tests)
+      N_RUNS=1000 TIMING_OUT=<file> python3 tools/measure_local_timing.py      (the form the final-run tool names)
+--runs, or N_RUNS, is the number of trials of each operation (default 1,000). Writes --out, or TIMING_OUT, or
+docs/final_check/metrics_local_<today>.json, so the file of 11 October is not written over. Each row is reported as
+the median, the mean, the minimum and the maximum over its trials, and the output names what each row includes.
+The machine is recorded in the output (environment): processor and cores, memory, operating system, Python and Node
+versions, the git commit and the date, with one sentence in the form of Section 7.5.2 for the whole table. The
+submit-to-confirmation times of the transactions come from the evidence of a run and not from this script:
+tools/submit_confirmation.py reads them.
+The decision rule is timed as in tools/collect_metrics.py (evaluate_allow on consent f050c29a, predicates only with a
+DID-syntax checker, N x 50 runs, which is 1,000 with N = 20), so the two files can be compared. Consent f050c29a is
+REVOKED, as it was on 1 October; the state is written to the output. A store without that consent gives the first
+consent it holds, and an empty store a consent made for the measurement, approved over its consent identifier as a
+record made before the commitment (consent_source in the output).
 It also times the credential check (one credential), EIP-712 signature recovery (one signature), and the decision
 rule with the credential and signature checks switched on.
 Added for the thesis design: the identity verification of Algorithm 5.1 (one participant), the recovery of an approval
 signed over the consent commitment, and the request path of the clinician screen (identity, triggers, decision matrix,
 lifecycle check, the local proof and the release from a sealed copy) on a consent made for the measurement, with a
 ledger, a vault and a store of its own in memory. The chain is not used: the request path is timed in the mode without
-a chain, so the proof is the local one and no transaction is sent.
+a chain, so the proof is the local one-predicate proof of services/zk_service and no transaction is sent; it is not
+the request path with the decision-rule proof.
 2026-12-12: a request is signed by its requester before it is submitted (decision D5). The requests of the measurement
 are prepared and signed with the derived demonstration key before the timing starts, one for each timed submission, so
 the figure is still the submission of a request, which now checks its signature (Algorithm 6.1, line 1). The consent of
 the measurement is for a patient whom the requester's credential names as treated, since Treatment needs that claim
-(decision D8)."""
-import json, os, sys, time, statistics, datetime
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-os.chdir(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from database import consent_db
-from services.access_service import evaluate_allow
-from services.identity_service import verify_signature, verify_vc, is_valid_did
-from services.state_service import lifecycle_state
-from services import commitment_service, data_vault, identity_service, key_store, request_service, time_source
-from services.consent_service import create_consent
-# No chain access: the settings of a chain are taken out of this process, so the request path runs without one.
-for _name in ("CONTRACT_V4_ADDRESS", "CONTRACT_ADDRESS", "VERIFIER_ADDRESS", "PRIVATE_KEY"):
-    os.environ.pop(_name, None)
-N = int(os.environ.get("N_RUNS", "20"))
-OUT = os.environ.get("TIMING_OUT") or f"docs/final_check/metrics_local_{datetime.date.today().isoformat()}.json"
-cons = consent_db.get("f050c29a-3d92-4131-8605-63bcb1ff8d92") or next(iter(consent_db.CONSENTS.values()))
-syntax_only = lambda d, role=None, now=None: is_valid_did(d)
+(decision D8).
+2026-12-16 (decision D27, Chapter 5 point 11): the off-chain issuance rows of Table 5.8, for the configurations 2-of-2,
+2-of-3 and 3-of-5, and their components: the identity verification of a guardian (Algorithm 5.1, line 18 against the
+patient of the consent), the verification of one approval over c as the Guardian screen makes it, the commitment
+computation, the threshold check (Algorithm 5.2, lines 22 to 31, with every recorded approval verified again over the
+current c, decision D10) and the local record of issuance. The issuance is timed from the first approval to the local
+record of issuance, each approval as the Guardian screen handles it (app.py, the button "Sign Consent via VC"); the
+screen drawing, the sealing of the consent-bound copy (Algorithm 6.5) and the mint are not in it. The consents are for
+the patient whom the five demonstration guardians name as a ward, with demonstration identifiers and their derived keys
+(the mode without a chain). The guardians' signatures are made before the timing, as a guardian makes it in a wallet.
+The rows of the ledger and the consent record of the issuance rows are written, as the screen writes them, to a SQLite
+database of the measurement's own (a temporary file, deleted at the end), so the database of the application is not
+written. The recovery of a signature is kept by the process once made (identity_service._recover_message): the rows of
+one recovery and the threshold-check rows empty that store before each trial, outside the timing, so each trial
+recovers its signatures, while an issuance run keeps it as the application does within one process."""
+import argparse
+import contextlib
+import datetime
+import functools
+import json
+import os
+import platform
+import shutil
+import statistics
+import subprocess
+import sys
+import tempfile
+import time
 
-def timed(fn, n):
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+CHAIN_SETTINGS = ("CONTRACT_V4_ADDRESS", "CONTRACT_ADDRESS", "VERIFIER_ADDRESS", "PRIVATE_KEY")
+DEFAULT_RUNS = 1000
+STORE_CONSENT = "f050c29a-3d92-4131-8605-63bcb1ff8d92"
+REQUESTER = "did:hospital:001"                                   # Dr Mitchell, the treating clinician of the case study
+GUARDIANS = ("did:parent:A", "did:parent:B", "did:parent:C", "did:parent:D", "did:parent:E")
+CONFIGURATIONS = (("2_of_2", 2, 2), ("2_of_3", 2, 3), ("3_of_5", 3, 5))   # name, N, |G| (Table 5.5, Table 5.8)
+SCOPE, PURPOSE, CONTEXT = ["Observation"], "Treatment", "AU"
+
+# What each timing includes (decision D27), in the order of the rows. The rows of Table 5.8 are named first.
+TABLE_5_8 = [
+    ("vc_verify_one_credential_s", "Credential check, one credential",
+     "verify_vc of the requester's credential: the issuer, the signature of the credential (one recovery), the "
+     "subject, the validity time and the role"),
+    ("identity_verification_guardian_algorithm_5_1_s", "Identity verification (Algorithm 5.1), one guardian",
+     "verify_identity of one guardian with the role guardian and the patient of the consent: the DID resolved and its "
+     "document verified, the credential retrieved and its four conditions and its status checked, the role and the "
+     "ward (line 18) matched; line 21 (the evidence written) is not in it, the Guardian screen writes it once the "
+     "approval signature has verified. The signed status list is verified once and kept by the process, as in the "
+     "application"),
+    ("eip712_recover_s", "EIP-712 signature recovery, one signature over the consent identifier",
+     "verify_signature of one approval of the consent of the store over its consent identifier (the form of a record "
+     "made before the commitment): the typed data encoded, the signer recovered and compared; the recovery store "
+     "emptied before each trial"),
+    ("approval_signature_verification_s", "Approval signature verification, one approval over c",
+     "what the Guardian screen does with one approval (Algorithm 5.2): recover_signer_v2 and verify_signature_v2 of "
+     "the EIP-712 approval over the consent commitment c against the key bound to the guardian; the recovery store "
+     "emptied before each trial, so the approval is recovered as at its submission"),
+    ("commitment_computation_2_of_2_s", "Commitment computation, 2-of-2",
+     "commit_consent: the opening of the ten committed fields (two guardians in the guardians digest) and the Poseidon "
+     "hash, with a fresh blinding value"),
+    ("commitment_computation_2_of_3_s", "Commitment computation, 2-of-3", "commit_consent with three guardians"),
+    ("commitment_computation_3_of_5_s", "Commitment computation, 3-of-5", "commit_consent with five guardians"),
+    ("threshold_check_2_of_2_s", "Threshold check (Algorithm 5.2), 2-of-2, two approvals",
+     "access_service.threshold_check at the threshold: the current c recomputed from the record and its opening, and "
+     "each recorded approval verified again over it (decision D10); the recovery store emptied before each trial, so "
+     "every approval is recovered again"),
+    ("threshold_check_2_of_3_s", "Threshold check (Algorithm 5.2), 2-of-3, two approvals", "as for 2-of-2"),
+    ("threshold_check_3_of_5_s", "Threshold check (Algorithm 5.2), 3-of-5, three approvals", "as for 2-of-2"),
+    ("local_record_of_issuance_s", "Local record of issuance, one consent",
+     "at THRESHOLD-MET: the local token identifier, the consent record written and the MINT_SBT row written to the "
+     "ledger, to the database of the measurement (a 3-of-5 consent)"),
+    ("issuance_off_chain_2_of_2_s", "Issuance off chain, 2-of-2 (two approvals)",
+     "from the first approval to the local record of issuance, each approval as the Guardian screen handles it: the "
+     "lifecycle state at the time read, the end of the window, Algorithm 5.1 for the guardian, the approval recovered "
+     "and verified over c, the evidence of line 21 and the SIGN_CONSENT row written, the record written, then "
+     "Algorithm 5.2 (the threshold check over the current c); at THRESHOLD-MET the local record of issuance. The rows "
+     "and the record go to the database of the measurement. Not in it: the commitment (made when the consent is "
+     "created), the guardians' signing in their wallets, the screen drawing, the sealing of the copy and the mint"),
+    ("issuance_off_chain_2_of_3_s", "Issuance off chain, 2-of-3 (two approvals)", "as for 2-of-2"),
+    ("issuance_off_chain_3_of_5_s", "Issuance off chain, 3-of-5 (three approvals)", "as for 2-of-2"),
+]
+OTHER_ROWS = [
+    ("decision_rule_s", "Decision rule, predicates only",
+     "evaluate_allow on the consent of the store with a DID-syntax checker, as tools/collect_metrics.py; N x 50 trials"),
+    ("decision_rule_with_credential_and_signature_checks_s", "Decision rule with the credential and signature checks",
+     "evaluate_allow on the consent of the store with verify_vc and verify_signature; the recoveries of its approvals "
+     "are kept by the process after the first trial, as in the application"),
+    ("identity_verification_algorithm_5_1_s", "Identity verification (Algorithm 5.1), the requester",
+     "verify_identity of the requester of the consent of the store with the role doctor, without line 21"),
+    ("eip712_recover_over_commitment_s", "EIP-712 signature recovery, one approval over c",
+     "verify_signature_v2 of one approval of the consent of the measurement; the recovery store emptied before each "
+     "trial"),
+    ("request_path_without_chain_s", "Request path without a chain",
+     "submit_request of one signed request on the consent of the measurement: the request signature, identity, "
+     "triggers, decision matrix, lifecycle check, the local one-predicate proof and the release from a sealed copy, "
+     "with a ledger, a vault and a store in memory; not the decision-rule proof"),
+]
+
+
+# ---------------------------------------------------------------------------------------------------------
+# The machine (Section 7.5.2: processor and cores, memory, operating system and versions)
+# ---------------------------------------------------------------------------------------------------------
+def _command(*command):
+    """The first line printed by a command run from the repository root, or None when it cannot be run."""
+    try:
+        done = subprocess.run(command, capture_output=True, text=True, timeout=60, cwd=ROOT)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return done.stdout.strip() if done.returncode == 0 else None
+
+
+def _read(path):
+    try:
+        with open(path, encoding="utf-8") as f:
+            return f.read()
+    except OSError:
+        return None
+
+
+def _processor():
+    for line in (_read("/proc/cpuinfo") or "").splitlines():
+        if line.lower().startswith("model name"):
+            return line.split(":", 1)[1].strip()
+    if platform.system() == "Darwin":
+        return _command("sysctl", "-n", "machdep.cpu.brand_string")
+    return platform.processor() or None
+
+
+def _operating_system():
+    fields = dict(line.split("=", 1) for line in (_read("/etc/os-release") or "").splitlines() if "=" in line)
+    if fields.get("PRETTY_NAME"):
+        return fields["PRETTY_NAME"].strip('"')
+    if platform.system() == "Darwin":
+        return f"macOS {platform.mac_ver()[0]}"
+    return platform.platform()
+
+
+def _limit(path, scale):
+    """A limit of the control group of the process (cgroup v2), or None when there is none."""
+    text = (_read(path) or "").split()
+    try:
+        if len(text) == 1 and text[0] != "max":
+            return round(int(text[0]) / scale, 1)
+        if len(text) == 2 and text[0] != "max":
+            return round(int(text[0]) / int(text[1]), 2)
+    except ValueError:
+        pass
+    return None
+
+
+def environment():
+    """The machine and the build of the measurement: one environment for the whole of Table 5.8 (Chapter 5, point 11),
+    stated in the form of Section 7.5.2. cores is the number of processors the process may run on; a limit of its
+    control group (a container) is given beside it when there is one."""
+    try:
+        cores = len(os.sched_getaffinity(0))
+    except AttributeError:
+        cores = os.cpu_count()
+    try:
+        memory = round(os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES") / 2 ** 30, 1)
+    except (AttributeError, ValueError, OSError):
+        memory = None
+    node = _command("node", "--version")
+    changed = _command("git", "status", "--porcelain", "--untracked-files=no")
+    env = {
+        "processor": _processor(),
+        "cores": cores,
+        "logical_processors": os.cpu_count(),
+        "cpu_limit_of_the_container": _limit("/sys/fs/cgroup/cpu.max", 1),
+        "memory_gib": memory,
+        "memory_limit_of_the_container_gib": _limit("/sys/fs/cgroup/memory.max", 2 ** 30),
+        "operating_system": _operating_system(),
+        "kernel": f"{platform.system()} {platform.release()}",
+        "architecture": platform.machine(),
+        "python": platform.python_version(),
+        "python_implementation": platform.python_implementation(),
+        "node": node[1:] if node and node.startswith("v") else node,
+        "git_commit": _command("git", "rev-parse", "HEAD"),
+        "git_tracked_files_changed": len(changed.splitlines()) if changed is not None else None,
+        "date": datetime.date.today().isoformat(),
+        "measured_at": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"),
+    }
+    env["statement"] = statement(env)
+    return env
+
+
+def statement(env):
+    """One sentence for the table, in the form of Section 7.5.2."""
+    commit = (env.get("git_commit") or "unknown")[:7]
+    return (f"{env.get('cores')} cores of {env.get('processor') or 'an unnamed processor'} and "
+            f"{env.get('memory_gib')} GiB of memory, running {env.get('operating_system')}, "
+            f"Node.js {env.get('node') or '(not found)'}, and Python {env.get('python')}; "
+            f"build {commit}, measured on {env.get('date')}")
+
+
+# ---------------------------------------------------------------------------------------------------------
+# Timing
+# ---------------------------------------------------------------------------------------------------------
+def timed(fn, n, before=None):
+    """n trials of fn, in seconds. `before` runs before each trial, outside the timing, and its result is passed to
+    fn when it returns one."""
     v = []
     for _ in range(n):
-        t0 = time.perf_counter(); fn(); v.append(time.perf_counter() - t0)
+        state = before() if before is not None else None
+        t0 = time.perf_counter()
+        fn(state) if before is not None else fn()
+        v.append(time.perf_counter() - t0)
     return v
-
-timing = {
-    "decision_rule_s": timed(lambda: evaluate_allow(cons, "AU", verify_did=syntax_only), N * 50),
-    "vc_verify_one_credential_s": timed(lambda: verify_vc(cons.requester_did, role="doctor"), N),
-    "decision_rule_with_credential_and_signature_checks_s": timed(
-        lambda: evaluate_allow(cons, "AU", verify_sig=verify_signature, verify_did=verify_vc), N),
-}
-sd = getattr(cons, "signature_data", {}) or {}
-if sd:
-    g, s = next(iter(sd.items()))
-    timing["eip712_recover_s"] = timed(lambda: verify_signature(g, cons.consent_id, s.get("signature")), N)
-
-# A consent made for the measurement, as the form and the guardian screen leave it: committed, approved by both
-# guardians over the commitment, with a token of the local ledger. Nothing of it is stored.
-_now = datetime.datetime.now()
-_treated = identity_service.verify_identity(cons.requester_did, role="doctor").claims.get("treatingClinicianOf") or ["did:patient:timing"]
-probe = create_consent(_treated[0], cons.requester_did, ["did:parent:A", "did:parent:B"], ["Observation"], "Treatment",
-                       (_now - datetime.timedelta(days=1)).isoformat(), (_now + datetime.timedelta(days=30)).isoformat(),
-                       threshold=2, context="AU")
-commitment_service.commit_consent(probe)
-for _g in probe.guardian_dids:
-    _sig, _addr = identity_service.sign_consent_v2(_g, probe.consent_id, probe.commitment)
-    probe.signatures.append(_g)
-    probe.signature_data[_g] = {"scheme": "EIP-712", "version": 2, "signer": _addr, "signature": _sig}
-probe.token_id = "SBT-LOCAL-" + probe.consent_id[:8]
-
-
-class _Ledger:                                     # the rows of the measurement are kept nowhere
-    def log(self, **row):
-        return row
-
-    def get(self):
-        return []
-
-
-_vault = data_vault.DataVault(key_store.KeyStore(None), None)
-_vault.seal(probe, {"Observation": [{"code": "8302-2", "value": 170}]})
-_g0 = probe.guardian_dids[0]
-
-
-def _signed():
-    """One request prepared and signed by its requester (decision D5), with the demonstration key of this process."""
-    prepared = request_service.prepare_request(probe, probe.requester_did, ["Observation"], "Treatment",
-                                               time=time_source.read_time(None))
-    return prepared, identity_service.sign_request(probe.requester_did, prepared["typed_data"])[0]
-
-
-def _submit(prepared, signature):
-    return request_service.submit_request(probe, probe.requester_did, ["Observation"], "Treatment", prepared=prepared,
-                                          signature=signature, vault=_vault, audit=_Ledger(), save=lambda c: None)
-
-
-_requests = [_signed() for _ in range(N + 1)]                   # prepared and signed before the timing starts
-_request = lambda: _submit(*_requests.pop())                    # each signed request is submitted once
-assert _request()["outcome"] == "GRANTED"
-timing["identity_verification_algorithm_5_1_s"] = timed(lambda: identity_service.verify_identity(cons.requester_did, role="doctor"), N)
-timing["eip712_recover_over_commitment_s"] = timed(lambda: identity_service.verify_signature_v2(
-    _g0, probe.consent_id, probe.commitment, probe.signature_data[_g0]["signature"]), N)
-timing["request_path_without_chain_s"] = timed(_request, N)
 
 
 def summ(v):
     return {"n": len(v), "mean_ms": statistics.mean(v) * 1000, "median_ms": statistics.median(v) * 1000,
             "min_ms": min(v) * 1000, "max_ms": max(v) * 1000, "stdev_ms": statistics.stdev(v) * 1000 if len(v) > 1 else 0}
 
-res = {"collected_at": datetime.datetime.now(datetime.timezone.utc).isoformat(), "n_runs": N,
-       "consent_id": cons.consent_id[:8], "consent_state": lifecycle_state(cons), "timing_summary": {k: summ(v) for k, v in timing.items()}, "timing": timing}
-os.makedirs(os.path.dirname(OUT), exist_ok=True)
-json.dump(res, open(OUT, "w"), indent=1)
-print(json.dumps(res["timing_summary"], indent=1))
-print("written", OUT)
+
+@contextlib.contextmanager
+def scratch_database():
+    """The consent store and the audit ledger of the application, written to a SQLite file of the measurement's own
+    for the duration (HALAH_DB_PATH, read at every write by database/db.py). The published status lists stay those of
+    the application (HALAH_STATUS_LIST_PATH is fixed first). The rows and the consents added in memory are taken out
+    again and the file is deleted, so nothing of the measurement is kept."""
+    from database import audit_db, consent_db
+    from services import credential_status
+    saved = {name: os.environ.get(name) for name in ("HALAH_DB_PATH", "HALAH_STATUS_LIST_PATH")}
+    folder = tempfile.mkdtemp(prefix="halah_timing_")
+    rows, consents = len(audit_db.AUDIT), set(consent_db.CONSENTS)
+    os.environ["HALAH_STATUS_LIST_PATH"] = credential_status.status_list_path()
+    os.environ["HALAH_DB_PATH"] = os.path.join(folder, "timing.db")
+    try:
+        yield
+    finally:
+        del audit_db.AUDIT[rows:]
+        for consent_id in set(consent_db.CONSENTS) - consents:
+            consent_db.CONSENTS.pop(consent_id, None)
+        for name, value in saved.items():
+            if value is None:
+                os.environ.pop(name, None)
+            else:
+                os.environ[name] = value
+        shutil.rmtree(folder, ignore_errors=True)
+
+
+# ---------------------------------------------------------------------------------------------------------
+# The issuance, as the Guardian screen handles an approval (app.py, the button "Sign Consent via VC")
+# ---------------------------------------------------------------------------------------------------------
+class Refused(RuntimeError):
+    """A step of the measured path refused: the measurement stops rather than time a refusal."""
+
+
+def record_issuance(consent):
+    """The local record of issuance at THRESHOLD-MET (app.py): the local token identifier, the record and the
+    MINT_SBT row, the record that the mint was submitted."""
+    from database import audit_db, consent_db
+    consent.token_id = f"SBT-LOCAL-{consent.consent_id[:8]}"
+    consent_db.update(consent)
+    return audit_db.log(actor_did="Blockchain", actor_role="SmartContract", action="MINT_SBT",
+                        patient_did=consent.patient_did, consent_id=consent.consent_id, scope=consent.scope,
+                        purpose=consent.purpose, metadata={"token_id": consent.token_id})
+
+
+def approve(consent, did, signature):
+    """One approval of `did` over the commitment c of `consent`, as the Guardian screen handles it, without the
+    screen: the checks before Algorithm 5.1 (one approval for each guardian, a did:key where a chain is configured, the
+    consent not revoked, the window not ended), Algorithm 5.1 (lines 1 to 20 and 22), the approval of Algorithm 5.2
+    verified against the key bound to the guardian, line 21 recorded, the approval added and recorded, then the count
+    of Algorithm 5.2 over the current c (decision D10) and, at THRESHOLD-MET, the local record of issuance. Returns the
+    count. Kept in step with app.py by hand: the screen is a Streamlit page and cannot be called."""
+    from database import audit_db, consent_db
+    from services import identity_service, time_source
+    from services.access_service import APPROVAL_THRESHOLD_MET, guardian_approvals, threshold_check
+    from services.state_service import lifecycle_state, window_ended
+    gt = time_source.read_time(None)                     # the server clock: the mode without a chain
+    if did in consent.signatures:
+        raise Refused(f"{did} has already approved")
+    if did != consent.patient_did and identity_service.did_key_required(did):
+        raise Refused(f"{did} is not a did:key and a chain is configured")
+    if getattr(consent, "revoked", False) or lifecycle_state(consent, gt["time"]) == "REVOKED":
+        raise Refused("the consent is revoked")
+    if window_ended(consent, gt["time"]):
+        raise Refused("the window has ended")
+    result = identity_service.verify_identity(did, role="guardian", now=gt["time"], patient=consent.patient_did)
+    if not result.valid:
+        raise Refused(f"Algorithm 5.1 refused {did}: {result.reason}")
+    signer = identity_service.recover_signer_v2(did, consent.consent_id, consent.commitment, signature)
+    if not identity_service.verify_signature_v2(did, consent.consent_id, consent.commitment, signature,
+                                                address=identity_service.party_address(consent, did)):
+        raise Refused(f"the approval of {did} does not verify")
+    result = identity_service.record_verification(result, functools.partial(
+        identity_service.record_identity_evidence, consent_id=consent.consent_id, patient_did=consent.patient_did,
+        actor_role="Guardian"))
+    if not result.valid:
+        raise Refused("the evidence of Algorithm 5.1 was not recorded")
+    consent.signature_data[did] = {"scheme": "EIP-712", "version": 2, "signer": signer, "signature": signature}
+    consent.signatures.append(did)
+    consent_db.update(consent)
+    audit_db.log(actor_did=did, actor_role="Guardian", action="SIGN_CONSENT", patient_did=consent.patient_did,
+                 consent_id=consent.consent_id, scope=consent.scope, purpose=consent.purpose, result="SUCCESS",
+                 metadata={"threshold": consent.threshold, "signature_count": len(guardian_approvals(consent)),
+                           "scheme": "EIP-712", "guardian_address": signer, "signature": signature,
+                           "credential_id": result.evidence["credential_id"],
+                           "credential_issuer": result.evidence["issuer"], "time_source": gt["source"], "version": 2})
+    count = threshold_check(consent) if not consent.token_id and lifecycle_state(consent) != "REVOKED" else None
+    if count is not None and count["result"] == APPROVAL_THRESHOLD_MET:
+        record_issuance(consent)
+    return count
+
+
+def ward_of_every_guardian():
+    """The patient whom every demonstration guardian's credential names as a ward (Algorithm 5.1, line 18)."""
+    from services import identity_service
+    wards = None
+    for did in GUARDIANS:
+        credential = identity_service.get_credential(did)
+        if credential is None:
+            raise Refused(f"no credential is held for {did}")
+        named = set(identity_service.credential_claims(credential)["guardianOf"])
+        wards = named if wards is None else wards & named
+    if not wards:
+        raise Refused("no patient is named as a ward by every demonstration guardian credential")
+    return sorted(wards)[0]
+
+
+def measurement_consent(patient, guardians, threshold, now):
+    """A consent of the measurement as the Patient screen leaves it: created and committed. It is written nowhere but to
+    the database of the measurement, by the issuance rows."""
+    from services import commitment_service
+    from services.consent_service import create_consent
+    consent = create_consent(patient, REQUESTER, list(guardians), list(SCOPE), PURPOSE,
+                             (now - datetime.timedelta(days=1)).isoformat(), (now + datetime.timedelta(days=30)).isoformat(),
+                             threshold=threshold, context=CONTEXT)
+    commitment_service.commit_consent(consent)
+    return consent
+
+
+def signed(consent, threshold):
+    """The approvals of the first N guardians over c, made before the timing as each guardian makes it in a wallet."""
+    from services import identity_service
+    return [(g, identity_service.sign_consent_v2(g, consent.consent_id, consent.commitment)[0])
+            for g in consent.guardian_dids[:threshold]]
+
+
+def approved(consent, threshold):
+    """The consent with its first N approvals recorded and no token: the record at the N-th approval."""
+    for g, sig in signed(consent, threshold):
+        consent.signature_data[g] = {"scheme": "EIP-712", "version": 2, "signer": None, "signature": sig}
+        consent.signatures.append(g)
+    return consent
+
+
+def issuance_timings(n, now):
+    """The issuance rows and their components for 2-of-2, 2-of-3 and 3-of-5."""
+    from services import commitment_service, identity_service
+    from services.access_service import APPROVAL_THRESHOLD_MET, threshold_check
+    forget = identity_service._recover_message.cache_clear    # the recoveries kept by the process
+    patient = ward_of_every_guardian()
+    timing = {}
+    first = measurement_consent(patient, GUARDIANS[:2], 2, now)
+    g, sig = signed(first, 1)[0]
+    if not identity_service.verify_identity(g, role="guardian", patient=patient).valid:
+        raise Refused(f"Algorithm 5.1 refused {g}")
+    timing["identity_verification_guardian_algorithm_5_1_s"] = timed(
+        lambda: identity_service.verify_identity(g, role="guardian", now=now, patient=patient), n)
+
+    def verify_approval(_):
+        identity_service.recover_signer_v2(g, first.consent_id, first.commitment, sig)
+        if not identity_service.verify_signature_v2(g, first.consent_id, first.commitment, sig,
+                                                    address=identity_service.party_address(first, g)):
+            raise Refused("the approval does not verify")
+    timing["approval_signature_verification_s"] = timed(verify_approval, n, before=forget)
+
+    for name, k, size in CONFIGURATIONS:
+        consent = measurement_consent(patient, GUARDIANS[:size], k, now)
+        timing[f"commitment_computation_{name}_s"] = timed(lambda: commitment_service.commit_consent(consent), n)
+        consent = approved(measurement_consent(patient, GUARDIANS[:size], k, now), k)
+        if threshold_check(consent)["result"] != APPROVAL_THRESHOLD_MET:
+            raise Refused(f"the threshold check of {name} does not reach THRESHOLD-MET")
+        timing[f"threshold_check_{name}_s"] = timed(lambda _: threshold_check(consent), n, before=forget)
+
+    with scratch_database():
+        consent = approved(measurement_consent(patient, GUARDIANS[:5], 3, now), 3)
+
+        def unrecorded():
+            consent.token_id = None
+        timing["local_record_of_issuance_s"] = timed(lambda _: record_issuance(consent), n, before=unrecorded)
+        for name, k, size in CONFIGURATIONS:
+            def prepared():
+                consent = measurement_consent(patient, GUARDIANS[:size], k, now)
+                return consent, signed(consent, k)
+
+            def issue(state):
+                consent, approvals = state
+                for did, signature in approvals:
+                    count = approve(consent, did, signature)
+                if count is None or count["result"] != APPROVAL_THRESHOLD_MET or not consent.token_id:
+                    raise Refused(f"the issuance of {name} did not reach the local record of issuance")
+            timing[f"issuance_off_chain_{name}_s"] = timed(issue, n, before=prepared)
+    return timing, patient
+
+
+# ---------------------------------------------------------------------------------------------------------
+# The measurement
+# ---------------------------------------------------------------------------------------------------------
+def store_consent():
+    """Consent f050c29a of the store, or the first consent of the store, or a consent made for the measurement and
+    approved over its consent identifier (a record made before the commitment), with where it came from."""
+    from database import consent_db
+    from services import identity_service
+    from services.consent_service import create_consent
+    cons = consent_db.get(STORE_CONSENT) or next(iter(consent_db.CONSENTS.values()), None)
+    if cons is not None:
+        return cons, "the store"
+    now = datetime.datetime.now()
+    cons = create_consent(ward_of_every_guardian(), REQUESTER, list(GUARDIANS[:2]), list(SCOPE), PURPOSE,
+                          (now - datetime.timedelta(days=1)).isoformat(), (now + datetime.timedelta(days=30)).isoformat(),
+                          threshold=2, context=CONTEXT)
+    for g in cons.guardian_dids:
+        sig, addr = identity_service.sign_consent(g, cons.consent_id)
+        cons.signatures.append(g)
+        cons.signature_data[g] = {"scheme": "EIP-712", "signer": addr, "signature": sig}
+    cons.token_id = "SBT-LOCAL-" + cons.consent_id[:8]
+    return cons, "made for the measurement (the store holds no consent)"
+
+
+def measure(n):
+    """Every row, in seconds, with the consent of the store and the patient of the issuance consents."""
+    from services.access_service import evaluate_allow
+    from services.identity_service import verify_signature, verify_vc, is_valid_did
+    from services import commitment_service, data_vault, identity_service, key_store, request_service, time_source
+    from services.consent_service import create_consent
+    forget = identity_service._recover_message.cache_clear    # the recoveries kept by the process
+    cons, source = store_consent()
+    syntax_only = lambda d, role=None, now=None: is_valid_did(d)
+    timing = {
+        "decision_rule_s": timed(lambda: evaluate_allow(cons, "AU", verify_did=syntax_only), n * 50),
+        "vc_verify_one_credential_s": timed(lambda: verify_vc(cons.requester_did, role="doctor"), n),
+        "decision_rule_with_credential_and_signature_checks_s": timed(
+            lambda: evaluate_allow(cons, "AU", verify_sig=verify_signature, verify_did=verify_vc), n),
+    }
+    sd = getattr(cons, "signature_data", {}) or {}
+    if sd:
+        g, s = next(iter(sd.items()))
+        timing["eip712_recover_s"] = timed(lambda _: verify_signature(g, cons.consent_id, s.get("signature")), n,
+                                           before=forget)
+
+    # A consent made for the measurement, as the form and the guardian screen leave it: committed, approved by both
+    # guardians over the commitment, with a token of the local ledger. Nothing of it is stored.
+    now = datetime.datetime.now()
+    treated = identity_service.verify_identity(cons.requester_did, role="doctor").claims.get("treatingClinicianOf") or ["did:patient:timing"]
+    probe = create_consent(treated[0], cons.requester_did, ["did:parent:A", "did:parent:B"], ["Observation"], "Treatment",
+                           (now - datetime.timedelta(days=1)).isoformat(), (now + datetime.timedelta(days=30)).isoformat(),
+                           threshold=2, context="AU")
+    commitment_service.commit_consent(probe)
+    for g in probe.guardian_dids:
+        sig, addr = identity_service.sign_consent_v2(g, probe.consent_id, probe.commitment)
+        probe.signatures.append(g)
+        probe.signature_data[g] = {"scheme": "EIP-712", "version": 2, "signer": addr, "signature": sig}
+    probe.token_id = "SBT-LOCAL-" + probe.consent_id[:8]
+
+    class _Ledger:                                     # the rows of the measurement are kept nowhere
+        def log(self, **row):
+            return row
+
+        def get(self):
+            return []
+
+    vault = data_vault.DataVault(key_store.KeyStore(None), None)
+    vault.seal(probe, {"Observation": [{"code": "8302-2", "value": 170}]})
+    g0 = probe.guardian_dids[0]
+
+    def signed_request():
+        """One request prepared and signed by its requester (decision D5), with the demonstration key of this process."""
+        prepared = request_service.prepare_request(probe, probe.requester_did, ["Observation"], "Treatment",
+                                                   time=time_source.read_time(None))
+        return prepared, identity_service.sign_request(probe.requester_did, prepared["typed_data"])[0]
+
+    def submit(prepared, signature):
+        return request_service.submit_request(probe, probe.requester_did, ["Observation"], "Treatment", prepared=prepared,
+                                              signature=signature, vault=vault, audit=_Ledger(), save=lambda c: None)
+
+    requests = [signed_request() for _ in range(n + 1)]                 # prepared and signed before the timing starts
+    request = lambda: submit(*requests.pop())                           # each signed request is submitted once
+    assert request()["outcome"] == "GRANTED"
+    timing["identity_verification_algorithm_5_1_s"] = timed(lambda: identity_service.verify_identity(cons.requester_did, role="doctor"), n)
+    timing["eip712_recover_over_commitment_s"] = timed(lambda _: identity_service.verify_signature_v2(
+        g0, probe.consent_id, probe.commitment, probe.signature_data[g0]["signature"]), n, before=forget)
+    timing["request_path_without_chain_s"] = timed(request, n)
+
+    issuance, patient = issuance_timings(n, now)
+    timing.update(issuance)
+    return timing, cons, source, patient
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(prog="python3 tools/measure_local_timing.py",
+                                     description="Local timings of Table 5.8, with the machine they were measured on.")
+    parser.add_argument("--runs", type=int, default=None,
+                        help=f"trials of each operation (default: N_RUNS, or {DEFAULT_RUNS})")
+    parser.add_argument("--out", default=None,
+                        help="the file to write (default: TIMING_OUT, or docs/final_check/metrics_local_<today>.json)")
+    args = parser.parse_args(argv)
+    n = args.runs if args.runs is not None else int(os.environ.get("N_RUNS") or DEFAULT_RUNS)
+    if n < 1:
+        parser.error("--runs must be at least 1")
+    out = os.path.abspath(args.out or os.environ.get("TIMING_OUT")
+                          or os.path.join(ROOT, "docs", "final_check", f"metrics_local_{datetime.date.today().isoformat()}.json"))
+    sys.path.insert(0, ROOT)
+    os.chdir(ROOT)
+    # The modules of the measurement are loaded first: loading the chain client reads a local .env, whose chain
+    # settings are then taken out below.
+    from database import audit_db, consent_db                                                     # noqa: F401
+    from services import (access_service, commitment_service, consent_service, credential_status,  # noqa: F401
+                          data_vault, identity_service, key_store, request_service, state_service, time_source)
+    # No chain access: the settings of a chain are taken out of this process, so the request path runs without one.
+    for name in CHAIN_SETTINGS:
+        os.environ.pop(name, None)
+    env = environment()
+    timing, cons, source, patient = measure(n)
+    summary = {k: summ(v) for k, v in timing.items()}
+    rows = [{"row": label, "key": key, "includes": includes, **summary[key]}
+            for key, label, includes in TABLE_5_8 if key in summary]
+    res = {"collected_at": datetime.datetime.now(datetime.timezone.utc).isoformat(), "n_runs": n,
+           "environment": env,
+           "consent_id": cons.consent_id[:8], "consent_state": state_service.lifecycle_state(cons), "consent_source": source,
+           "issuance_patient": patient, "issuance_guardians": {name: list(GUARDIANS[:size]) for name, _, size in CONFIGURATIONS},
+           "table_5_8": rows,
+           "includes": {key: includes for key, _, includes in TABLE_5_8 + OTHER_ROWS},
+           "timing_summary": summary, "timing": timing}
+    os.makedirs(os.path.dirname(out), exist_ok=True)
+    with open(out, "w", encoding="utf-8") as f:
+        json.dump(res, f, indent=1)
+    print("Environment:", env["statement"])
+    for row in rows:
+        print(f"  {row['row']}: median {row['median_ms']:.2f} ms, minimum {row['min_ms']:.2f} ms, "
+              f"maximum {row['max_ms']:.2f} ms (n = {row['n']})")
+    print("written", out)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
