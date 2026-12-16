@@ -13,8 +13,9 @@ What the tool checks, in the supervisor's words:
     approvals the guardians signed verified over the commitment on the token.
   - Chapter 7, point 5(a): the requester's signature over the public inputs is kept in E "so that an auditor who opens
     the tag can also check that the requester asked". Check 5: the stored requester signature of every GRANTED access.
-  - Chapter 7, point 5(b): "every DATA_ACCESS record with the outcome GRANTED carries a ConsentVerified event". Check 5:
-    a GRANTED row that names no verification transaction fails.
+  - Chapter 7, point 5(b): "every DATA_ACCESS record with the outcome GRANTED carries a ConsentVerified event, and the
+    completeness of E rests on the server, which releases data only through Algorithm 6.5". Check 5: a GRANTED row that
+    names no verification transaction fails.
 
 Checks 1, 3, 4 and 6 are checked as well: the receipt of every transaction of the ledger, the revocation state of
 every token, the token that every revoke names and the time source of every decision.
@@ -28,7 +29,8 @@ E, the evidence the tool reads, is the database file: the audit ledger and the c
 commitment, that is the canonical specification of the consent and its blinding value, is held in the consent record
 and nowhere on chain, so the record is part of E (decision D25). The checks:
 
-  1. every ledger row with a tx_hash: the receipt is found, its status is 1 and its block is the block of the row
+  1. every ledger row with a tx_hash: the receipt is found, its status is 1 and its block is the block of the row (a
+     block number is an int or a string of the digits 0 to 9: any other value is a failed line, never a traceback)
   2. every mint: the ConsentIssued event gives the token and its commitment. The commitment c is recomputed from the
      opening held in E and compared with the commitment on the token (an on-chain read of the token contract), the
      record must still hold the committed values, and every approval recorded for the consent (the guardians'
@@ -36,18 +38,20 @@ and nowhere on chain, so the record is part of E (decision D25). The checks:
      (access_service.threshold_check): the count must reach THRESHOLD-MET. The guardian set G and the threshold N of
      the count are read from the record and the opening binds them to c (its guardians digest), so the count is a
      check only while the opening is held. The result is reported for every token on the contract (1 to consentCount):
-     a token that E names no consent for (no ONCHAIN_MINT row and no record) is a failed check. The final run is made
-     on fresh contracts (decision D18: all four deployed again, tokens from #1), so such a token was minted outside
-     the system
+     a token that E names no consent for (no ONCHAIN_MINT row and no record, or, when E holds an ONCHAIN_MINT row whose
+     transaction the chain does not confirm, no ONCHAIN_MINT row confirmed by the chain and no record) is a failed
+     check, and so is a token that only a record names (its token_id kept, no ONCHAIN_MINT row confirmed by the chain)
+     whose c that record does not recompute. The final run is made on fresh contracts (decision D18: all four deployed
+     again, tokens from #1), so such a token was minted outside the system
   3. the revocation state of every token (consents(token).revoked and checkValid) against the local record
   4. every revoke: the ConsentRevoked event names the token of the same consent
   5. every DATA_ACCESS row with the outcome GRANTED: it names a verification transaction (a GRANTED row without one
-     fails), the receipt and the ConsentVerified event of that transaction, whose public inputs t, role, purpose,
-     context and tag are those of the row, the request tag opened with the requester and the nonce of the row, the
-     requester's signature kept in E (beside the nonce) recovers to the key bound to the requester identifier over
-     the seven public inputs of the event and the request of the row (requester, consent, scope, nonce), so that the
-     requester asked for this access (Chapter 7, Section 7.2.2), and the proof read back from the transaction,
-     verified again by a call to the Groth16 verifier
+     fails), the receipt of that transaction (in the block its proof reference names, compared as in check 1) and its
+     ConsentVerified event, whose public inputs t, role, purpose, context and tag are those of the row, the request tag
+     opened with the requester and the nonce of the row, the requester's signature kept in E (beside the nonce)
+     recovers to the key bound to the requester identifier over the seven public inputs of the event and the request
+     of the row (requester, consent, scope, nonce), so that the requester asked for this access (Chapter 7, Section
+     7.2.2), and the proof read back from the transaction, verified again by a call to the Groth16 verifier
   6. every decision: the STATE_CHECK and DATA_ACCESS rows name the block timestamp as the source of their time.
      A row that names the server clock fails the check. The refused request of a chain that could not be read
      names no time ("unavailable") and passes
@@ -68,11 +72,15 @@ any revocation deletes the opening, with verify_token() or
 That check fails (exit code 1) whenever it does not recompute c, for instance when a revocation has already deleted the
 opening: it must run right after the confirmed mint. As in check 1 of the closing run, every ONCHAIN_MINT row of the
 consent that names a transaction is checked: a transaction that is not found or that reverted fails the token, and so
-does a mint receipt in another block than the one its row names; a mint that went to another contract is stated and
-left out. A mint receipt must also be a call of the consent contract, and only the ConsentIssued event that this
-contract emitted is read from it. Its JSON names the contract the token was checked against, the chainId of the chain
-read and its head block, read before the checks (not the RPC URL, which can hold a key; the text of an error is printed
-without it).
+does a mint receipt in another block than the one its row names, and a mint receipt given without its row; a mint
+that went to another contract is stated and left out. Every other mint of this contract for the consent that succeeded
+must name, in its ConsentIssued event, the token that the record names, as the closing run checks each mint against the
+record: a row that names the token of another consent fails the token. A mint receipt must also be a call of the
+consent contract, and only the ConsentIssued event that this contract emitted is read from it. Its JSON names the
+contract the token was checked against, the chainId of the chain read and its head block, read before the checks (not
+the RPC URL, which can hold a key; the text of an error is printed without it). The closing run names the RPC endpoint
+by its scheme and host only (https://<host>), on its first line and in its JSON, and prints the text of an error
+without the URL.
 
 Times in E without a zone (the decision time of a row, the window of a record) are local times of the run, as in the
 rest of the prototype: the tool must run in the time zone of the run, which the header names. The approvals and the
@@ -216,13 +224,16 @@ def _issued_token(token, receipt):
 
 def _ledger_block(value):
     """The block number that a ledger row names, or None when it names none or a value that is not a block number (the
-    row then fails the comparison with its receipt, as one that names another block)."""
-    if value is None or isinstance(value, bool):
+    row then fails the comparison with its receipt, as one that names another block). A block number is an int, or a
+    string of the digits 0 to 9 only: 7.9 and "7.9" are not block numbers, and are not cut down to block 7, nor is a
+    boolean, an empty string or a string with a sign or a space."""
+    if isinstance(value, bool):
         return None
-    try:
+    if isinstance(value, int):
         return int(value)
-    except (TypeError, ValueError):
-        return None
+    if isinstance(value, str) and value and value.isascii() and value.isdigit():
+        return int(value)
+    return None
 
 
 def _error_text(error, rpc=None):
@@ -244,6 +255,14 @@ NOT_RECOMPUTED_NO_RECORD = "the local record of this consent is missing"
 NOT_RECOMPUTED_UNREADABLE = "the token could not be read from the contract"
 NOT_RECOMPUTED_MISMATCH = "the opening held in E does not hash to the commitment on the token"
 NOT_RECOMPUTED_NOT_NAMED = "E names no consent for this token (no ONCHAIN_MINT row and no record)"
+# The same, when E holds an ONCHAIN_MINT row whose transaction the chain does not confirm (its receipt is not found, it
+# reverted, or it went to this contract without its ConsentIssued event): no row of E that the chain confirms names the
+# token, whatever token the unconfirmed row was meant for.
+NOT_RECOMPUTED_NOT_CONFIRMED = "E names no consent for this token (no ONCHAIN_MINT row confirmed by the chain and no record)"
+# A token that only a local record names (its token_id kept), with no ONCHAIN_MINT row confirmed by the chain, and whose
+# c the record does not recompute: nothing in E that the chain confirms, nor the recomputation, ties a consent to it.
+NOT_RECOMPUTED_RECORD_ONLY = ("only the local record names this token (no ONCHAIN_MINT row confirmed by the chain) and c "
+                              "could not be recomputed from it")
 
 # The status of one token: its commitment recomputed and every check of it passed, one check of it failed, or no check
 # failed but c was not recomputed from the opening held in E (never a pass).
@@ -257,7 +276,9 @@ WHAT_IS_CHECKED = ("What is checked (Chapter 5, point 13; Chapter 7, point 5): f
                    "token commits to the consent the guardians signed, and the guardians' approvals verified over that "
                    "commitment; for every DATA_ACCESS record with the outcome GRANTED, the ConsentVerified event it carries "
                    "and the requester's signature kept in E, so that an auditor who opens the tag can also check that the "
-                   "requester asked. Checked as well: the receipt of every transaction of the ledger, the revocation state "
+                   "requester asked. Chapter 7, point 5(b): \"every DATA_ACCESS record with the outcome GRANTED carries a "
+                   "ConsentVerified event, and the completeness of E rests on the server, which releases data only through "
+                   "Algorithm 6.5\". Checked as well: the receipt of every transaction of the ledger, the revocation state "
                    "of every token, the token that every revoke names and the time source of every decision")
 
 
@@ -283,8 +304,9 @@ def time_sources(events):
     return named, other
 
 
-def _receipts(w3, events, report, summary=None):
-    """Check 1: the receipt of every ledger row that names a transaction. Returns tx_hash -> receipt."""
+def _receipts(w3, events, report, summary=None, rpc=None):
+    """Check 1: the receipt of every ledger row that names a transaction. `rpc` is the endpoint of the client, hidden
+    in the text of an error as the RPC_URL setting is. Returns tx_hash -> receipt."""
     found = {}
     for e in events:
         entry = {"action": e.get("action"), "consent_id": e.get("consent_id"), "tx_hash": e["tx_hash"],
@@ -292,7 +314,7 @@ def _receipts(w3, events, report, summary=None):
         try:
             r = w3.eth.get_transaction_receipt(e["tx_hash"])
         except Exception as ex:
-            entry["ok"] = report.line(False, f"{e['action']:<15} {e['tx_hash']} NOT FOUND: {_error_text(ex)}")
+            entry["ok"] = report.line(False, f"{e['action']:<15} {e['tx_hash']} NOT FOUND: {_error_text(ex, rpc)}")
             if summary is not None:
                 summary.setdefault("receipts", []).append(entry)
             continue
@@ -406,8 +428,8 @@ def _check_token(token, n, row, report, event_commitment=None, at_mint=False):
     try:
         count = approvals_over_token(record, stored["commitment"])
     except Exception as ex:
-        count = {"result": "ERROR", "reason": f"the count could not be made: {_error_text(ex)[:120]}", "threshold": None,
-                 "approvals_recorded": [], "approvals_counted": [], "approvals_not_counted": []}
+        count = {"result": "ERROR", "reason": f"the count could not be made: {_error_text(ex, getattr(token, 'rpc', None))[:120]}",
+                 "threshold": None, "approvals_recorded": [], "approvals_counted": [], "approvals_not_counted": []}
     counted, not_counted = list(count.get("approvals_counted") or []), list(count.get("approvals_not_counted") or [])
     met = count.get("result") == access_service.APPROVAL_THRESHOLD_MET
     bound = bool(opening) and result["recomputed"] is True and result["record_holds_committed_values"] is True
@@ -493,8 +515,10 @@ def _check_verification(verifier, e, report, record=None):
         report.line(False, f"{label}: verification {tx} NOT FOUND: {_error_text(ex, getattr(verifier, 'rpc', None))}")
         return result
     result["verification_found"] = True
+    # the block the proof reference names, compared as in check 1: a value that is not a block number (none, 7.9, "7.9",
+    # a word) is a failed line, never a traceback
     result["receipt_ok"] = report.line(
-        r["status"] == 1 and int(r["blockNumber"]) == int(reference.get("block_number") or -1) and _same(r["to"], verifier.address),
+        r["status"] == 1 and _ledger_block(reference.get("block_number")) == int(r["blockNumber"]) and _same(r["to"], verifier.address),
         f"{label}: verification {tx} block {r['blockNumber']} (ledger {reference.get('block_number')}) "
         f"{'SUCCESS' if r['status'] == 1 else 'REVERTED'} gas {r['gasUsed']} to {r['to']}")
     events = verifier.contract.events.ConsentVerified().process_receipt(r, errors=DISCARD)
@@ -574,15 +598,18 @@ def _header(token, verifier, report):
     return header
 
 
-def _not_recomputed_statement(tokens, report, count=None):
+def _not_recomputed_statement(tokens, report, count=None, unconfirmed_mints=0):
     """The closing statement: which tokens of the contract had their commitment recomputed from the opening held in E,
     and which could not be recomputed and why. `count` is consentCount: the tokens of the contract are 1 to count
     (ConsentSBTv4.mintConsent, tokenId = index + 1). A token among them that E names no consent for (no ONCHAIN_MINT row
     and no record) is a failed check: the result is reported for every token of the final run (decision D25), and the
     final run is made on fresh contracts (decision D18: all four deployed again, tokens from #1), so such a token was
-    minted outside the system. It is added to `tokens` with the status FAILED. Returns the list of the tokens not
-    recomputed, with the reason."""
+    minted outside the system. It is added to `tokens` with the status FAILED. `unconfirmed_mints` is the number of
+    ONCHAIN_MINT rows of E whose transaction the chain does not confirm as a mint: when there is one, the reason of such
+    a token says that no row confirmed by the chain names it (NOT_RECOMPUTED_NOT_CONFIRMED), since E does hold a row.
+    Returns the list of the tokens not recomputed, with the reason."""
     out = report.out
+    unnamed = NOT_RECOMPUTED_NOT_CONFIRMED if unconfirmed_mints else NOT_RECOMPUTED_NOT_NAMED
     done = {t["token"] for t in tokens if t["recomputed"] is True}
     checked = {t["token"] for t in tokens if t.get("token") is not None}
     every = range(1, count + 1) if count is not None else sorted(checked)
@@ -597,11 +624,10 @@ def _not_recomputed_statement(tokens, report, count=None):
         missing.append({"consent_id": t["consent_id"], "token": t["token"], "why": why})
     for n in every:
         if n not in checked:
-            report.line(False, f"token #{n}: not recomputed: {NOT_RECOMPUTED_NOT_NAMED}, so no consent the guardians "
-                               "signed can be compared with it")
-            missing.append({"consent_id": None, "token": n, "why": NOT_RECOMPUTED_NOT_NAMED})
-            tokens.append(dict(_token_result(None, n), not_recomputed_because=NOT_RECOMPUTED_NOT_NAMED,
-                               mint_tx=None, mint_block=None))
+            report.line(False, f"token #{n}: not recomputed: {unnamed}, so no consent the guardians signed can be "
+                               "compared with it")
+            missing.append({"consent_id": None, "token": n, "why": unnamed})
+            tokens.append(dict(_token_result(None, n), not_recomputed_because=unnamed, mint_tx=None, mint_block=None))
     return missing
 
 
@@ -611,14 +637,15 @@ def verify_token(token, row, n=None, mint=None, out=print, summary=None, mint_ro
     it, `n` the token number (default: the one the record names) and `mint` the receipt of its mint when the caller
     has it: the receipt must be a call of this consent contract, and the ConsentIssued event that the contract emitted
     in it gives the token and the commitment the mint wrote. `mint_row` is the ONCHAIN_MINT row of the ledger that the
-    receipt was found from, when it was: the receipt must be in the block that the row names and its status must be 1,
-    as in check 1 of the closing run, or the token fails. The JSON of the token records the mint (its transaction,
-    whether its receipt was found, the contract it went to, its block and status, the block of its ledger row, and ok:
-    whether the receipt passed the comparison, null when no ledger row was given). The checks are those of the closing
-    run for one token: the commitment recomputed from the opening held in E against the commitment on the token, the
-    record, the approvals over the commitment on the token and the revocation state. A token whose c is not recomputed
-    from the opening held in E fails the check, whatever the cause (a revocation that already deleted the opening
-    included): this check never passes without the recomputation. Prints through `out`, fills `summary` (a dict) when
+    receipt was found from: the receipt must be in the block that the row names and its status must be 1, as in check 1
+    of the closing run, or the token fails. A mint receipt given without its row fails as well, since nothing of E is
+    there to compare it with. The JSON of the token records the mint (its transaction, whether its receipt was found,
+    the contract it went to, its block and status, the block of its ledger row, and ok: whether the receipt passed the
+    comparison, false when no ledger row was given). The checks are those of the closing run for one token: the
+    commitment recomputed from the opening held in E against the commitment on the token, the record, the approvals
+    over the commitment on the token and the revocation state. A token whose c is not recomputed from the opening held
+    in E fails the check, whatever the cause (a revocation that already deleted the opening included): this check never
+    passes without the recomputation. Prints through `out`, fills `summary` (a dict) when
     given, with the contract, the chainId and the head block it was read against (read before the checks; not the RPC
     URL), and returns True when every check passed. The final-run tool calls it after each confirmed mint, with the
     receipt and its ONCHAIN_MINT row, so that every token of the run is recomputed, also those revoked later, and takes
@@ -663,6 +690,9 @@ def _verify_token(token, row, report, n=None, mint=None, mint_row=None):
                                f"Consent {cid}: mint {minted['tx_hash']} block {block} (ledger {ledger}) "
                                f"{'SUCCESS' if mint['status'] == 1 else 'REVERTED'}")
             minted["ok"] = same and here
+        else:                                       # nothing of E to compare the receipt with: never a pass
+            minted["ok"] = report.line(False, f"Consent {cid}: mint {minted['tx_hash']} block {block}: a mint receipt without "
+                                              "its ONCHAIN_MINT row in E cannot be compared")
     if n is None:
         n = _chain_token(row) if row else None
     if n is None:
@@ -694,14 +724,17 @@ def _token_summary(summary, chain, result, report):
     summary.update(report.summary())
 
 
-def _mint_rows(token, consent_id, events, report):
+def _mint_rows(token, consent_id, events, report, row=None):
     """Check 1 of the closing run for the ONCHAIN_MINT rows of one consent that name a transaction (token mode). A
     transaction that is not found is a failed line that names the row and the error (without the RPC URL). Of the
     receipts that are found, the one the token is checked with is the last that went to this contract and succeeded,
     else the last that went to it (verify_token then fails it on its status). Every other receipt is compared with its
     row as in check 1 (its block and its status), and one that went to another contract is stated ([--]) and left out,
-    as the closing run leaves it out. Returns (the receipt the token is checked with, its row, the rows as data with
-    None in the place of that row), or (None, None, ...) when no receipt of this contract was found."""
+    as the closing run leaves it out. One that went to this contract and succeeded is a mint of this contract as well:
+    as in checks 2 of the closing run, the token its ConsentIssued event names is compared with the token that the
+    record `row` names, and a row whose event names another token, or no token, fails. Returns (the receipt the token is
+    checked with, its row, the rows as data with None in the place of that row), or (None, None, ...) when no receipt of
+    this contract was found."""
     rows = [e for e in events if e.get("action") == "ONCHAIN_MINT" and e.get("consent_id") == consent_id and e.get("tx_hash")]
     receipts = {}
     for i, e in enumerate(rows):
@@ -730,6 +763,16 @@ def _mint_rows(token, consent_id, events, report):
         if not _same(r["to"], token.address):
             entry["skipped"] = "the mint went to another contract"
             report.out(f"  [--] Consent {consent_id}: the mint {e['tx_hash']} went to another contract ({r['to']}) - skipped")
+        elif r["status"] == 1:
+            # a second mint of this contract for the consent: the token it names must be the token the record names,
+            # as the closing run checks each mint against the record (a row that names the token of another consent fails)
+            issued, _ = _issued_token(token, r)
+            named = (row or {}).get("token_id")
+            entry["token"] = issued
+            entry["ok"] = report.line(issued is not None and named == f"SBT-{issued}",
+                                      f"Consent {consent_id}: ONCHAIN_MINT {e['tx_hash']}: its ConsentIssued event names "
+                                      + (f"token #{issued}" if issued is not None else "no token of this contract")
+                                      + f" | the local record names {named or 'no token'}") and entry["ok"]
         entries.append(entry)
     if chosen is None:
         return None, None, entries
@@ -742,7 +785,8 @@ def verify_token_of(token, consent_id, events, consents, out=print, summary=None
     run (_mint_rows): a transaction that is not found or that reverted fails the token, and so does a mint receipt in
     another block than its row (verify_token, mint_row); a mint that went to another contract is stated and left out.
     The token is checked with the receipt of the last mint of this contract that succeeded (else of the last one that
-    went to it, which its status fails), else from the token that the record names. In the JSON, token.mint is the mint
+    went to it, which its status fails), else from the token that the record names. Every other mint of this contract
+    that succeeded must name the token that the record names, or the token fails. In the JSON, token.mint is the mint
     the token was checked with, else the last row whose transaction was not found, and token.mint_rows lists every
     ONCHAIN_MINT row of the consent with its outcome."""
     report, chain = _Report(out), _chain_data(token)          # what the token is checked against, before the checks
@@ -752,7 +796,7 @@ def verify_token_of(token, consent_id, events, consents, out=print, summary=None
         result = {"consent_id": consent_id, "token": None, "recomputed": None,
                   "not_recomputed_because": NOT_RECOMPUTED_NO_RECORD, "ok": False, "status": TOKEN_FAILED}
     else:
-        mint, mint_row, entries = _mint_rows(token, consent_id, events, report)
+        mint, mint_row, entries = _mint_rows(token, consent_id, events, report, row=row)
         result = _verify_token(token, row, report, mint=mint, mint_row=mint_row)
         if entries:
             result["mint_rows"] = [entry if entry is not None else result.get("mint") for entry in entries]
@@ -777,22 +821,31 @@ def verify_v4(token, events, consents, verifier=None, out=print, summary=None):
     onchain = [e for e in events if e.get("tx_hash")]
     out(f"Audit ledger: {len(events)} events, {len(onchain)} with a tx_hash")
     data["ledger"] = {"events": len(events), "with_tx_hash": len(onchain)}
-    receipts = _receipts(w3, onchain, report, summary=data)
+    receipts = _receipts(w3, onchain, report, summary=data, rpc=getattr(token, "rpc", None))
     out("")
 
     # Checks 2 and 3: every token, from its mint receipt, against the local record.
     records = {row["consent_id"]: row for row in consents}
     tokens, results = {}, []
+    # The ONCHAIN_MINT rows whose transaction the chain does not confirm as a mint: its receipt is not found, it
+    # reverted (both failed in check 1), or it went to this contract and carries no ConsentIssued event of it (failed
+    # below). The closing statement names them in the reason of a token that no row and no record names.
+    unconfirmed = 0
     for e in onchain:
-        if e.get("action") != "ONCHAIN_MINT" or e["tx_hash"] not in receipts:
+        if e.get("action") != "ONCHAIN_MINT":
             continue
-        r, cid = receipts[e["tx_hash"]], e.get("consent_id")
+        r, cid = receipts.get(e["tx_hash"]), e.get("consent_id")
+        if r is None or r["status"] != 1:
+            unconfirmed += 1
+            if r is None:
+                continue
         if not _same(r["to"], token.address):
             out(f"Consent {cid}: the mint {e['tx_hash']} went to another contract ({r['to']}) - skipped")
             tokens.setdefault(cid, None)
             continue
         n, event_commitment = _issued_token(token, r)
         if n is None:
+            unconfirmed += 1 if r["status"] == 1 else 0              # a reverted one is counted above
             report.line(False, f"Consent {cid}: the mint {e['tx_hash']} carries no ConsentIssued event")
             continue
         tokens[cid] = n
@@ -810,11 +863,21 @@ def verify_v4(token, events, consents, verifier=None, out=print, summary=None):
             tokens[cid] = n
             result = _check_token(token, n, row, report)
             result.update(mint_tx=None, mint_block=None)
+            if result["status"] == TOKEN_NOT_RECOMPUTED:
+                # Named by the record alone (its token_id kept), which the server can rewrite: no row of E that the
+                # chain confirms names this token and its c is not recomputed, so no consent the guardians signed can be
+                # compared with it. It fails as a token that E names no consent for (decision D25).
+                why = f"{NOT_RECOMPUTED_RECORD_ONLY} ({result['not_recomputed_because'] or 'the opening could not be used'})"
+                report.line(False, f"token #{n} of consent {cid}: not recomputed: {why}, so no consent the guardians signed "
+                                   "can be compared with it")
+                result["not_recomputed_because"] = why
+                _token_status(result, True)
             results.append(result)
         else:
             out(f"Consent {cid}: token {row.get('token_id') or '-'} (not anchored on this contract)")
     data["tokens"] = results
-    data["not_recomputed"] = _not_recomputed_statement(results, report, count=data["consent_count"])
+    data["not_recomputed"] = _not_recomputed_statement(results, report, count=data["consent_count"],
+                                                       unconfirmed_mints=unconfirmed)
     out("")
 
     # Check 4: every revoke names the token of its consent.

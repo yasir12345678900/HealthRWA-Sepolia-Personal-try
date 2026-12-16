@@ -150,3 +150,40 @@ def test_stored_request_signature_that_does_not_recover_to_the_requester_fails(o
     def missing(row):
         del row["metadata"]["proof_reference"]["reference"]["signature"]
     assert len(failing(missing)) == 1
+
+
+def test_verification_whose_proof_reference_names_a_malformed_block_fails_without_a_traceback(onchain, monkeypatch, tmp_path, capsys):
+    """Check 5 compares the block of the verification receipt with the block that the proof reference of the row names,
+    as check 1 compares a ledger row: an int, or a string of the digits 0 to 9. A value that is not a block number (7.9,
+    "7.9", a word, none, a boolean) is a failed line, and the run ends with its RESULT line and exit code 1, never a
+    traceback. 7.9 is not cut down to block 7."""
+    import json
+    from services import blockchain_service as bc
+    from tools import verify_poc
+    _mock_verifier(onchain, monkeypatch)
+    c, _ = _issued()
+    out = _granted(c)
+    events, consents = _ledger(c)
+    assert _run(onchain, events, consents)[0] is True
+    tx = out["verification"]["tx_hash"]
+    block = [e for e in events if e["action"] == "DATA_ACCESS"][0]["metadata"]["proof_reference"]["block_number"]
+    assert isinstance(block, int) and block > 0
+    as_text = copy.deepcopy(events)                                   # the same block as a string of digits
+    [e for e in as_text if e["action"] == "DATA_ACCESS"][0]["metadata"]["proof_reference"]["block_number"] = str(block)
+    assert _run(onchain, as_text, consents)[0] is True
+    for value in (float(block) + 0.9, f"{block}.9", "not a block", None, True):
+        rows = copy.deepcopy(events)
+        access = [e for e in rows if e["action"] == "DATA_ACCESS"][0]
+        access["metadata"]["proof_reference"]["block_number"] = value
+        ok, lines = _run(onchain, rows, consents)
+        assert ok is False and lines[-1] == "RESULT: SOME CHECKS FAILED" and lines[-2].endswith(" checks, 1 failed")
+        (failed,) = [line for line in lines if "[XX]" in line]
+        assert failed.startswith(f"  [XX] DATA_ACCESS {access['event_id'][:8]} by {CLINICIAN}: verification {tx} block {block} "
+                                 f"(ledger {value}) SUCCESS")
+    # from the command line: exit code 1, and the receipt of the verification not ok in the JSON
+    path = tmp_path / "malformed.json"
+    assert verify_poc.main(["--json", str(path)], token=bc.token_client(read_only=True), verifier=bc.verifier_client(read_only=True),
+                           events=rows, consents=consents) == 1
+    assert capsys.readouterr().out.rstrip().endswith("RESULT: SOME CHECKS FAILED")
+    (checked,) = json.loads(path.read_text())["accesses"]
+    assert (checked["verification_found"], checked["receipt_ok"], checked["ok"]) == (True, False, False)
