@@ -2,7 +2,7 @@
 Revocation by Crypto-Shredding for HALAH
 History Access Link for Authorised Healthcare Version 1
 Authors: Charles, Yasir, Daniel, Kejia, Yasmin, Farookh
-Date: 2026-11-11, 2026-11-17
+Date: 2026-11-11, 2026-11-17, 2026-12-16
 
 Algorithm 6.4 (thesis Sections 6.2.4, 6.3.5 and 6.4.2). Revocation in HALAH is crypto-shredding in four steps:
 - the on-chain revoke
@@ -29,6 +29,9 @@ The three limits of the claim, in the words of Section 6.2.4:
 # revocation request. The typed data has its own primary type, so an approval signature is not a revocation.
 # The revoker signs in its own wallet, and the server holds no key of a party (decisions D3 and D4): the signature must
 # recover to the key of a did:key guardian, or to the wallet address registered for the patient in the consent record.
+# The patient's address counts only when the commitment c of the record binds it (decision SEC1,
+# identity_service.party_address), and wherever the derived keys are refused a guardian is bound by a did:key alone
+# (identity_service.did_key_required): no address the record registers stands in for the key of a guardian.
 #
 # What revoke() does, in the order of Algorithm 6.4:
 #   1. authenticates the revocation request and checks the authority of the revoker
@@ -412,8 +415,13 @@ def revoke(consent, revoker_did, signature=None, now=None, time_label=None, auth
     if authority["authorised"]:
         if authenticate is not None:
             signed = authenticate(revoker_did, consent, signature) is True
+        elif revoker_did != consent.patient_did and identity_service.did_key_required(revoker_did, allow_demo_key):
+            # decisions D3 and SEC1: wherever the derived keys are refused a guardian signs as a did:key, and no address
+            # the record registers stands in for its key
+            signed = False
         else:
-            # the key bound to the revoker: the key of a did:key, or the address registered for the party
+            # the key bound to the revoker: the key of a did:key, or the address registered for the party (for the
+            # patient, the address bound inside the commitment c of the record)
             signed = verify_revocation_signature(revoker_did, consent.consent_id, signature,
                                                  address=identity_service.party_address(consent, revoker_did),
                                                  allow_demo_key=allow_demo_key)

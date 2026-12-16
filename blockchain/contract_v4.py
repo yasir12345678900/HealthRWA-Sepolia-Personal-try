@@ -2,7 +2,7 @@
 Blockchain contract binding for HALAH, thesis design (ConsentSBTv4 and ConsentDecisionVerifier)
 History Access Link for Authorised Healthcare Version 1
 Authors: Charles, Yasir, Daniel, Kejia, Yasmin, Farookh
-Date: 2026-11-11
+Date: 2026-11-11, 2026-12-16
 
 Client of the two contracts of the thesis design, in the style of blockchain/contract.py:
 build the transaction, sign it locally, send it, wait for the receipt and decode the events.
@@ -108,14 +108,19 @@ def to_field(value):
 
 
 def derive_consent_address(patient, consent_id, salt=None):
-    '''Per-consent address that the token is minted to (Algorithm 5.3).
+    '''Per-consent address that the token is minted to (Algorithm 5.3, Section 5.3.4; decision D31).
 
-    The address is keccak256 over the patient's wallet address, the consent identifier and a random
-    32-byte salt, so a patient's consents sit at unrelated addresses and the chain does not link them.
-    `patient` is a wallet address, or a DID that blockchain.contract.did_to_address maps to one.
-    The salt is the off-chain link between the address and the patient: keep it with the opening of
-    the commitment, and delete it at revocation. Give the same salt to derive the same address again.
-    Nobody holds a key for the address, which a Soulbound token that never moves does not need.
+    The address is the last 20 bytes of keccak256 over a domain tag ("HALAH consent address v1"), the
+    patient's wallet address, keccak256 of the consent identifier and a random 32-byte salt, so a
+    patient's consents sit at unrelated addresses and the chain does not link them. `patient` is a
+    wallet address, or a DID that blockchain.contract.did_to_address maps to one.
+    The salt is drawn here and returned to the caller, who discards it after the mint
+    (services/blockchain_service.mint_consent_v4 keeps the address itself in consent.token_address
+    and not the salt): nobody can recompute the address from the public wallet address, and nobody
+    holds a key for it, which a Soulbound token that never moves does not need. The off-chain link
+    between the token and the patient is the address kept in the consent record, and a revocation
+    deletes it (services/revocation_service.unlink_consent). A caller that gives the same salt derives
+    the same address again, which the tests use; the application never does.
     Returns (checksummed address, salt as 0x hex).
     '''
     wallet = bytes.fromhex(did_to_address(patient)[2:])

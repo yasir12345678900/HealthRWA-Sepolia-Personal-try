@@ -4,7 +4,8 @@ Streamlit's test runner (no browser) and the services the Guardian screen calls.
 D10 The count of Algorithm 5.2 (decision D10, Chapter 5 points 12 and 13). Before THRESHOLD-MET every recorded
     approval is verified again over the current commitment c of the record (access_service.threshold_check). One named
     test for each committed field changed after the first approval: the scope, the purpose, the requester, the expiry
-    of the window and the context. Each field is changed twice, on two consents. Once c and its opening are computed
+    of the window, the context and the wallet address registered for the patient, which the patient field of the
+    opening binds (decision SEC1). Each field is changed twice, on two consents. Once c and its opening are computed
     again from the changed record, as a writer who wants the record to stay consistent would do: the second guardian
     signs the new c, and the first approval, given over the earlier c, does not verify over it (APPROVAL-NOT-VERIFIED).
     Once c and its opening are left as they were: the record no longer holds the consent that c commits to
@@ -297,8 +298,19 @@ def test_context_changed_after_the_first_approval_is_not_issued_and_the_approval
     _changed_after_the_first_approval(app_test, anchor_calls, lambda r: setattr(r, "jurisdiction", "US"), "context", recommit)
 
 
+@pytest.mark.parametrize("recommit", [True, False], ids=["c-computed-again", "c-left-as-it-was"])
+def test_patient_address_changed_after_the_first_approval_is_not_issued_and_the_approval_is_not_counted(app_test, anchor_calls, recommit):
+    """Decision SEC1: the wallet address registered for the patient is bound inside c (the patient field of the opening,
+    commitment_service.patient_field), so an address written into the record after an approval is a change of the
+    patient field, and the consent is not issued and no mint is submitted."""
+    from eth_account import Account
+    from eth_utils import keccak
+    written = Account.from_key(keccak(text="halah negative results test, a wallet written into the record")).address
+    _changed_after_the_first_approval(app_test, anchor_calls, lambda r: setattr(r, "patient_address", written), "patient", recommit)
+
+
 def test_record_left_unchanged_is_issued_at_the_second_approval(app_test, anchor_calls):
-    """The positive control of the five tests above: the same steps without a change issue the consent at N, and no
+    """The positive control of the six tests above: the same steps without a change issue the consent at N, and no
     THRESHOLD_CHECK row is written."""
     c = _consent()
     at = _approve(_approve(_guardian_screen(app_test, c.consent_id), FAISAL), HUDA)

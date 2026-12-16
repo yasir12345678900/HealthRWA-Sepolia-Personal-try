@@ -152,7 +152,8 @@ def test_commitment_binds_every_committed_field():
     changed = [dict(patient_did="did:patient:other"), dict(guardian_dids=["did:parent:A", "did:parent:C"]),
                dict(guardian_dids=["did:parent:A", "did:parent:B", "did:parent:C"]), dict(threshold=1),
                dict(requester_did="did:hospital:002"), dict(purpose="Research"), dict(jurisdiction="US"),
-               dict(scope=["Observation"]), dict(start_date=_iso(T0 + 1)), dict(expiry_date=_iso(T0 + 30 * DAY + 1))]
+               dict(scope=["Observation"]), dict(start_date=_iso(T0 + 1)), dict(expiry_date=_iso(T0 + 30 * DAY + 1)),
+               dict(patient_address="0x" + "ab" * 20), dict(patient_address="0x" + "cd" * 20)]
     seen = {base}
     for change in changed:
         seen.add(cs.compute_commitment(_consent(**change), blinding=BLINDING)[0])
@@ -178,6 +179,58 @@ def test_guardians_digest_folds_the_sorted_guardians_and_the_threshold():
     for guardians, threshold in (([], 1), (["did:parent:A", "did:parent:A"], 1), (["did:parent:A"], 0), (["did:parent:A"], 2)):
         with pytest.raises(ValueError):
             cs.guardians_digest(guardians, threshold)
+
+
+def test_patient_field_binds_the_registered_wallet_address_and_a_record_without_one_commits_as_before():
+    """Decision SEC1 (Chapter 5 point 10, Chapter 6 point 13): the patient field of the opening is the patient
+    identifier alone when the record registers no wallet address, as before (the commitment of the consent of these
+    tests is pinned to the value the build gave before the address was folded in, at commit 1bacef4), and the hash of
+    the identifier and the checksummed address when it registers one. A registered address added, changed or removed
+    after the commitment is a change of the patient field."""
+    from eth_utils import to_checksum_address
+    from services import commitment_service as cs
+    consent = _consent()
+    assert consent.patient_address is None
+    commitment, opening = cs.compute_commitment(consent, blinding=BLINDING)
+    assert commitment == "0x2229e4de744c5b383c5a462fe21813e8e4898a3845680f69ba595d0a50b060c3"
+    assert cs.patient_field("did:patient:layan") == cs.to_field("did:patient:layan") == int(opening["patient"])
+    assert cs.patient_field("did:patient:layan", "") == cs.to_field("did:patient:layan")
+    wallet = to_checksum_address("0x" + "ab" * 20)
+    bound = cs.patient_field("did:patient:layan", wallet)
+    assert bound == cs.to_field(f"did:patient:layan|{wallet}") != cs.to_field("did:patient:layan")
+    assert cs.patient_field("did:patient:layan", wallet.lower()) == bound             # the checksummed address, whatever the case given
+    with_address = _consent(patient_address=wallet.lower())
+    bound_commitment, bound_opening = cs.compute_commitment(with_address, blinding=BLINDING)
+    assert int(bound_opening["patient"]) == bound and bound_commitment != commitment
+    assert {k: v for k, v in bound_opening.items() if k != "patient"} == {k: v for k, v in opening.items() if k != "patient"}
+    assert list(bound_opening) == list(cs.OPENING_FIELDS)                                # the arity is unchanged
+    assert cs.compute_commitment(_consent(patient_address=wallet), blinding=BLINDING)[0] == bound_commitment
+    for bad in ("0x1234", "not an address", 42):
+        with pytest.raises(ValueError):
+            cs.patient_field("did:patient:layan", bad)
+        with pytest.raises(ValueError):
+            cs.compute_commitment(_consent(patient_address=bad), blinding=BLINDING)
+    with pytest.raises(ValueError):
+        cs.patient_field("", wallet)
+    # the record changed after the commitment: the address written over, or removed, is a change of the patient field
+    cs.commit_consent(with_address, blinding=BLINDING)
+    assert cs.patient_address_committed(with_address) is True and cs.current_commitment(with_address) == (bound_commitment, [])
+    with_address.patient_address = to_checksum_address("0x" + "cd" * 20)
+    assert cs.patient_address_committed(with_address) is False
+    assert cs.opening_matches_consent(with_address, with_address.commitment_opening) is False
+    assert cs.current_commitment(with_address)[1] == ["patient"]
+    with_address.patient_address = None
+    assert cs.patient_address_committed(with_address) is False
+    assert cs.current_commitment(with_address) == (commitment, ["patient"])           # without the address it commits as before
+    with_address.patient_address = wallet
+    assert cs.patient_address_committed(with_address) is True and cs.current_commitment(with_address) == (bound_commitment, [])
+    # a record without an opening has nothing to compare; one committed without an address binds none
+    plain = _consent()
+    assert cs.patient_address_committed(plain) is None
+    cs.commit_consent(plain, blinding=BLINDING)
+    assert plain.commitment == commitment and cs.patient_address_committed(plain) is True
+    plain.patient_address = wallet
+    assert cs.patient_address_committed(plain) is False and cs.current_commitment(plain) == (bound_commitment, ["patient"])
 
 
 def test_commit_consent_keeps_commitment_and_opening_with_the_record():

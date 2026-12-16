@@ -12,6 +12,15 @@ The ten values are the opening of the commitment. The opening stays off chain wi
 The blinding value is a fresh random number, so the commitment is hiding: without it a commitment over
 fields of low entropy (a purpose, a context, a small scope) could be opened by trying every combination.
 
+The patient field binds the patient identifier and, when the record registers one, the wallet address of the
+patient (decision SEC1, Chapter 5 point 10 and Chapter 6 point 13): patient = H(patient identifier | checksummed
+address), with H the encoding of to_field. The patient's signatures (the re-issue at majority, a revocation
+request) must recover to that address, and the record is held by the server: bound inside c, the address the
+guardians approved and the token carries is the one a signature is checked against, and a record whose address was
+written over no longer holds the consent its c commits to (COMMITMENT-NOT-CURRENT at the count of Algorithm 5.2).
+A record that registers no address commits to the identifier alone, exactly as before, so the arity of Poseidon,
+OPENING_FIELDS and the circuit are unchanged.
+
 The request tag binds one access to its requester without naming the requester (Section 7.2.2):
 
     tag = Poseidon(requester, nonce)
@@ -25,6 +34,8 @@ circomlibjs 0.1.7, so this module, the circuit zk/halah_decision.circom, zk/pose
 Poseidon contract compute the same values. The test file compares them.
 
 to_field(text)                          -> a DID or other string as a field element
+patient_field(did, address=None)        -> the patient field of the opening: the identifier, with the registered address
+patient_address_committed(consent)      -> whether the address the record registers is the one bound inside its c
 field_element(value)                    -> an integer or a decimal or 0x string as a checked field element
 poseidon(inputs)                        -> Poseidon hash of 1 to 16 field elements
 guardians_digest(guardian_dids, k)      -> digest of the guardian set and its threshold
@@ -40,7 +51,7 @@ import math
 import secrets
 from datetime import datetime
 
-from eth_utils import keccak
+from eth_utils import is_address, keccak, to_checksum_address
 
 # Order of the BN254 scalar field. Every commitment, tag and tree node is an element of this field.
 FIELD = 21888242871839275222246405745257275088548364400416034343698204186575808495617
@@ -166,6 +177,21 @@ def to_field(text):
     return int.from_bytes(keccak(text=text), "big") & ((1 << 248) - 1)
 
 
+def patient_field(patient_did, patient_address=None):
+    '''The patient field of the opening (decision SEC1). Without a registered wallet address (None or an empty
+    string) it is the patient identifier as a field element, to_field(did), as before. With one it is
+    to_field("<did>|<address>"), the address in its checksum form whatever the case it was given in, so the address
+    is bound inside c with the identifier. A vertical bar is not a character of a DID, so the two cannot be confused.
+    An address that is not an Ethereum address is refused with ValueError.'''
+    if patient_address is None or patient_address == "":
+        return to_field(patient_did)
+    if not isinstance(patient_did, str) or not patient_did:
+        raise ValueError("a non-empty patient identifier is required")
+    if not isinstance(patient_address, str) or not is_address(patient_address):
+        raise ValueError("the patient's wallet address must be an Ethereum address (0x and 40 hexadecimal digits)")
+    return to_field("%s|%s" % (patient_did, to_checksum_address(patient_address)))
+
+
 def role_code(role):
     '''Code of a requester role: 1 for doctor. An integer is taken as a code already.'''
     return _code(role, ROLE_CODES, "role")
@@ -264,9 +290,10 @@ def new_random():
 
 def consent_opening(consent, blinding, role=CONSENT_ROLE):
     '''The ten committed values of a consent as integers, for the given blinding value.
-    The window starts at the first whole second inside it and ends at the last one.'''
+    The window starts at the first whole second inside it and ends at the last one. The patient field binds the
+    wallet address registered for the patient, when the record registers one (patient_field).'''
     opening = {
-        "patient": to_field(consent.patient_did),
+        "patient": patient_field(consent.patient_did, getattr(consent, "patient_address", None)),
         "guardiansDigest": guardians_digest(consent.guardian_dids, consent.threshold),
         "requester": to_field(consent.requester_did),
         "role": role_code(role),
@@ -329,6 +356,23 @@ def opening_matches_consent(consent, opening):
         current = consent_opening(consent, opening["blinding"], role=field_element(opening["role"]))
         return all(current[name] == field_element(opening[name]) for name in OPENING_FIELDS)
     except (KeyError, TypeError, ValueError, AttributeError):
+        return False
+
+
+def patient_address_committed(consent):
+    '''Whether the wallet address the record registers for the patient (consent.patient_address) is the one bound
+    inside its commitment c (decision SEC1): True when the patient field of the stored opening is
+    patient_field(patient identifier, registered address), False when it is not (the address, or the identifier, was
+    written over after the record was committed, so c is not the commitment of the record and the registered address
+    is not the patient's), and None when the record holds no opening (made before the commitment existed, or
+    revoked), so there is nothing to compare. A record that registers no address and committed to none is True.'''
+    opening = getattr(consent, "commitment_opening", None)
+    if not isinstance(opening, dict) or "patient" not in opening:
+        return None
+    try:
+        bound = patient_field(getattr(consent, "patient_did", None), getattr(consent, "patient_address", None))
+        return bound == field_element(opening["patient"])
+    except (TypeError, ValueError):
         return False
 
 

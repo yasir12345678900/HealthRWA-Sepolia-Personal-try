@@ -612,12 +612,15 @@ def test_revocation_request_must_be_signed_by_a_party_of_the_consent(vault):
         assert e["result"] == "DENIED" and e["metadata"]["reason"] == reason and e["actor_did"] == str(revoker)
     assert c.revoked is False and c.token_id == "SBT-41" and c.commitment_opening is not None
     assert vault.has_copy(c.consent_id) and rows(c.consent_id, "ONCHAIN_REVOKE") == [] and ask(c, vault)["outcome"] == GRANTED
-    # with a wallet address registered for the guardian, the derived key is refused and the wallet revokes
+    # with a wallet address registered for the guardian, the derived key is refused and the wallet revokes, where the
+    # derived keys are accepted (demo mode, the tests). Where they are refused a guardian is bound by a did:key alone
+    # (decisions D3 and SEC1), so the registered wallet of a demonstration identifier does not revoke there either
     c.guardian_addresses = {"did:parent:A": wallet.address}
     assert revoke(c, "did:parent:A", signed("did:parent:A", c), now=NOW, vault=vault)["reason"] == "SIGNATURE-INVALID"
     assert revoke(c, "did:parent:B", signed("did:parent:B", c), now=NOW, vault=vault, allow_demo_key=False)["reason"] == "SIGNATURE-INVALID"
-    out = revoke(c, "did:parent:A", signed("did:parent:A", c, signer=wallet), now=NOW, onchain_revoke=chain(), vault=vault,
-                 allow_demo_key=False)
+    assert revoke(c, "did:parent:A", signed("did:parent:A", c, signer=wallet), now=NOW, vault=vault,
+                  allow_demo_key=False)["reason"] == "SIGNATURE-INVALID"
+    out = revoke(c, "did:parent:A", signed("did:parent:A", c, signer=wallet), now=NOW, onchain_revoke=chain(), vault=vault)
     assert out["result"] == "REVOKED"
     # another authentication can be given, and it must answer True
     d = sealed_consent(vault)

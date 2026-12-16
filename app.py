@@ -419,7 +419,7 @@ if role == "Patient":
         # guardians and the clinician have did:key identifiers made from their wallet keys, and the patient's wallet
         # address is registered with the consent. A derived demonstration key would be refused at every signature.
         if not identity_service.demo_key_allowed():
-            _no_key = [d for d in [clinician.strip()] + guardian_list if not d.startswith("did:key:")]
+            _no_key = [d for d in [clinician.strip()] + guardian_list if identity_service.did_key_required(d)]
             if _no_key:
                 st.error("With a chain configured the guardians and the clinician sign with their wallets: each must be "
                          f"the did:key identifier of a wallet ({', '.join(_no_key)}).")
@@ -649,6 +649,15 @@ if role == "Guardian":
                 st.warning(f"The last mint of this consent was not confirmed: {_j.get('error')}.")
         did = st.selectbox("Select Your Guardian DID Identity", consent.guardian_dids)
 
+        # Decisions D3 and SEC1: with a chain configured a guardian signs with its wallet and is named by the did:key
+        # of that wallet, which binds its own key. Any other identifier would be bound only by an address the record
+        # registers, which whoever writes the record can change, so its approval is refused before anything is signed.
+        # The patient, the sole guardian of a re-issued consent, keeps the address bound inside the commitment.
+        _no_did_key = did != consent.patient_did and identity_service.did_key_required(did)
+        if _no_did_key:
+            st.error("With a chain configured a guardian signs with its wallet and must be the did:key identifier of that "
+                     f"wallet: {did} is not a did:key, so no key is bound to it and its approval is refused.")
+
         # Algorithm 5.2: the approval is an EIP-712 signature over the consent commitment c, made in the guardian's own
         # wallet (decisions D3 and D4): the signature must recover to the key of the guardian identifier. A record made
         # before the commitment existed is committed before its first approval, so that the typed data names c. A record
@@ -660,7 +669,7 @@ if role == "Guardian":
             except ValueError:
                 pass
         _approval_sig = None
-        if consent.commitment:
+        if consent.commitment and not _no_did_key:
             _approval_sig = wallet_signing.signing_step(
                 identity_service.approval_typed_data(did, consent.consent_id, consent.commitment), did,
                 f"wallet_sig:approval:{consent.consent_id}:{did}",
@@ -672,6 +681,8 @@ if role == "Guardian":
             if did in consent.signatures:
                 st.warning("This guardian has already signed this consent (one signature per guardian).")
                 st.stop()
+            if _no_did_key:
+                st.stop()                  # refused above, with its reason: nothing is signed, verified or recorded
             # With a chain configured there is no fall-back to the server clock: nothing is signed or recorded.
             if _gt is None:
                 st.error(f"The time of the chain could not be read ({_gt_error}). "

@@ -4,6 +4,9 @@ A1 the guardian is verified with Algorithm 5.1 before an approval is accepted, a
 A2 the approval is an EIP-712 signature over the consent commitment c, not over the consent identifier.
 A3 the threshold N decides activation: the N-th distinct valid approval from a member of G reaches it.
 A4 the mint is the mint of ConsentSBTv4: a per-consent address and the commitment, nothing else, as a background job.
+   Decisions D3 and SEC1: with the chain configured and the derived keys refused, as the application refuses them, a
+   guardian is the did:key of a wallet, at the creation of the consent and at its approval, and the patient's wallet
+   address is bound inside the commitment.
    Decision D9: in on-chain mode the consent becomes ACTIVE when the receipt of its mint is confirmed. From the N-th
    approval to the receipt it is PENDING_TOKEN and a request is refused by VL. A raised, reverted or missing receipt
    is recorded and leaves it pending, and "Anchor now" looks for the commitment on chain before it submits again.
@@ -526,6 +529,106 @@ def test_second_approval_mints_on_consentsbtv4_with_a_per_consent_address_and_th
     assert not any("Etherscan" in m.value for m in at.markdown)       # the in-memory chain has no public explorer
     from database import consent_db
     assert _decision(consent_db.get(c.consent_id))["ALLOW"] is True
+
+
+def test_with_a_chain_configured_a_guardian_is_the_did_key_of_a_wallet_at_creation_and_at_approval(app_test, onchain, tmp_path, monkeypatch):
+    """Decisions D3 and SEC1 on the in-memory chain, with the derived keys refused as the application refuses them
+    (the setting of the test harness off): a guardian named by a demonstration identifier is refused on the Patient
+    form and on the Guardian screen, each with its reason, and nothing is signed or recorded for it. The approvals of
+    the did:key guardians, signed in their wallets, issue the consent and mint it on ConsentSBTv4, and the wallet
+    address of the patient is bound inside the commitment the token carries."""
+    from eth_account import Account
+    from eth_keys import keys
+    from database import consent_db
+    from services import commitment_service as cs, did_resolver, identity_service as ids
+    from tools.issue_demo_credentials import BIRTH_DATES, LAYAN
+    monkeypatch.setattr(ids, "DEMO_KEYS_IN_TESTS", False)
+    assert ids.chain_configured() and not ids.demo_key_allowed()
+
+    def wallet(name):
+        return Account.from_key(onchain.Web3.keccak(text=f"issuance wiring test wallet: {name}"))        # a test key, holds nothing
+
+    def did_key(account):
+        return did_resolver.did_key(keys.PrivateKey(account.key).public_key.to_compressed_bytes())
+
+    def signed(account, typed_data):
+        from eth_account.messages import encode_typed_data
+        return "0x" + bytes(account.sign_message(encode_typed_data(full_message=typed_data)).signature).hex()
+
+    father_wallet, mother_wallet, doctor_wallet, layan_wallet = (wallet(n) for n in ("Mr Faisal", "Mrs Huda", "Dr Mitchell", "Layan"))
+    father, mother, doctor = did_key(father_wallet), did_key(mother_wallet), did_key(doctor_wallet)
+    with open(ids.CREDENTIALS_PATH, encoding="utf-8") as f:
+        data = json.load(f)
+    born = {LAYAN: BIRTH_DATES[LAYAN]}
+    path = tmp_path / "credentials.json"
+    path.write_text(json.dumps(dict(data, credentials=data["credentials"] + [
+        ids.issue_credential(father, "guardian", guardian_of=[LAYAN], ward_birth_dates=born),
+        ids.issue_credential(mother, "guardian", guardian_of=[LAYAN], ward_birth_dates=born),
+        ids.issue_credential(doctor, "doctor", "Hospital 001", context="AU", treating_clinician_of=[LAYAN])])), encoding="utf-8")
+    monkeypatch.setattr(ids, "CREDENTIALS_PATH", str(path))
+
+    def create(clinician, guardians, address):
+        at = app_test.from_file(os.path.join(ROOT, "app.py"), default_timeout=120).run()
+        [s for s in at.selectbox if s.label == "Patient DID (Identity Pointer)"][0].set_value(LAYAN).run()
+        at.multiselect[0].set_value(["Observation"]).run()
+        [t for t in at.text_input if t.label == "Authorised Clinician DID"][0].set_value(clinician).run()
+        [t for t in at.text_input if t.label.startswith("Patient Wallet Address")][0].set_value(address).run()
+        [t for t in at.text_area if t.label.startswith("Designated Guardian DIDs")][0].set_value(guardians).run()
+        [b for b in at.button if b.label == "Initial Consent"][0].click().run()
+        return at
+
+    # at the creation: a guardian named by a demonstration identifier is refused, and nothing is created
+    before = set(consent_db.CONSENTS)
+    at = create(doctor, f"{father},did:parent:B", layan_wallet.address)
+    assert [e.value for e in at.error] == ["With a chain configured the guardians and the clinician sign with their wallets: "
+                                           "each must be the did:key identifier of a wallet (did:parent:B)."]
+    assert set(consent_db.CONSENTS) == before
+    at = create(doctor, f"{father},{mother}", layan_wallet.address)
+    assert not at.error and any("created and logged" in s.value for s in at.success)
+    (cid,) = set(consent_db.CONSENTS) - before
+    c = consent_db.get(cid)
+    assert (c.guardian_dids, c.requester_did, c.patient_address) == ([father, mother], doctor, layan_wallet.address)
+    assert int(c.commitment_opening["patient"]) == cs.patient_field(LAYAN, layan_wallet.address)      # bound inside c
+    assert cs.patient_address_committed(c) is True
+
+    # at the approval: a consent whose G names a demonstration identifier (made outside the form)
+    mixed = _consent([father, "did:parent:B"], patient=LAYAN)
+    at = _guardian_screen(app_test, mixed.consent_id)
+    [s for s in at.selectbox if s.label == "Select Your Guardian DID Identity"][0].set_value("did:parent:B").run()
+    words = ("With a chain configured a guardian signs with its wallet and must be the did:key identifier of that wallet: "
+             "did:parent:B is not a did:key, so no key is bound to it and its approval is refused.")
+    assert [e.value for e in at.error] == [words]
+    assert not [t for t in at.text_input if t.label.startswith("Signature of the approval")]   # no signing step is offered
+    assert not [b for b in at.button if "demonstration key" in b.label]
+    [b for b in at.button if b.label == "Sign Consent via VC"][0].click().run()
+    assert [e.value for e in at.error] == [words] and not any("Multi-sig" in s.value for s in at.success)
+    stored = _stored(mixed.consent_id)
+    assert stored["signatures"] == [] and not stored["signature_data"] and not stored["token_id"]
+    assert not _rows(mixed.consent_id, "SIGN_CONSENT") and not _rows(mixed.consent_id, "IDENTITY_VERIFICATION")
+    # the registered wallet of such a guardian does not sign in its place either (identity_service.approval_verifier)
+    other = wallet("a wallet registered for did:parent:B")
+    mixed.guardian_addresses = {"did:parent:B": other.address}
+    sig = signed(other, ids.approval_typed_data("did:parent:B", mixed.consent_id, mixed.commitment))
+    assert ids.approval_check(mixed)("did:parent:B", mixed.consent_id, sig) is False
+    assert ids.approval_check(mixed, allow_demo_key=True)("did:parent:B", mixed.consent_id, sig) is True
+
+    # the did:key guardians approve in their wallets, and the consent is minted on the chain
+    at = _guardian_screen(app_test, cid)
+    for n, (did, account) in enumerate(((father, father_wallet), (mother, mother_wallet)), start=1):
+        [s for s in at.selectbox if s.label == "Select Your Guardian DID Identity"][0].set_value(did).run()
+        assert not at.error and not [b for b in at.button if "demonstration key" in b.label]
+        sign_steps(at, signers={did: account})
+        [b for b in at.button if b.label == "Sign Consent via VC"][0].click().run()
+        assert not at.error and any(f"Multi-sig: {n}/2" in s.value for s in at.success)
+    _wait_for_anchor(cid)
+    (row,) = _rows(cid, "ONCHAIN_MINT")
+    assert row["result"] == "SUCCESS" and row["metadata"]["token_id"] == 1
+    stored = _stored(cid)
+    assert stored["token_id"] == "SBT-1" and [e["signer"] for e in stored["signature_data"].values()] == [father_wallet.address, mother_wallet.address]
+    assert onchain.token.consent_of(1) == {"commitment": int(stored["commitment"], 16), "revoked": False}
+    assert int(stored["commitment_opening"]["patient"]) == cs.patient_field(LAYAN, layan_wallet.address)
+    from services import access_service as acc
+    assert acc.threshold_check(consent_db.get(cid))["result"] == "THRESHOLD-MET"
 
 
 def test_two_consents_of_one_patient_sit_at_unrelated_addresses(onchain):

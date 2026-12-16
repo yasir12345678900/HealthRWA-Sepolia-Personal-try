@@ -2,7 +2,7 @@
 Capacity Transitions for HALAH
 History Access Link for Authorised Healthcare Version 1
 Authors: Charles, Yasir, Daniel, Kejia, Yasmin, Farookh
-Date: 2026-11-11, 2026-11-17
+Date: 2026-11-11, 2026-11-17, 2026-12-16
 '''
 # A capacity transition is a documented life event that changes who may consent for the patient (thesis
 # Sections 3.2.6 and 6.2.3). The thesis delivers one: the patient reaches the age of majority, after which the
@@ -31,14 +31,18 @@ Date: 2026-11-11, 2026-11-17
 # consent that prepare_successor returns, committed, over its commitment, and the signature is passed to
 # execute_transition together with the check that fits it, identity_service.approval_verifier of the prepared
 # consent. That check requires the wallet address registered for the patient in the record (patient_address), which
-# the re-issued consent carries over.
+# the re-issued consent carries over. That address is bound inside the commitment c of the consent (decision SEC1, the
+# patient field of its opening): a record whose registered address is not the one its c binds was written over after
+# the guardians approved c, and it is not re-issued (COMMITMENT-NOT-CURRENT, the reason of the count of Algorithm 5.2).
 import copy
 import uuid
 from dataclasses import fields
 from datetime import date, datetime
 from models.consent import Consent
+from services import commitment_service as cs
 from services import identity_service as ids
 from services import trigger_service
+from services.access_service import COUNT_COMMITMENT_NOT_CURRENT
 from services.state_service import lifecycle_state
 from services.trigger_service import DENY_AWAITING_TRIGGER, _ledger, _local, _store
 
@@ -61,6 +65,7 @@ TOKEN_PENDING = "TOKEN-PENDING"                  # the mint of the old consent i
 PATIENT_IDENTIFIER_INVALID = "PATIENT-IDENTIFIER-INVALID"
 PATIENT_SIGNATURE_INVALID = "PATIENT-SIGNATURE-INVALID"
 SUCCESSOR_MISMATCH = "SUCCESSOR-MISMATCH"        # the prepared consent is not the re-issue of this consent
+COMMITMENT_NOT_CURRENT = COUNT_COMMITMENT_NOT_CURRENT   # the registered patient address is not the one bound inside c
 REVOKE_FAILED = "REVOKE-FAILED"
 
 
@@ -74,7 +79,9 @@ def outcome_words(outcome):
                 "chain failed: click again to submit it.")
     why = {NO_TRANSITION_DUE: "no transition is due.", ALREADY_TRANSITIONED: "it was re-issued before.",
            CONSENT_REVOKED: "it has ended.", CONSENT_EXPIRED: "it has ended.",
-           TOKEN_PENDING: "its own token is not confirmed yet. Try again after the anchoring."}
+           TOKEN_PENDING: "its own token is not confirmed yet. Try again after the anchoring.",
+           COMMITMENT_NOT_CURRENT: "the wallet address its record registers for the patient is not the one bound in "
+                                   "its commitment c, so the record was changed after the guardians approved it."}
     return "The consent was not re-issued: " + why.get(reason, "the patient's signature or record could not be verified.")
 
 
@@ -314,6 +321,10 @@ def execute_transition(consent, mint, revoke, now=None, successor=None, signatur
         default. The default knows only the demonstration key, so it refuses a patient with a did:key identifier, and
         it refuses every signature where the derived keys are refused (a chain is configured). The application passes
         identity_service.approval_verifier of the prepared consent, which checks the patient's registered address.
+    Before the signature, the registered address of the consent must be the one bound inside its commitment c
+        (decision SEC1, commitment_service.patient_address_committed): the re-issue carries that address over, and a
+        record whose address was written over after the guardians approved c is refused with COMMITMENT-NOT-CURRENT,
+        whoever signs.
 
     Returns a dict with status (COMPLETED, REFUSED, MINT-FAILED or REVOKE-PENDING), reason, transition_id,
     predecessor_id, successor_id, successor, mint and revoke (the two receipts).
@@ -396,6 +407,12 @@ def execute_transition(consent, mint, revoke, now=None, successor=None, signatur
         return refuse(TOKEN_PENDING, state=state)
     if not ids.is_valid_did(patient):
         return refuse(PATIENT_IDENTIFIER_INVALID)
+    # Decision SEC1: the wallet address of the patient is bound inside the commitment c the guardians approved, and the
+    # re-issue carries that address over. A registered address that c does not bind was written into the record after
+    # the approvals, so no signature of the patient can rest on it: the record is not re-issued, as the count of
+    # Algorithm 5.2 refuses it (COMMITMENT-NOT-CURRENT, the patient field changed).
+    if cs.patient_address_committed(consent) is False:
+        return refuse(COMMITMENT_NOT_CURRENT, changed_fields=["patient"])
 
     if successor is None:
         successor = prepare_successor(consent, now)

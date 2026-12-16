@@ -41,8 +41,12 @@ sign_request(did, typed_data) | recover_request_signer(typed_data, signature) | 
 verify_request_signature(did, typed_data, signature) -> bool  (ecrecover of the request == the key bound to did)
 chain_configured() | demo_key_allowed() -> whether a chain is configured, and whether a signature made with a derived
                                           demonstration key is accepted (decisions D3 and D4)
+did_key_required(did)                  -> whether `did` must be, and is not, the did:key of a wallet: the rule for the
+                                          guardians, the clinicians and the attesters wherever the derived keys are
+                                          refused (decisions D3 and SEC1)
 bound_address(did, address=None)       -> the binding rule: the address a signature of `did` must recover to
-party_address(consent, did)            -> the wallet address registered in the consent record for a party
+party_address(consent, did)            -> the wallet address registered in the consent record for a party; for the
+                                          patient, only the address bound inside the commitment c of the record
 sign_typed_data(did, typed_data, signer=None) -> (sig, addr)  any typed data of this module, signed
 recover_signer(typed_data, signature)  -> the address whose key signed any typed data, or None
 recover_address(signable, signature)   -> the same recovery for an encoded message: one rule for every signature of a
@@ -60,10 +64,16 @@ made from the public key of their wallet (recovered once from a first signature)
 key of the identifier: the binding is the identifier itself and rests on nobody. The patient keeps did:patient:<record
 id>, the identifier of the Synthea record, and the wallet address of the patient is registered in the consent record
 (consent.patient_address): the patient's signatures must recover to it. A registered address is a field of the record,
-which the server holds, so that binding rests on the server. With a chain configured a signature made with a derived
-key is refused wherever it is verified (demo_key_allowed). Demo mode without a chain keeps the derived keys behind a
-button labelled as a demonstration, and the automated test suite keeps them on its own chain through a setting of the
-test harness (DEMO_KEYS_IN_TESTS).
+which the server holds, so the address is bound inside the commitment c as well (decision SEC1, the patient field of
+the opening, services/commitment_service.patient_field): the guardians approve c and the token carries it, and a
+registered address that c does not bind counts for nothing (party_address), so a record whose address was written over
+verifies no signature of the patient and no longer holds the consent its c commits to. A guardian is bound by a did:key
+alone wherever the derived keys are refused (did_key_required): an address the record registers for a guardian is a
+field the holder of the record can write, so with a chain configured a guardian named by any other identifier is
+refused at the creation of a consent, at its approval and at a revocation request. With a chain configured a signature
+made with a derived key is refused wherever it is verified (demo_key_allowed). Demo mode without a chain keeps the
+derived keys behind a button labelled as a demonstration, and the automated test suite keeps them on its own chain
+through a setting of the test harness (DEMO_KEYS_IN_TESTS).
 DEMO ISSUER MODEL: the credentials in data/credentials/demo_credentials.json are signed by one demo issuer whose key is
 derived from a fixed tag (tools/issue_demo_credentials.py). In production the issuer signs with its own key and the
 verifier only needs the issuer's registered address (TRUSTED_ISSUERS). Like the guardian demo keys, the demo issuer
@@ -83,6 +93,8 @@ from datetime import date, datetime
 from eth_account import Account
 from eth_account.messages import encode_typed_data
 from web3 import Web3
+
+from services import commitment_service
 
 DEMO_KEY_TAG = os.environ.get("HALAH_DEMO_KEY_TAG", "HALAH-DEMO-GUARDIAN-KEY-v1")
 CHAIN_ID = int(os.environ.get("CHAIN_ID", "11155111"))
@@ -437,6 +449,19 @@ def _demo(allow_demo_key):
     return demo_key_allowed() if allow_demo_key is None else bool(allow_demo_key)
 
 
+def did_key_required(did, allow_demo_key=None):
+    """Decisions D3 and SEC1: wherever the derived demonstration keys are refused (a chain is configured on the
+    application path), the guardians, the clinicians and the attesting clinicians sign with their wallets and are named
+    by the did:key identifiers of those wallets. A did:key binds its own key, so no address the record registers can
+    put another key in its place; any other identifier would be bound only by an address of the record, which whoever
+    writes the record can change. True when `did` must be a did:key and is not: the derived keys are refused
+    (demo_key_allowed, or allow_demo_key for one call) and the identifier is not a did:key. In demo mode without a
+    chain, and in the automated tests, it is False for every identifier, so the demonstration identifiers keep working.
+    The callers leave the patient out of this rule: the patient keeps did:patient:<record id>, with the wallet address
+    registered in the record and bound inside the commitment c."""
+    return not _demo(allow_demo_key) and not str(did).startswith("did:key:")
+
+
 # ---------------------------------------------------------------------------
 # EIP-712 guardian approvals
 # ---------------------------------------------------------------------------
@@ -474,10 +499,15 @@ def party_address(consent, did):
     """The wallet address registered in the consent record for a party: a guardian's in consent.guardian_addresses, the
     patient's in consent.patient_address. None when the record registers none for `did`. For the patient the address
     registered as patient_address comes first: an entry for the patient in guardian_addresses, which a re-issued consent
-    may carry, cannot put another key in its place."""
+    may carry, cannot put another key in its place. The patient's address counts only when the commitment c of the
+    record binds it (decision SEC1, commitment_service.patient_address_committed): a record whose stored opening binds
+    another patient field was written over after it was committed, and it registers no address of the patient. A
+    record without an opening keeps the registered address as before."""
     if not isinstance(did, str):
         return None
     if did == getattr(consent, "patient_did", None) and getattr(consent, "patient_address", None):
+        if commitment_service.patient_address_committed(consent) is False:
+            return None
         return consent.patient_address
     addresses = getattr(consent, "guardian_addresses", None) or {}
     if isinstance(addresses, dict) and addresses.get(did) is not None:
@@ -637,11 +667,16 @@ def approval_verifier(consent, commitment=None, chain_id=None, allow_demo_key=No
     (party_address). `commitment` defaults to consent.commitment as it is stored when the check runs. Pass the
     commitment recomputed from the current fields of the consent and its stored opening, and an approval given before a
     change of scope, purpose, requester, expiry or context no longer verifies. An approval presented for another consent
-    identifier is refused."""
+    identifier is refused. Wherever the derived keys are refused a guardian is bound by a did:key alone (decisions D3
+    and SEC1, did_key_required): the approval of a guardian named by any other identifier is refused, whatever address
+    the record registers for it. The patient, who approves the re-issued consent as its sole guardian, is checked
+    against the address bound inside c."""
     def verify(did, consent_id=None, signature=None):
         c = getattr(consent, "commitment", None) if commitment is None else commitment
         addresses = getattr(consent, "guardian_addresses", None) or {}
         if consent_id is None or str(consent_id) != str(getattr(consent, "consent_id", "")) or not isinstance(addresses, dict):
+            return False
+        if did != getattr(consent, "patient_did", None) and did_key_required(did, allow_demo_key):
             return False
         address = party_address(consent, did)
         return verify_signature_v2(did, consent_id, c, signature, address=address, chain_id=chain_id, allow_demo_key=allow_demo_key)
