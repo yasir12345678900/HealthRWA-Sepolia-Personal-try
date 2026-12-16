@@ -2,7 +2,7 @@
 Blockchain contract binding for HALAH, thesis design (ConsentSBTv4 and ConsentDecisionVerifier)
 History Access Link for Authorised Healthcare Version 1
 Authors: Charles, Yasir, Daniel, Kejia, Yasmin, Farookh
-Date: 2026-11-11, 2026-12-16
+Date: 2026-11-11, 2026-12-16, 2026-12-17
 
 Client of the two contracts of the thesis design, in the style of blockchain/contract.py:
 build the transaction, sign it locally, send it, wait for the receipt and decode the events.
@@ -26,6 +26,12 @@ or, as in blockchain/contract.py, from the environment:
 The tests pass an in-memory chain (`w3`), the addresses and a test key, so they need no network.
 With `read_only=True` a client needs no key: it reads the chain, as an auditor or a third party does.
 
+2026-12-17: the transactions of one key are sent one at a time in this process (_sign_and_send: the nonce is read at
+"pending" under the lock of the account), so a mint, a revoke and a verification sent together never share a nonce.
+The leaves of the two trees are read at one block from the ConsentIssued and ConsentRevoked events (leaves_at), in one
+request whatever the number of tokens. A verification whose transaction reverted because a copy of it, sent first by
+another account, was accepted is taken from the ConsentVerified event of that copy (accepted_elsewhere).
+
 Deployment (a real transaction, only when run on purpose). The Poseidon contract exists as bytecode
 only, so the three contracts are deployed from here and not from Remix:
 
@@ -40,11 +46,13 @@ import logging
 import os
 import secrets
 import sys
+import threading
 
 from web3 import Web3
 from web3.exceptions import ContractLogicError
 from web3.logs import DISCARD
 from eth_utils import keccak, to_checksum_address
+from hexbytes import HexBytes
 
 from blockchain.contract import DEFAULT_RPC, SEPOLIA_CHAIN_ID, did_to_address, explorer_address, explorer_token, explorer_tx
 from services.safe_text import redact              # the error of the chain is logged without the RPC endpoint
@@ -84,6 +92,10 @@ PROOF_VERIFIER_ABI = [{"type": "function", "name": "verifyProof", "stateMutabili
                        "outputs": [{"name": "", "type": "bool"}]}]
 
 log = logging.getLogger("halah.chain.v4")
+
+# The lock of each sending account, by its checksummed address (_send_lock), and the lock that guards the table.
+_SEND_LOCKS = {}
+_SEND_LOCKS_GUARD = threading.Lock()
 
 
 def load_artifact(name="ConsentSBTv4"):
@@ -171,14 +183,28 @@ def revert_reason(error):
     return redact(text).strip()
 
 
+def _send_lock(address):
+    '''The lock of one sending account in this process. The mint, revoke and verification clients sign with the same
+    owner key (PRIVATE_KEY), from the threads of the screens and from the background mints, so their transactions are
+    sent one at a time.'''
+    with _SEND_LOCKS_GUARD:
+        return _SEND_LOCKS.setdefault(to_checksum_address(address), threading.Lock())
+
+
 def _sign_and_send(w3, account, fn, gas=None):
-    '''Build, sign locally, send and wait for the receipt. With `gas` the estimate is skipped.'''
-    tx = {"from": account.address, "nonce": w3.eth.get_transaction_count(account.address), "chainId": w3.eth.chain_id}
-    if gas:
-        tx["gas"] = int(gas)
-    signed = account.sign_transaction(fn.build_transaction(tx))
-    raw = getattr(signed, "raw_transaction", None) or getattr(signed, "rawTransaction")
-    tx_hash = w3.eth.send_raw_transaction(raw)
+    '''Build, sign locally, send and wait for the receipt. With `gas` the estimate is skipped.
+    One transaction of an account at a time: the nonce is read at "pending" and the transaction is built, signed and sent
+    under the lock of the account (_send_lock), so the next transaction of the same key, from any client and any thread of
+    this process, reads its nonce once this one is with the node, and no two of them share a nonce. The receipt is
+    awaited after the lock is let go.'''
+    with _send_lock(account.address):
+        tx = {"from": account.address, "nonce": w3.eth.get_transaction_count(account.address, "pending"),
+              "chainId": w3.eth.chain_id}
+        if gas:
+            tx["gas"] = int(gas)
+        signed = account.sign_transaction(fn.build_transaction(tx))
+        raw = getattr(signed, "raw_transaction", None) or getattr(signed, "rawTransaction")
+        tx_hash = w3.eth.send_raw_transaction(raw)
     receipt = w3.eth.wait_for_transaction_receipt(tx_hash, timeout=240)
     return Web3.to_hex(tx_hash), receipt
 
@@ -370,6 +396,42 @@ class ConsentContractV4(_Client):
         '''The revoked tokens in the order of their revocation, read from the ConsentRevoked events.'''
         return [int(e["args"]["tokenId"]) for e in self._logs(self.contract.events.ConsentRevoked, from_block)]
 
+    def leaves_at(self, block=None, from_block=0):
+        '''What the two trees are made of, read at one block (the latest when `block` is None): the ConsentIssued and
+        ConsentRevoked events from `from_block` up to that block in one request, and the consent count and the two roots
+        of the contract at the same block. The number of requests does not grow with the number of tokens.
+        Returns block_number, commitments (in leaf order: the commitment of token i + 1 at index i), revoked (the revoked
+        token identifiers, ascending), consent_count, consent_root and revocation_root. Raises RuntimeError when the
+        events do not give the tokens 1 to consentCount exactly once each, or name a revoked token that was not issued.
+        Whether the trees built from them give the two roots is for the caller to compare.'''
+        number = int(self.w3.eth.block_number if block is None else block)
+        issued, revoked = self.contract.events.ConsentIssued(), self.contract.events.ConsentRevoked()
+        topics = {bytes(HexBytes(issued.topic)): issued, bytes(HexBytes(revoked.topic)): revoked}
+        logs = self.w3.eth.get_logs({"address": self.address, "fromBlock": int(from_block), "toBlock": number,
+                                     "topics": [[Web3.to_hex(topic) for topic in topics]]})
+        minted, withdrawn = {}, set()
+        for entry in logs:
+            event = topics.get(bytes(HexBytes(entry["topics"][0]))) if entry["topics"] else None
+            if event is None:
+                continue
+            args = event.process_log(entry)["args"]
+            token = int(args["tokenId"])
+            if event is issued:
+                if token in minted:
+                    raise RuntimeError("token %d is issued twice in the events up to block %d" % (token, number))
+                minted[token] = int(args["commitment"])
+            else:
+                withdrawn.add(token)
+        count = int(self.contract.functions.consentCount().call(block_identifier=number))
+        if sorted(minted) != list(range(1, count + 1)):
+            raise RuntimeError("the ConsentIssued events from block %d up to block %d give %d tokens, and the contract "
+                               "holds %d" % (int(from_block), number, len(minted), count))
+        if not withdrawn <= set(minted):
+            raise RuntimeError("a ConsentRevoked event up to block %d names a token that was not issued" % number)
+        return {"block_number": number, "commitments": [minted[token] for token in range(1, count + 1)],
+                "revoked": sorted(withdrawn), "consent_count": count, "consent_root": self.consent_root(number),
+                "revocation_root": self.revocation_root(number)}
+
 
 class DecisionVerifierContract(_Client):
     ARTIFACT = "ConsentDecisionVerifier"
@@ -400,7 +462,14 @@ class DecisionVerifierContract(_Client):
         and returns its reason. With `record_rejection` the refused transaction is sent all the same (with
         a fixed gas limit) and stays on chain as a failed transaction, as evidence of the refusal.
         Returns `accepted`, the reason code on rejection (see REJECTIONS), the receipt fields, the
-        ConsentVerified event and `reference` (the transaction hash) for the audit record.'''
+        ConsentVerified event and `reference` (the transaction hash) for the audit record.
+
+        A transaction waits in the public pool before it is mined, and anyone can send a copy of it first: the copy is
+        accepted, and the transaction of this client then reverts on its tag. When the call before the transaction
+        passed and the transaction reverted, the verification of the same public inputs by another transaction is
+        looked for (accepted_elsewhere). When it is found, the answer is `accepted` with that transaction as `reference`
+        and as the receipt fields, and the reverted transaction of this client is kept in `own_transaction`. A tag
+        that was seen before the call is refused as before (TAG_ALREADY_SEEN): that is a replay.'''
         if self.account is None:
             raise RuntimeError("this client is read-only: use reverify() to check a proof without a transaction")
         a, b, c, signals = self._arguments(proof, public_signals)
@@ -408,6 +477,7 @@ class DecisionVerifierContract(_Client):
         out = {"accepted": False, "reason": None, "reason_text": None, "tx_hash": None, "status": None,
                "block_number": None, "gas_used": None, "reference": None, "event": None,
                "public_inputs": dict(zip(PUBLIC_SIGNALS, signals)), "contract": self.address}
+        before = int(self.w3.eth.block_number)            # when the call below passes, the tag is not seen at this block
         try:
             fn.call({"from": self.account.address})
         except (ContractLogicError, TransactionFailed) as e:
@@ -426,7 +496,52 @@ class DecisionVerifierContract(_Client):
             out["reference"] = tx_hash
         elif out["reason"] is None:  # the state changed between the call and the transaction
             out["reason"], out["reason_text"] = "REJECTED", "transaction reverted"
+            first = self.accepted_elsewhere(signals, after_block=before, until_block=out["block_number"])
+            if first is not None:
+                own = {name: out[name] for name in ("tx_hash", "status", "block_number", "gas_used", "explorer_tx")}
+                out.update(first, accepted=True, reason=None, reason_text=None, own_transaction=own)
         return out
+
+    def accepted_elsewhere(self, public_signals, after_block, until_block):
+        '''The verification of exactly these public inputs that another account sent while the transaction of this
+        client waited to be mined (a copy of it sent first), or None. It is taken only when all of these hold, on the
+        chain alone:
+          - the tag was first accepted (verifiedAtBlock) after `after_block`, a block at which the call before the
+            transaction found it unseen, and not after `until_block`, the block of the reverted transaction;
+          - that block holds exactly one ConsentVerified event of this contract for the tag, with result true, and its
+            seven public inputs are those given, value for value;
+          - its transaction succeeded, called this contract itself (so that its input can be read back and the proof
+            verified again, as tools/verify_poc.py does), and was not sent by the key of this client (an earlier
+            transaction of this client with the same tag is a replay).
+        Returns tx_hash, status, block_number, gas_used, explorer_tx, event, reference (the transaction hash) and
+        submitted_by (the sender). An error of the chain while this is read gives None: the refusal stands.'''
+        signals = [int(s) for s in public_signals]
+        tag = signals[4]
+        try:
+            at = self.verified_at_block(tag)
+            if at is None or not int(after_block) < at <= int(until_block):
+                return None
+            try:
+                found = self.contract.events.ConsentVerified().get_logs(argument_filters={"tag": tag}, from_block=at, to_block=at)
+            except TypeError:  # older web3 spelling
+                found = self.contract.events.ConsentVerified().get_logs(argument_filters={"tag": tag}, fromBlock=at, toBlock=at)
+            if len(found) != 1:
+                return None
+            args = dict(found[0]["args"])
+            if args.get("result") is not True or [int(args[name]) for name in PUBLIC_SIGNALS] != signals:
+                return None
+            tx_hash = Web3.to_hex(found[0]["transactionHash"])
+            receipt = self.w3.eth.get_transaction_receipt(tx_hash)
+            sender = to_checksum_address(receipt["from"])
+            if (int(receipt["status"]) != 1 or int(receipt["blockNumber"]) != at or receipt["to"] is None
+                    or to_checksum_address(receipt["to"]) != self.address or sender == self.signer):
+                return None
+        except Exception as error:
+            log.warning("could not look for the verification of tag %s by another transaction: %s", tag, redact(error))
+            return None
+        return {"tx_hash": tx_hash, "status": 1, "block_number": at, "gas_used": int(receipt["gasUsed"]),
+                "explorer_tx": explorer_tx(tx_hash), "reference": tx_hash, "submitted_by": sender,
+                "event": {k: (int(v) if not isinstance(v, bool) else v) for k, v in args.items()}}
 
     def _arguments(self, proof, public_signals=None):
         if public_signals is None:

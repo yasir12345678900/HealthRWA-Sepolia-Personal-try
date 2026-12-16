@@ -10,6 +10,10 @@
 //   PoseidonT3Deployer.json    the contract of contracts/PoseidonT3Deployer_remix.sol, which creates the Poseidon contract
 //   ConsentSBTv4_d8.json       measurement only, never deployed: the source of ConsentSBTv4 with TREE_DEPTH = 8, for the
 //                              gas of the mint and the revoke at depths 8 and 16 (tools/measure_gas_depth.py, decision D28)
+// Every artefact of a contract holds its creation code (bytecode) and its runtime code (deployedBytecode), with the
+// immutables of the contract by name and their positions in the runtime code (immutables, in the order the contract
+// declares them; the compiler leaves 32 zero bytes at each position). blockchain/deploy_v4.py compares the code read
+// from the chain with the runtime code exactly, not as a part of the creation code.
 const fs = require("fs"), path = require("path"), crypto = require("crypto");
 const NM = path.resolve(process.env.TC || process.argv[2] || "tools", "node_modules");
 const solc = require(path.join(NM, "solc")), circomlibjs = require(path.join(NM, "circomlibjs"));
@@ -20,17 +24,54 @@ const DEPTH = 16;
 
 const findImports = p => { const f = path.join(NM, p); return fs.existsSync(f) ? { contents: fs.readFileSync(f, "utf8") } : { error: "not found " + p }; };
 
+// The immutables of a contract in the order of their declaration (the order of their AST identifiers), each with the
+// positions at which its value stands in the runtime code: [{name, positions}]. Every reference is 32 bytes long.
+function immutables(res, references) {
+  const names = {};
+  const walk = node => {
+    if (Array.isArray(node)) { node.forEach(walk); return; }
+    if (!node || typeof node !== "object") return;
+    if (node.nodeType === "VariableDeclaration" && node.mutability === "immutable") names[node.id] = node.name;
+    Object.values(node).forEach(walk);
+  };
+  Object.values(res.sources).forEach(s => walk(s.ast));
+  return Object.keys(references).map(Number).sort((a, b) => a - b).map(id => {
+    if (!names[id] || references[id].some(r => r.length !== 32)) { console.error("immutable " + id + " has no name or is not 32 bytes long"); process.exit(1); }
+    return { name: names[id], positions: references[id].map(r => r.start) };
+  });
+}
+
+// The runtime code of the Poseidon contract: circomlibjs writes the creation code as a loader of seven instructions,
+// CODESIZE PUSH(loader length) PUSH(0) CODECOPY PUSH(runtime length) PUSH(0) RETURN, followed by the runtime code.
+function poseidonRuntime(creation) {
+  const code = Buffer.from(creation.slice(2), "hex");
+  const ops = [];
+  let i = 0;
+  while (ops.length < 7 && i < code.length) {
+    const op = code[i], n = op >= 0x60 && op <= 0x7f ? op - 0x5f : 0;
+    ops.push({ op, value: n ? BigInt("0x" + code.slice(i + 1, i + 1 + n).toString("hex")) : 0n });
+    i += 1 + n;
+  }
+  const push = k => ops[k] && ((ops[k].op >= 0x60 && ops[k].op <= 0x7f) || ops[k].op === 0x5f);
+  const ok = ops.length === 7 && ops[0].op === 0x38 && push(1) && push(2) && ops[3].op === 0x39 && push(4) && push(5) && ops[6].op === 0xf3
+    && ops[1].value === BigInt(i) && ops[2].value === 0n && ops[5].value === 0n && ops[4].value === BigInt(code.length - i);
+  if (!ok) { console.error("the creation code of the Poseidon contract is not a loader followed by its runtime code"); process.exit(1); }
+  return "0x" + code.slice(i).toString("hex");
+}
+
 // Compile one source file and write the artefact of one of its contracts. extra.source replaces the text of the file
 // (the depth-8 variant), and extra.note is written into the artefact.
 function compile(file, name, outName, extra) {
   const content = extra && extra.source !== undefined ? extra.source : fs.readFileSync(file, "utf8");
   const input = { language: "Solidity", sources: { [path.basename(file)]: { content } },
-    settings: { optimizer: { enabled: true, runs: 200 }, outputSelection: { "*": { "*": ["abi", "evm.bytecode.object", "storageLayout"] } } } };
+    settings: { optimizer: { enabled: true, runs: 200 }, outputSelection: { "*": { "*": ["abi", "evm.bytecode.object", "storageLayout",
+      "evm.deployedBytecode.object", "evm.deployedBytecode.immutableReferences"], "": ["ast"] } } } };
   const res = JSON.parse(solc.compile(JSON.stringify(input), { import: findImports }));
   const errs = (res.errors || []).filter(e => e.severity === "error");
   if (errs.length) { console.error(errs.map(e => e.formattedMessage).join("\n")); process.exit(1); }
   const c = res.contracts[path.basename(file)][name];
-  const art = { contractName: outName || name, compiler: "solc " + version("solc") + " optimizer 200", abi: c.abi, bytecode: "0x" + c.evm.bytecode.object };
+  const art = { contractName: outName || name, compiler: "solc " + version("solc") + " optimizer 200", abi: c.abi, bytecode: "0x" + c.evm.bytecode.object,
+    deployedBytecode: "0x" + c.evm.deployedBytecode.object, immutables: immutables(res, c.evm.deployedBytecode.immutableReferences || {}) };
   if (extra && extra.note) art.note = extra.note;
   // the state variables in storage order and the fields of the structs, so that a test can show what the contract is able to store
   if (extra && extra.storage) {
@@ -76,8 +117,9 @@ const element = label => BigInt("0x" + crypto.createHash("sha256").update(label)
 
   // The Poseidon contract: its bytecode is generated by circomlibjs, not compiled from Solidity.
   const source = "circomlibjs " + version("circomlibjs") + " poseidonContract.createCode(2)";
+  const creation = circomlibjs.poseidonContract.createCode(2);
   fs.writeFileSync(path.join(OUT, "PoseidonT3.json"), JSON.stringify({ contractName: "PoseidonT3", compiler: source,
-    abi: circomlibjs.poseidonContract.generateABI(2), bytecode: circomlibjs.poseidonContract.createCode(2) }, null, 1));
+    abi: circomlibjs.poseidonContract.generateABI(2), bytecode: creation, deployedBytecode: poseidonRuntime(creation), immutables: [] }, null, 1));
   console.log("GENERATED PoseidonT3 |", source);
 
   // Test vectors. The tree is recomputed from its leaves for every step, top down over the occupied part only,

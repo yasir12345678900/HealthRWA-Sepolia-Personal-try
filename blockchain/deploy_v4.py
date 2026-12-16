@@ -2,7 +2,7 @@
 Deployment of the thesis-design contracts for HALAH (ConsentSBTv4, Poseidon, the Groth16 verifier, the decision verifier)
 History Access Link for Authorised Healthcare Version 1
 Authors: Charles, Yasir, Daniel, Kejia, Yasmin, Farookh
-Date: 2026-11-17
+Date: 2026-11-17, 2026-12-17
 
 One command deploys the four contracts from the wallet whose key is configured, reads them back, and
 writes their addresses where the application reads them (the .env file beside the repository):
@@ -13,7 +13,14 @@ writes their addresses where the application reads them (the .env file beside th
 
 The command stops before anything is sent when zk/build holds no circuit build: the proving key there must be the one
 that the Groth16 verifier was exported from, or no proof could be made for the contracts that are deployed. The
-option --without-circuit-build lets it go on (for a machine that only deploys).
+option --without-circuit-build lets a dry run go on (for a machine that only looks). A deployment and --check read the
+Groth16 verifier back and compare it with the verification key of zk/build, so they need at least
+zk/build/halah_decision_verification_key.json: without it they stop, whatever the option says.
+
+The code read back at each address is compared exactly with the runtime code of the contract in blockchain/abi
+(deployedBytecode): byte for byte, once the metadata record of the compiler is left out, and with the addresses that the
+constructor writes into the code (the immutables) found at the positions the compiler gives and blanked there. A code
+that is only a part of the creation code, a one-byte contract for example, is not the contract.
 
 What a deployment printed (the deployer, the four addresses, their transactions, blocks and gas) is also written
 into a file beside the env file, deployment_<network>_block<first block>.txt, for the record of the thesis.
@@ -60,6 +67,10 @@ NO_CIRCUIT_BUILD = ("zk/build holds no circuit build: bring zk/build/halah_decis
                     "zk/build/halah_decision_js/halah_decision.wasm and zk/build/halah_decision_verification_key.json "
                     "of the build that contracts/HalahDecisionVerifier.sol was exported from. Do not run "
                     "zk/build_decision.sh: it makes a new key. Nothing was sent.")
+NO_KEY_TO_CHECK = ("the Groth16 verifier is read back and compared with the verification key of zk/build, and zk/build "
+                   "holds none: bring zk/build/halah_decision_verification_key.json of the build that "
+                   "contracts/HalahDecisionVerifier.sol was exported from. --without-circuit-build lets a dry run go on, "
+                   "not a deployment or a check. Nothing was sent.")
 
 # The four contracts in the order of their deployment: (artefact, key of the address in the result).
 ORDER = (("HalahDecisionVerifier", "groth16"), ("PoseidonT3", "poseidon"),
@@ -114,21 +125,40 @@ def _without_metadata(code):
 
 
 def code_matches(code, name, immutables=()):
-    '''True when `code`, read from the chain, is the contract `name` of blockchain/abi. The metadata record is
-    left out, and the addresses that the constructor writes into the code (`immutables`) are blanked first.'''
-    creation = bytes.fromhex(v4.load_artifact(name)["bytecode"][2:])
-    body = _without_metadata(bytes(code))
-    for address in immutables:
-        body = body.replace(bytes(12) + bytes.fromhex(address[2:]), bytes(32))
-    return len(body) > 0 and body in creation
+    '''True only when `code`, read from the chain, is exactly the runtime code of the contract `name` of blockchain/abi
+    (its deployedBytecode, as tools/compile_v4.js stored it). `immutables` are the addresses that the constructor writes
+    into the code, in the order in which the contract declares its immutables (`immutables` of the artefact). Each one
+    must stand at every position the compiler gives for it, and is blanked there to the 32 zero bytes of the compiled
+    code. The metadata record of the compiler is left out of both codes (its hash changes with the path of the source
+    file, as in Remix), and what is left must be the same, byte for byte. A code that is only a part of the creation code
+    (a one-byte contract, for example) is not the contract; an artefact without its runtime code matches nothing.'''
+    art = v4.load_artifact(name)
+    deployed, slots = art.get("deployedBytecode"), art.get("immutables")
+    if not deployed or not isinstance(slots, list) or len(immutables) != len(slots):
+        return False
+    body = bytearray(bytes(code))
+    for slot, address in zip(slots, immutables):
+        try:
+            value = bytes(12) + bytes.fromhex(to_checksum_address(address)[2:])
+        except (TypeError, ValueError):
+            return False
+        for start in slot["positions"]:
+            if bytes(body[start:start + 32]) != value:
+                return False
+            body[start:start + 32] = bytes(32)
+    expected = _without_metadata(bytes.fromhex(deployed[2:]))
+    return len(expected) > 0 and _without_metadata(bytes(body)) == expected
 
 
 def check_deployment(w3, addresses, signer=None, key_constants=None):
     '''Read the four contracts back from the chain and compare them with what the application expects:
-    code at every address, the code of this repository, the token wired to the Poseidon contract, the decision
-    verifier wired to the Groth16 verifier and to the token, the Groth16 verifier holding the verification key
-    (`key_constants`, when the circuit is built here) and the token owned by `signer` (when a key is configured).
-    Returns what was read. Raises DeployError at the first difference.'''
+    code at every address, exactly the runtime code of this repository (code_matches), the token wired to the Poseidon
+    contract, the decision verifier wired to the Groth16 verifier and to the token, the Groth16 verifier holding the
+    verification key of zk/build (`key_constants`, from verification_key_constants) and the token owned by `signer`
+    (when a key is configured). The Groth16 verifier is one of the four, so `key_constants` is required: without it
+    nothing is read and DeployError is raised. Returns what was read. Raises DeployError at the first difference.'''
+    if not key_constants:
+        raise DeployError(NO_KEY_TO_CHECK)
     try:
         a = {k: to_checksum_address(addresses[k]) for _, k in ORDER}
     except Exception:
@@ -156,7 +186,7 @@ def check_deployment(w3, addresses, signer=None, key_constants=None):
     for name, k in ORDER:
         if not code_matches(code[k], name, wiring[k]):
             raise DeployError("the code at %s is not the %s of this repository (blockchain/abi/%s.json)" % (a[k], name, name))
-    if key_constants is not None and not holds_constants(code["groth16"], key_constants):
+    if not holds_constants(code["groth16"], key_constants):
         raise DeployError("the Groth16 verifier at %s does not hold the verification key of zk/build" % a["groth16"])
     if signer is not None and out["owner"] != signer:
         raise DeployError("the configured key (%s) is not the owner of ConsentSBTv4 (%s): the application could not mint"
@@ -241,7 +271,10 @@ def main(argv=None, w3=None, private_key=None, gas=None):
     if constants is None:
         if not args.without_circuit_build:
             raise DeployError(NO_CIRCUIT_BUILD)
-        say("Verification key  zk/build holds none: the comparison with the Groth16 verifier is skipped (--without-circuit-build)")
+        if args.check or not args.dry_run:
+            # a check reads the Groth16 verifier back, and so does a deployment once it is sent: both need the key
+            raise DeployError(NO_KEY_TO_CHECK)
+        say("Verification key  zk/build holds none: a dry run only, nothing is read back (--without-circuit-build)")
     elif not holds_constants(bytes.fromhex(v4.load_artifact("HalahDecisionVerifier")["bytecode"][2:]), constants):
         raise DeployError("the verification key of zk/build is not the one inside blockchain/abi/HalahDecisionVerifier.json: "
                           "proofs made with this build would be refused on chain. Nothing was sent.")

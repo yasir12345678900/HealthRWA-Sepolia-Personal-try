@@ -58,6 +58,11 @@ PROVER_FAILED = "the prover gave no proof on this machine"
 CHAIN_NOT_READ = "the chain could not be read"
 CHAIN_NOT_USABLE = "the on-chain mode that the settings name cannot be used"     # fail closed
 
+# Kept in the proof reference when the verification of the request is the transaction of another account.
+VERIFIED_ELSEWHERE = ("the verifier contract accepted the same public inputs in a transaction of another account, mined "
+                      "before the transaction of the server, which then reverted on its tag: the proof reference is the "
+                      "transaction of that account")
+
 # Why the signature of a request was not accepted at line 1 of Algorithm 6.1, in the words the ledger keeps.
 NOT_SIGNED = "the request is not signed"
 NOT_THIS_REQUEST = "the signed request is not the request submitted"
@@ -308,7 +313,12 @@ def _decision_proof(consent, statement, signed):
     signed statement and the signature of the request. A consent contract that is configured and cannot be used (no key
     that signs its transactions, or a client that could not be loaded) is not demo mode (fail closed): no proof is
     presented, the local proof is not made in its place, and the release is refused with the reason in the reference.
-    The text of an error of the chain is kept without the RPC endpoint (safe_text.redact)."""
+    The text of an error of the chain is kept without the RPC endpoint (safe_text.redact).
+    A copy of the server's verification sent first by another account is accepted on chain, and the server's own
+    transaction then reverts on its tag. The verifier client finds the ConsentVerified event of that copy, with the same
+    seven public inputs (DecisionVerifierContract.accepted_elsewhere): the proof condition then holds with the
+    transaction of the copy as the reference, and verified_by_another_transaction in the reference says so and keeps the
+    server's own transaction. Anything else that reverts is refused as before."""
     problem = bc.configuration_problem()
     if problem:
         return None, None, {"error": CHAIN_NOT_USABLE, "detail": problem}, {}
@@ -351,6 +361,15 @@ def _decision_proof(consent, statement, signed):
         presented["tx_hash"], presented["block_number"] = answer["tx_hash"], answer["block_number"]
         reference.update(nonce=presented["audit"]["nonce"], signature=signed["signature"], signer=signed["signer"],
                          gas_used=answer.get("gas_used"), verifier=answer.get("contract"), chain_id=answer.get("chain_id"))
+        own = answer.get("own_transaction")
+        if own:
+            # the server's own transaction reverted because a copy of it, sent first by another account, was accepted:
+            # the reference is the transaction of that copy, and the record says so (blockchain/contract_v4.py,
+            # DecisionVerifierContract.accepted_elsewhere)
+            reference["verified_by_another_transaction"] = {
+                "note": VERIFIED_ELSEWHERE, "transaction": answer["tx_hash"], "submitted_by": answer.get("submitted_by"),
+                "own_tx_hash": own.get("tx_hash"), "own_status": own.get("status"), "own_block_number": own.get("block_number"),
+                "own_gas_used": own.get("gas_used")}
         return True
     return proof, on_chain, reference, answer
 

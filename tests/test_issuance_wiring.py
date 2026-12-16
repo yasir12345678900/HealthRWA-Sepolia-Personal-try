@@ -1084,12 +1084,17 @@ def test_deploy_command_stops_when_zk_build_holds_no_circuit_build(chain, tmp_pa
         assert "Do not run zk/build_decision.sh: it makes a new key." in message and message.endswith("Nothing was sent.")
     assert w3.eth.block_number == blocks and os.listdir(tmp_path) == []        # nothing was mined, no env file, no record
     assert "READY" not in capsys.readouterr().out
-    # the one option that lets the command go on, for a machine that only deploys
+    # the one option that lets the command go on, for a dry run only: a check and a deployment read the Groth16 verifier
+    # back, and it is not compared with a verification key that is not there (it is not skipped either)
     out = d.main(["--env-file", str(env), "--dry-run", "--without-circuit-build"], w3=w3, private_key=chain.key)
-    assert out["sent"] == 0 and "the comparison with the Groth16 verifier is skipped (--without-circuit-build)" in capsys.readouterr().out
-    assert d.main(["--env-file", str(env), "--without-circuit-build"] + given, w3=w3, private_key=chain.key)["read_back"]["owner"] == chain.signer
-    out = d.main(["--env-file", str(env), "--without-circuit-build", "--force"], w3=w3, private_key=chain.key)
-    assert out["sent"] == 4 and w3.eth.block_number == blocks + 4 and "READY" in capsys.readouterr().out
+    assert out["sent"] == 0 and "a dry run only, nothing is read back (--without-circuit-build)" in capsys.readouterr().out
+    for arguments in (given, ["--force"], given + ["--dry-run"]):
+        with pytest.raises(d.DeployError) as stopped:
+            d.main(["--env-file", str(env), "--without-circuit-build"] + arguments, w3=w3, private_key=chain.key)
+        assert str(stopped.value) == d.NO_KEY_TO_CHECK and "halah_decision_verification_key.json" in str(stopped.value)
+    assert w3.eth.block_number == blocks and os.listdir(tmp_path) == [] and "READY" not in capsys.readouterr().out
+    with pytest.raises(d.DeployError, match="compared with the verification key of zk/build"):
+        d.check_deployment(w3, s, signer=chain.signer)                    # the check itself refuses without the key
 
 
 def test_deployment_that_breaks_off_keeps_the_record_of_what_was_sent(chain, circuit_build, tmp_path, monkeypatch, capsys):
@@ -1148,13 +1153,17 @@ def test_deploy_check_accepts_a_correct_deployment_and_refuses_a_wrong_one(chain
              "no contract code at": dict(s, poseidon=chain.signer),
              "did not answer as ConsentSBTv4": dict(s, token=s["poseidon"]),
              "four addresses are needed": {k: v for k, v in s.items() if k != "groth16"}}
+    key = d.verification_key_constants()                              # the key of the committed verifier (fixture circuit_build)
     for message, addresses in wrong.items():
         with pytest.raises(d.DeployError, match=message):
-            d.check_deployment(w3, addresses)
-    assert d.check_deployment(w3, dict(s, token=token2, verifier=wrapper2))["consent_token"] == token2
+            d.check_deployment(w3, addresses, key_constants=key)
+    assert d.check_deployment(w3, dict(s, token=token2, verifier=wrapper2), key_constants=key)["consent_token"] == token2
+    for missing in (None, []):                                        # the Groth16 verifier is never checked without the key
+        with pytest.raises(d.DeployError, match="compared with the verification key of zk/build"):
+            d.check_deployment(w3, s, key_constants=missing)
 
 
-def test_deployed_code_is_compared_without_the_compiler_metadata(chain):
+def test_deployed_code_is_compared_without_the_compiler_metadata(chain, circuit_build):
     """The same contract compiled from another path (as in Remix) ends in another metadata hash and is still accepted.
     A contract with one changed instruction is not."""
     d, v4, w3 = chain.deploy, chain.v4, chain.w3
@@ -1180,4 +1189,64 @@ def test_deployed_code_is_compared_without_the_compiler_metadata(chain):
     changed = bytearray(code); changed[len(changed) // 2] ^= 0x01
     assert d.code_matches(bytes(changed), "ConsentSBTv4", (chain.stack["poseidon"],)) is False
     wrapper, _ = v4.deploy_contract(w3, chain.key, "ConsentDecisionVerifier", chain.stack["groth16"], moved)
-    assert d.check_deployment(w3, dict(chain.stack, token=moved, verifier=wrapper), signer=chain.signer)["owner"] == chain.signer
+    assert d.check_deployment(w3, dict(chain.stack, token=moved, verifier=wrapper), signer=chain.signer,
+                              key_constants=d.verification_key_constants())["owner"] == chain.signer
+
+
+def _deploy_runtime(chain, runtime):
+    """A contract whose code is `runtime`, deployed with a loader of 12 bytes: PUSH2 n DUP1 PUSH1 12 PUSH1 0 CODECOPY
+    PUSH1 0 RETURN, then the code."""
+    n = len(runtime)
+    loader = bytes([0x61, n >> 8, n & 0xFF, 0x80, 0x60, 0x0C, 0x60, 0x00, 0x39, 0x60, 0x00, 0xF3])
+    tx = chain.w3.eth.send_transaction({"from": chain.w3.eth.accounts[0], "data": loader + bytes(runtime), "gas": 8_000_000})
+    receipt = chain.w3.eth.get_transaction_receipt(tx)
+    assert receipt["status"] == 1 and bytes(chain.w3.eth.get_code(receipt["contractAddress"])) == bytes(runtime)
+    return receipt["contractAddress"]
+
+
+def test_deployed_code_is_the_runtime_code_exactly_and_not_a_part_of_the_creation_code(chain, circuit_build):
+    """The check of before took any code that stood inside the creation code for the contract: a one-byte contract
+    (STOP) passed as the Groth16 verifier. Now the code at each address must be the runtime code of the artefact
+    (deployedBytecode), byte for byte apart from the metadata record, with each immutable at the positions the compiler
+    gives, holding the address given for it."""
+    d, v4, w3, s = chain.deploy, chain.v4, chain.w3, chain.stack
+    wiring = {"groth16": (), "poseidon": (), "token": (s["poseidon"],), "verifier": (s["groth16"], s["token"])}
+    # the artefacts: the runtime code ends the creation code, with 32 zero bytes at each position of an immutable
+    names = {"HalahDecisionVerifier": [], "PoseidonT3": [], "ConsentSBTv4": ["hasher"],
+             "ConsentDecisionVerifier": ["proofVerifier", "consentToken"]}
+    for name, k in d.ORDER:
+        art = v4.load_artifact(name)
+        creation, runtime = bytes.fromhex(art["bytecode"][2:]), bytes.fromhex(art["deployedBytecode"][2:])
+        assert creation.endswith(runtime) and len(runtime) < len(creation)
+        assert [slot["name"] for slot in art["immutables"]] == names[name]
+        assert all(runtime[p:p + 32] == bytes(32) for slot in art["immutables"] for p in slot["positions"])
+        # the four contracts as deployed: the runtime code with the addresses of the constructor at those positions
+        code, expected = bytes(w3.eth.get_code(s[k])), bytearray(runtime)
+        for slot, address in zip(art["immutables"], wiring[k]):
+            for p in slot["positions"]:
+                expected[p:p + 32] = bytes(12) + bytes.fromhex(address[2:])
+        assert code == bytes(expected) and d.code_matches(code, name, wiring[k]) is True
+        # every suffix of the creation code that the check of before accepted: only the runtime code itself is left
+        if not wiring[k]:
+            assert [i for i in range(len(creation)) if d.code_matches(creation[i:], name)] == [len(creation) - len(runtime)]
+        # a code that stops, returns nothing or returns true is not the contract, nor is the code with a byte added
+        for stub in (b"\x00", bytes.fromhex("5f5ff3"), bytes.fromhex("600160005260206000f3"), code + b"\x00", code[:-1]):
+            assert d.code_matches(stub, name, wiring[k]) is False
+    # the immutables must be the addresses given, in the order the contract declares them
+    verifier_code = bytes(w3.eth.get_code(s["verifier"]))
+    assert d.code_matches(verifier_code, "ConsentDecisionVerifier", (s["token"], s["groth16"])) is False
+    assert d.code_matches(verifier_code, "ConsentDecisionVerifier", (s["groth16"],)) is False
+    assert d.code_matches(verifier_code, "ConsentDecisionVerifier", (s["groth16"], s["token"], s["token"])) is False
+    # the STOP contract at the address of the Groth16 verifier, with a decision verifier wired to it
+    stop = _deploy_runtime(chain, b"\x00")
+    wrapper, _ = v4.deploy_contract(w3, chain.key, "ConsentDecisionVerifier", stop, s["token"])
+    forged = dict(s, groth16=stop, verifier=wrapper)
+    with pytest.raises(d.DeployError, match="is not the HalahDecisionVerifier of this repository"):
+        d.check_deployment(w3, forged, signer=chain.signer, key_constants=d.verification_key_constants())
+    with pytest.raises(d.DeployError, match="compared with the verification key of zk/build"):
+        d.check_deployment(w3, forged, signer=chain.signer, key_constants=None)
+    # the runtime code of the real verifier at another address, with a decision verifier wired to it, is accepted
+    copy = _deploy_runtime(chain, bytes.fromhex(v4.load_artifact("HalahDecisionVerifier")["deployedBytecode"][2:]))
+    wrapper, _ = v4.deploy_contract(w3, chain.key, "ConsentDecisionVerifier", copy, s["token"])
+    read = d.check_deployment(w3, dict(s, groth16=copy, verifier=wrapper), signer=chain.signer, key_constants=d.verification_key_constants())
+    assert read["proof_verifier"] == copy

@@ -23,6 +23,9 @@ The settings file of the repository (.env) is read here, before the clients of t
 (services/chain_settings): before, it was read only by blockchain/contract.py, after its imports of web3, so a client
 that could not be loaded left a chain configured in the file unseen, and the application ran as demo mode. A settings
 file that is there and cannot be read is named by configuration_problem like any other setting that cannot be used.
+2026-12-17: the two trees of a request are built from the ConsentIssued and ConsentRevoked events read at one block, in
+one request (chain_trees), and must give the two roots of the contract at that block. Before, consents(i) was read once
+for each token after the time t of the request was fixed, so the proof came later with every token issued.
 '''
 import logging
 import os
@@ -186,20 +189,39 @@ def chain_time():
     return time_source.read_time(latest_block, allow_fallback=False)
 
 
+def deploy_block():
+    '''The block of the deployment of ConsentSBTv4 (CONTRACT_V4_DEPLOY_BLOCK, written by blockchain/deploy_v4.py), from
+    which its events are read; 0 when it is not set or cannot be read as a block number (the events are then read from
+    the first block, which gives the same events).'''
+    try:
+        return max(0, int(os.environ.get("CONTRACT_V4_DEPLOY_BLOCK") or 0))
+    except ValueError:
+        return 0
+
+
 def chain_trees(consent_root=None):
-    '''The consent tree and the revocation tree, built again from the chain: one read of consents(i) for each
-    issued token. The prover takes the two Merkle paths of a consent from them (Algorithm 7.2).
+    '''The consent tree and the revocation tree, built again from the chain at one block. The ConsentIssued and
+    ConsentRevoked events up to the latest block are read in one request, with the consent count and the two roots of
+    the contract at that same block (ConsentContractV4.leaves_at), so the number of requests made after the time t of a
+    request is fixed does not grow with the number of tokens (before, consents(i) was read once for each token, one
+    request each). The trees must give the two roots of the contract at that block: when they do not, RuntimeError is
+    raised and no proof is made (fail closed). The prover takes the two Merkle paths of a consent from them
+    (Algorithm 7.2).
     consent_root: the consent root of a statement. The consent tree is then the tree as it stood when that root was
     read (consent_tree_at), so that a mint made after the roots were read does not void the proof while the consent
     contract still accepts the root. The revocation tree is always the current one: the verifier contract accepts the
     current revocation root only.'''
     from services import merkle_service
-    client = token_client(read_only=True)
-    leaves = [client.consent_of(i) for i in range(1, client.consent_count() + 1)]
-    commitments = [leaf["commitment"] for leaf in leaves]
-    consent_tree = (merkle_service.ConsentTree(commitments) if consent_root is None
-                    else consent_tree_at(commitments, consent_root))
-    return consent_tree, merkle_service.RevocationTree([i for i, leaf in enumerate(leaves) if leaf["revoked"]])
+    read = token_client(read_only=True).leaves_at(from_block=deploy_block())
+    commitments = read["commitments"]
+    consent_tree = merkle_service.ConsentTree(commitments)
+    revocation_tree = merkle_service.RevocationTree([token - 1 for token in read["revoked"]])
+    if consent_tree.root != read["consent_root"] or revocation_tree.root != read["revocation_root"]:
+        raise RuntimeError("the trees built from the events of the consent contract up to block %d do not give its roots "
+                           "at that block" % read["block_number"])
+    if consent_root is not None and str(consent_root) != str(consent_tree.root):
+        consent_tree = consent_tree_at(commitments, consent_root)        # the current tree is kept for the current root
+    return consent_tree, revocation_tree
 
 
 def consent_tree_at(commitments, consent_root):

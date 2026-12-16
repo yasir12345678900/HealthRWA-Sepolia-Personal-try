@@ -78,5 +78,5 @@ def test_remix_order_of_deployments_gives_the_contracts_the_application_expects(
     assert (written["POSEIDON_ADDRESS"], written["GROTH16_VERIFIER_ADDRESS"]) == (poseidon, groth16)
     assert Web3.to_hex(key)[2:] not in env_file.read_text() + capsys.readouterr().out          # the key is neither written nor printed
     # a deployer address given in the place of the Poseidon contract is refused
-    with pytest.raises(deploy_v4.DeployError):
-        deploy_v4.check_deployment(w3, dict(addresses, poseidon=carrier))
+    with pytest.raises(deploy_v4.DeployError, match="ConsentSBTv4 uses another Poseidon contract"):
+        deploy_v4.check_deployment(w3, dict(addresses, poseidon=carrier), key_constants=deploy_v4.verification_key_constants())
