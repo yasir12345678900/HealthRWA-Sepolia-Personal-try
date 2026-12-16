@@ -233,3 +233,39 @@ def test_guardian_approval_whose_evidence_cannot_be_recorded_is_refused(app_test
     (row,) = _rows(c.consent_id, "SIGN_CONSENT")
     assert row["result"] == "REJECTED" and row["metadata"]["reason"] == "EVIDENCE_NOT_RECORDED"
     assert not _rows(c.consent_id, "IDENTITY_VERIFICATION") and _stored(c.consent_id)["signatures"] == []
+
+
+def test_late_approval_is_refused_and_recorded_and_issues_nothing(app_test, anchor_calls, monkeypatch):
+    """Decision D12 (Chapter 6, point 9): an approval made after the end te of the window is refused, and the refusal is
+    recorded with its reason. As with consent cf9b259f, one guardian of two approves inside the window. The other
+    guardian approves after te: the approval that would have reached the threshold adds no signature and issues nothing
+    (no token, no copy and no mint), and the consent is EXPIRED."""
+    from database import consent_db
+    from services import data_vault, request_service, time_source
+    from services.consent_service import create_consent
+    from services.state_service import lifecycle_state
+    now = datetime.now()
+    c = create_consent("did:patient:x", "did:hospital:001", ["did:parent:A", "did:parent:B"], ["Observation"], "Treatment",
+                       (now - timedelta(days=1)).isoformat(), (now + timedelta(hours=1)).isoformat(), threshold=2)
+    consent_db.save(c)
+    at = _approve(_guardian_screen(app_test, c.consent_id), "did:parent:A")          # inside the window: accepted
+    assert not at.error and any("Multi-sig: 1/2" in s.value for s in at.success)
+    late = datetime.fromisoformat(c.expiry_date) + timedelta(minutes=5)
+    monkeypatch.setattr(request_service, "decision_time",                             # the time of the page is after te
+                        lambda: (time_source.read_time(None, system_clock=lambda: late), None))
+    at = _approve(at, "did:parent:B")
+    assert [e.value for e in at.error] == [f"The validity window of this consent ended at {c.expiry_date}: an approval "
+                                           "after the end of the window is refused and nothing is issued. The refusal is "
+                                           "recorded in the audit ledger."]
+    assert _state_lines(at) == ["Found consent for Patient: `did:patient:x` (state: EXPIRED)"]
+    rows = _rows(c.consent_id, "SIGN_CONSENT")
+    assert [(r["actor_did"], r["result"]) for r in rows] == [("did:parent:A", "SUCCESS"), ("did:parent:B", "REJECTED")]
+    m = rows[-1]["metadata"]
+    assert (m["reason"], m["state"], m["window_end"]) == ("APPROVAL-AFTER-WINDOW", "EXPIRED", c.expiry_date)
+    assert (m["decision_time"], m["time_source"]) == (late.isoformat(), "system-clock-fallback")
+    assert [r["actor_did"] for r in _rows(c.consent_id, "IDENTITY_VERIFICATION")] == ["did:parent:A"]
+    stored = _stored(c.consent_id)
+    assert stored["signatures"] == ["did:parent:A"] and "did:parent:B" not in (stored["signature_data"] or {})
+    assert not stored["token_id"] and not _rows(c.consent_id, "MINT_SBT") and not _rows(c.consent_id, "THRESHOLD_CHECK")
+    assert not data_vault.default_vault().has_copy(c.consent_id) and anchor_calls == []
+    assert lifecycle_state(consent_db.get(c.consent_id), late) == "EXPIRED"

@@ -690,8 +690,8 @@ def test_code_shown_is_chosen_by_the_precedence_rule_of_section_6_3_1():
     out = _ask(expired, purpose="Research")
     assert out["deny_code"] == "EXPIRED" and out["deny_codes"] == ["EXPIRED", "PURPOSE-MISMATCH"]
     never = _consent(approvals=["did:parent:A"], token=False, start=now - timedelta(days=3), expiry=now - timedelta(days=1))
-    out = _ask(never)                                                 # never issued: the window check reports
-    assert (out["deny_code"], out["failed_checks"], out["state"]) == ("POST-VALIDITY", ["VA", "VT", "VL"], "PENDING_SIGNATURE")
+    out = _ask(never)                        # never issued: EXPIRED once its window has passed (decision D12), not POST-VALIDITY
+    assert (out["deny_code"], out["failed_checks"], out["state"]) == ("EXPIRED", ["VA", "VT", "VL"], "EXPIRED")
     early = _consent(start=now + timedelta(days=2), expiry=now + timedelta(days=30))
     out = _ask(early)
     assert (out["deny_code"], out["failed_checks"], out["state"]) == ("PRE-VALIDITY", ["VT", "VL"], "NOT_STARTED")

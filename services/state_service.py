@@ -2,7 +2,7 @@
 # Consent State Machine for HALAH
 History Access Link for Authorised Healthcare Version 1
 Authors: Charles, Yasir, Daniel, Kejia, Yasmin, Farookh
-Date: 2026-06-22, 2026-08-01, 2026-10-11, 2026-11-11, 2026-12-12
+Date: 2026-06-22, 2026-08-01, 2026-10-11, 2026-11-11, 2026-12-12, 2026-12-16
 '''
 import os
 from datetime import datetime
@@ -21,11 +21,12 @@ TERMINAL_STATES = ("EXPIRED", "REVOKED")
 # Transition policy: the states that each state may move to in one step. CREATED is the label of a consent object
 # before its first evaluation. A state that stays as it is makes no transition and is not listed. Revocation is
 # accepted from every state that is not REVOKED already, because it only narrows access.
+# A pending consent (PENDING_SIGNATURE or PENDING_TOKEN) becomes EXPIRED at the end te of its window (decision D12).
 # Central invariant: no path of this table leads from REVOKED or EXPIRED back to ACTIVE.
 TRANSITION_POLICY = {
     "CREATED": ("PENDING_SIGNATURE", "REVOKED"),
-    "PENDING_SIGNATURE": ("PENDING_TOKEN", "REVOKED"),                             # the threshold N is reached
-    "PENDING_TOKEN": ("NOT_STARTED", "ACTIVE", "SUSPENDED", "EXPIRED", "REVOKED"),  # the token is confirmed
+    "PENDING_SIGNATURE": ("PENDING_TOKEN", "EXPIRED", "REVOKED"),                  # the threshold N is reached, or t > te
+    "PENDING_TOKEN": ("NOT_STARTED", "ACTIVE", "SUSPENDED", "EXPIRED", "REVOKED"),  # the token is confirmed, or t > te
     "NOT_STARTED": ("ACTIVE", "SUSPENDED", "REVOKED"),                             # the window opens
     "ACTIVE": ("SUSPENDED", "EXPIRED", "REVOKED"),
     "SUSPENDED": ("ACTIVE", "EXPIRED", "REVOKED"),                                 # the trigger or the transition is met
@@ -93,6 +94,18 @@ def _local(moment):
     return moment.astimezone().replace(tzinfo=None) if moment.tzinfo is not None else moment
 
 
+# The reason recorded with an approval that is refused because the window of the consent has ended (decision D12).
+APPROVAL_AFTER_WINDOW = "APPROVAL-AFTER-WINDOW"
+
+
+def window_ended(consent, now=None):
+    """The end te of the validity window has passed at `now` (t > te). From then a pending consent is EXPIRED
+    (lifecycle_state), an approval is refused and recorded, and a mint that is not confirmed is not submitted again
+    (decision D12, Chapter 6 point 9). At te itself the window is still open, as in VT. Raises ValueError when the end
+    of the window cannot be read."""
+    return _local(now or datetime.now()) > datetime.fromisoformat(consent.expiry_date)
+
+
 def waiting_triggers(consent):
     """Conditional triggers of the consent that are not satisfied yet (Algorithm 6.3 sets `satisfied`).
     An entry that cannot be read counts as not satisfied."""
@@ -133,9 +146,11 @@ def lifecycle_state(consent, now=None):
     the triggers, the transitions and the time (thesis Section 6.4.1). In on-chain mode the token counts once the
     receipt of its mint is confirmed (token_confirmed). SUSPENDED is the state of a consent that
     would be ACTIVE and has a trigger that is not satisfied or a transition that is due and not done.
+    A pending consent, PENDING_SIGNATURE or PENDING_TOKEN, is EXPIRED once the end te of its window has passed
+    (decision D12): a consent that was not issued inside its window is never issued.
     The state recorded in the consent (written by evaluate_state) is read as well: a consent recorded as REVOKED
     or EXPIRED keeps that state, whatever its other fields say now. A consent without triggers and transitions
-    and without such a record gets the same state as before."""
+    and without such a record gets the same state as before, except a pending consent after te."""
     if getattr(consent, "revoked", False):
         return "REVOKED"
     recorded = getattr(consent, "state", None)
@@ -148,13 +163,15 @@ def lifecycle_state(consent, now=None):
     start = datetime.fromisoformat(consent.start_date)
     expiry = datetime.fromisoformat(consent.expiry_date)
 
-    # count distinct approvals from members of G only, as in the decision function, against the threshold N (k-of-n)
+    # count distinct approvals from members of G only, as in the decision function, against the threshold N (k-of-n).
+    # Decision D12: the end of the window is tested for a pending consent as well. After te a consent with fewer than
+    # N approvals, or with no confirmed token, is EXPIRED and is no longer waiting to be issued.
     if not threshold_met(consent):
-        state = "PENDING_SIGNATURE"
+        state = "EXPIRED" if now > expiry else "PENDING_SIGNATURE"
     elif not token_confirmed(consent):
         # the threshold is met and no confirmed token is recorded: in on-chain mode this is the interval between
         # the N-th approval and the receipt of the mint, and the time after a failed mint
-        state = "PENDING_TOKEN"
+        state = "EXPIRED" if now > expiry else "PENDING_TOKEN"
     elif now < start:
         state = "NOT_STARTED"
     elif now > expiry:

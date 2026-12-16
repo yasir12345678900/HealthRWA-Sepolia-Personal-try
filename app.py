@@ -605,9 +605,23 @@ if role == "Guardian":
             st.error(f"Threshold not met: {count_refusal_words(_held)}. The consent is not issued and no mint is submitted.")
         elif len(guardian_approvals(consent)) >= consent.threshold and not getattr(consent, "revoked", False):
             # (a revoked consent is not anchored again: its revocation deleted the link to the token)
-            st.warning(f"Threshold {len(guardian_approvals(consent))}/{consent.threshold} reached but NOT anchored on {onchain_ui.network_label()} yet (token: {consent.token_id or '-'}). "
-                       + ("The consent stays PENDING_TOKEN until the receipt of its mint is confirmed. " if onchain_mode() else "")
-                       + "Click below and wait ~30 s without touching anything.")
+            # Decision D12: after the end te of the window a mint that is not confirmed is not submitted again, because
+            # the consent is EXPIRED from te. The end is checked at the trusted time of the page. When that time or the
+            # end of the window cannot be read, the mint is not submitted again either. The lookup sends nothing.
+            try:
+                _resubmit = _gt is not None and not window_ended(consent, _gt["time"])
+            except ValueError:
+                _resubmit = False
+            if _resubmit:
+                st.warning(f"Threshold {len(guardian_approvals(consent))}/{consent.threshold} reached but NOT anchored on {onchain_ui.network_label()} yet (token: {consent.token_id or '-'}). "
+                           + ("The consent stays PENDING_TOKEN until the receipt of its mint is confirmed. " if onchain_mode() else "")
+                           + "Click below and wait ~30 s without touching anything.")
+            elif _gt is None:
+                st.warning(f"Threshold {len(guardian_approvals(consent))}/{consent.threshold} reached but NOT anchored on {onchain_ui.network_label()} (token: {consent.token_id or '-'}). "
+                           "The time of the chain could not be read, so the mint cannot be submitted again now.")
+            else:
+                st.warning(f"Threshold {len(guardian_approvals(consent))}/{consent.threshold} reached but NOT anchored on {onchain_ui.network_label()} before the end of the validity window ({consent.expiry_date}): "
+                           "the consent is EXPIRED and its mint is not submitted again.")
             _c1, _c2 = st.columns(2)
             if _c1.button(f"Sync from {onchain_ui.network_label()} (find existing mint)", key=f"sync_{consent.consent_id}"):
                 from services import anchor_service
@@ -621,7 +635,7 @@ if role == "Guardian":
                         st.info("No matching mint found on-chain for this consent.")
                 except Exception as _e:
                     st.warning(f"Sync failed: {_e}")
-            if _c2.button(f"Anchor on {onchain_ui.network_label()} now (background)", type="primary", key=f"anchor_{consent.consent_id}"):
+            if _resubmit and _c2.button(f"Anchor on {onchain_ui.network_label()} now (background)", type="primary", key=f"anchor_{consent.consent_id}"):
                 # a mint submitted again: the chain is asked first for the token of the commitment (decision D9)
                 onchain_ui.render_anchor_again(consent, audit_db, consent_db)
             from services import anchor_service as _as
@@ -666,6 +680,19 @@ if role == "Guardian":
             # An approval is not added to a revoked consent: nothing is signed, committed or recorded.
             if getattr(consent, "revoked", False) or lifecycle_state(consent, _gt["time"]) == "REVOKED":
                 st.warning("This consent is revoked: an approval cannot be added.")
+                st.stop()
+            # Decision D12 (Chapter 6, point 9): an approval made after the end te of the window is refused, and the
+            # refusal is recorded with its reason. The approval is not added to the record, so it issues nothing: no
+            # token, no copy and no mint. A consent that was not issued inside its window is EXPIRED from te.
+            if window_ended(consent, _gt["time"]):
+                audit_db.log(actor_did=did, actor_role="Guardian", action="SIGN_CONSENT",
+                             patient_did=consent.patient_did, consent_id=consent.consent_id,
+                             scope=consent.scope, purpose=consent.purpose, result="REJECTED",
+                             metadata={"reason": APPROVAL_AFTER_WINDOW, "state": lifecycle_state(consent, _gt["time"]),
+                                       "window_end": consent.expiry_date, "decision_time": _gt["time"].isoformat(),
+                                       "time_source": _gt["source"]})
+                st.error(f"The validity window of this consent ended at {consent.expiry_date}: an approval after the end "
+                         "of the window is refused and nothing is issued. The refusal is recorded in the audit ledger.")
                 st.stop()
             # Algorithm 5.1: the guardian's identifier is resolved, the credential is verified with its status, the
             # role is matched and the credential must name the patient of this consent as a ward (line 18, against

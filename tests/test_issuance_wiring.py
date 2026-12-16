@@ -109,13 +109,13 @@ def onchain(chain, monkeypatch):
     return chain
 
 
-def _consent(guardians, threshold=2, commit=True, patient=PATIENT):
+def _consent(guardians, threshold=2, commit=True, patient=PATIENT, expiry=None):
     from database import consent_db
     from services import commitment_service
     from services.consent_service import create_consent
     c = create_consent(patient, CLINICIAN, guardians, ["Observation"], "Treatment",
-                       (datetime.now() - timedelta(days=1)).isoformat(), (datetime.now() + timedelta(days=30)).isoformat(),
-                       threshold=threshold)
+                       (datetime.now() - timedelta(days=1)).isoformat(),
+                       (expiry or datetime.now() + timedelta(days=30)).isoformat(), threshold=threshold)
     if commit:
         commitment_service.commit_consent(c)                         # as the patient form does
     consent_db.save(c)
@@ -632,12 +632,12 @@ def test_sync_finds_a_consentsbtv4_token_by_the_commitment_of_the_record(app_tes
     assert len(_rows(c.consent_id, "ONCHAIN_MINT")) == 1
 
 
-def _approved_locally(guardians=("did:parent:A", "did:parent:B")):
+def _approved_locally(guardians=("did:parent:A", "did:parent:B"), expiry=None):
     """A consent as the Guardian screen leaves it at the N-th approval: committed, approved over the commitment, and
     with the local identifier, the record that the mint was submitted."""
     from database import consent_db
     from services import identity_service as ids
-    c = _consent(list(guardians), threshold=len(guardians))
+    c = _consent(list(guardians), threshold=len(guardians), expiry=expiry)
     for g in c.guardian_dids:
         sig, addr = ids.sign_consent_v2(g, c.consent_id, c.commitment)
         c.signatures.append(g); c.signature_data[g] = {"scheme": "EIP-712", "version": 2, "signer": addr, "signature": sig}
@@ -768,6 +768,28 @@ def test_failed_mint_leaves_the_consent_pending_and_anchor_now_looks_on_chain_be
     assert state_service.lifecycle_state(record) == "ACTIVE" and _decision(record)["ALLOW"] is True
     at = _guardian_screen(app_test, c.consent_id)
     assert any(i.value == f"Found consent for Patient: `{PATIENT}` (state: ACTIVE)" for i in at.info)
+
+
+def test_mint_not_confirmed_inside_the_window_is_not_submitted_again_after_it(app_test, onchain):
+    """Decision D12 (Chapter 6, point 9): the threshold of the consent was reached inside its window and the receipt of
+    its mint never came. Once the end te of the window has passed (at the time of the chain) the consent is EXPIRED and
+    its mint is not submitted again: the Guardian screen does not offer "Anchor now", nothing is sent to the chain, and
+    a request is refused with EXPIRED."""
+    from database import consent_db
+    from services import state_service
+    c = _approved_locally(expiry=datetime.now() - timedelta(hours=1))
+    blocks = onchain.w3.eth.block_number
+    at = _guardian_screen(app_test, c.consent_id)
+    assert [i.value for i in at.info if i.value.startswith("Found consent for Patient")] == \
+        [f"Found consent for Patient: `{PATIENT}` (state: EXPIRED)"]
+    assert [w.value for w in at.warning if "reached but NOT anchored" in w.value] == [
+        f"Threshold 2/2 reached but NOT anchored on chain {onchain.chain_id} before the end of the validity window "
+        f"({c.expiry_date}): the consent is EXPIRED and its mint is not submitted again."]
+    assert not [b for b in at.button if b.label.startswith("Anchor on")]
+    assert onchain.w3.eth.block_number == blocks and onchain.token.consent_count() == 0
+    assert not _rows(c.consent_id, "ONCHAIN_MINT") and not _rows(c.consent_id, "ONCHAIN_LOOKUP")
+    record = consent_db.get(c.consent_id)
+    assert state_service.lifecycle_state(record) == "EXPIRED" and _decision(record)["DENY"] == ["EXPIRED"]
 
 
 def test_resubmission_is_sent_when_the_chain_cannot_be_asked_and_cannot_issue_a_second_token(onchain, monkeypatch):

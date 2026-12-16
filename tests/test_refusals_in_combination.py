@@ -259,19 +259,20 @@ def test_trigger_and_transition_together_show_the_trigger_code_and_the_record_ke
 
 # ---- the window of a consent that was never issued -----------------------------------------------------------------------
 
-def test_request_after_the_expiry_of_a_consent_that_was_never_issued_reports_the_window_and_names_va(app_test):
+def test_request_after_the_expiry_of_a_consent_that_was_never_issued_reports_expired_and_names_va(app_test):
     now = datetime.now()
     c = _consent(approvals=["did:parent:A"], token=False, start=now - timedelta(days=10), expiry=now - timedelta(days=1))
     at = _clinician_screen(app_test, c.consent_id)
     assert _failed(at) == ["VA", "VT", "VL"]
     at = _click(at, "Request Data Access")
-    # the state has no code of its own, so the window code is the one reported (Section 6.3.1)
-    _denied(at, "Access Denied. Failed checks: VA, VT, VL. Deny code: POST-VALIDITY. Consent state: PENDING_SIGNATURE.")
+    # A consent that was never issued is EXPIRED once its window has passed (decision D12). The state code is reported
+    # by the precedence rule of Section 6.3.1, and not the window code POST-VALIDITY of the state PENDING_SIGNATURE.
+    _denied(at, "Access Denied. Failed checks: VA, VT, VL. Deny code: EXPIRED. Consent state: EXPIRED.")
     check, access = _last(c.consent_id)
     m = access["metadata"]
-    assert check["result"] == "PENDING_SIGNATURE" and check["metadata"]["lifecycle"]["deny_code"] == "POST-VALIDITY"
-    assert (m["deny_code"], m["deny_codes"], m["failed_checks"]) == ("POST-VALIDITY", ["POST-VALIDITY"], ["VA", "VT", "VL"])
-    assert set(_code_fields(check) + _code_fields(access)) == {"POST-VALIDITY"}
+    assert check["result"] == "EXPIRED" and check["metadata"]["lifecycle"]["deny_code"] == "EXPIRED"
+    assert (m["deny_code"], m["deny_codes"], m["failed_checks"]) == ("EXPIRED", ["EXPIRED"], ["VA", "VT", "VL"])
+    assert set(_code_fields(check) + _code_fields(access)) == {"EXPIRED"}
 
 
 # ---- the three conditions of VP together ---------------------------------------------------------------------------------

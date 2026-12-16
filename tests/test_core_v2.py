@@ -219,11 +219,12 @@ def test_window_codes_and_the_precedence_of_the_state_code():
     late = consent(expiry_date=EARLIER)
     m = decide(late)
     assert state(late) == "EXPIRED" and m["VT"] is False and m["VL"] is False and m["DENY"] == ["EXPIRED"]
-    # A consent that was never issued has no state code, so the window code is reported.
+    # A consent that was never issued is EXPIRED once its window has passed (decision D12), so the state code is
+    # reported for it as well, beside the code of VA. Before D12 it stayed PENDING_SIGNATURE and reported POST-VALIDITY.
     never_issued = consent(signers=[G[0]], expiry_date=EARLIER)
     m = decide(never_issued)
-    assert state(never_issued) == "PENDING_SIGNATURE" and m["VT"] is False
-    assert m["DENY"] == ["POST-VALIDITY", "APPROVAL-PENDING"] and deny_code(m) == "POST-VALIDITY"
+    assert state(never_issued) == "EXPIRED" and m["VT"] is False and m["VL"] is False
+    assert m["DENY"] == ["EXPIRED", "APPROVAL-PENDING"] and deny_code(m) == "EXPIRED"
     assert decide(consent(revoked=True, start_date=LATER))["DENY"] == ["REVOKED"]
     assert decide(consent(revoked=True, expiry_date=EARLIER))["DENY"] == ["REVOKED"]
 
@@ -234,7 +235,6 @@ def test_every_deny_code_of_section_6_3_1_is_reached():
         "PURPOSE-MISMATCH": decide(consent(), request_purpose="Research"),
         "CONTEXT-MISMATCH": decide(consent(), "GB"),
         "PRE-VALIDITY": decide(consent(start_date=LATER)),
-        "POST-VALIDITY": decide(consent(token=None, expiry_date=EARLIER)),
         "AWAITING-TRIGGER": decide(consent(triggers=[dict(TRIGGER)])),
         "TRANSITION-PENDING": decide(consent(transitions=[majority(EARLIER)])),
         "EXPIRED": decide(consent(expiry_date=EARLIER)),
@@ -242,7 +242,12 @@ def test_every_deny_code_of_section_6_3_1_is_reached():
     }
     for code, m in reached.items():
         assert m["ALLOW"] is False and deny_code(m) == code and code in m["DENY"]
-    assert tuple(reached) == acc.DENY_CODES and len(acc.DENY_CODES) == 9
+    assert tuple(reached) == tuple(c for c in acc.DENY_CODES if c != "POST-VALIDITY") and len(acc.DENY_CODES) == 9
+    # Decision D12: a pending consent is EXPIRED once its window has passed. After te every consent that is not revoked
+    # is EXPIRED, and the precedence rule reports the state code. The consent that reached the window code POST-VALIDITY
+    # before D12, met and with no token past its window, now reports EXPIRED, and no consent reaches POST-VALIDITY.
+    m = decide(consent(token=None, expiry_date=EARLIER))
+    assert m["VT"] is False and m["VL"] is False and m["DENY"] == ["EXPIRED"] and deny_code(m) == "EXPIRED"
     # each code is tied to the check it reports
     checks = {code: acc.DENY_CODE_CHECK[code][0] for code in acc.DENY_CODES}
     assert [checks[c] for c in acc.DENY_CODES] == ["VP", "VP", "VP", "VT", "VT", "VL", "VL", "VL", "VL"]
@@ -300,8 +305,8 @@ def test_failures_of_VI_and_VA_have_codes_outside_the_nine():
     assert m["VA"] is False and m["VL"] is False and m["DENY"] == ["APPROVAL-PENDING"]
     m = decide(consent(token=None))                                    # PENDING_TOKEN: met, and no token recorded
     assert m["VA"] is False and state(consent(token=None)) == "PENDING_TOKEN" and m["DENY"] == ["TOKEN-PENDING"]
-    m = decide(consent(token=None, expiry_date=EARLIER))
-    assert m["DENY"] == ["POST-VALIDITY", "TOKEN-PENDING"] and deny_code(m) == "POST-VALIDITY"
+    m = decide(consent(token=None, expiry_date=EARLIER))              # past te the pending consent is EXPIRED (D12)
+    assert m["DENY"] == ["EXPIRED"] and deny_code(m) == "EXPIRED"
     m = decide(consent(start_date="not a date"))
     assert m["VT"] is False and m["VL"] is False and m["DENY"] == ["RECORD-INVALID"]
     assert not set(acc.DENY_CODES) & set(acc.DENY_CODES_OTHER)
@@ -364,7 +369,8 @@ def test_VA_over_the_approvals_alone_leaves_the_token_and_the_revocation_to_VL()
 
 def report_rule(c, context, now, requester, check_did, check_signature):
     """The decision rule and the state derivation of the report, written out again as the reference against which
-    the default call of evaluate_allow is compared."""
+    the default call of evaluate_allow is compared. The state derivation has the expiry of a pending consent
+    (decision D12): after te a consent that is PENDING_SIGNATURE or PENDING_TOKEN is EXPIRED."""
     approvals = {g for g in c.signatures if g in c.guardian_dids}
     requester = c.requester_did if requester is None else requester
     vi = (check_did(requester, role="doctor", now=now) and requester == c.requester_did and is_valid_did(c.patient_did)
@@ -379,9 +385,9 @@ def report_rule(c, context, now, requester, check_did, check_signature):
     if c.revoked:
         derived = "REVOKED"
     elif len(approvals) < c.threshold:
-        derived = "PENDING_SIGNATURE"
+        derived = "EXPIRED" if now > expiry else "PENDING_SIGNATURE"
     elif not c.token_id:
-        derived = "PENDING_TOKEN"
+        derived = "EXPIRED" if now > expiry else "PENDING_TOKEN"
     elif now < start:
         derived = "NOT_STARTED"
     elif now > expiry:
@@ -493,7 +499,7 @@ def test_unreadable_trigger_or_transition_keeps_the_consent_suspended():
 
 def test_transition_policy_table():
     permitted = [("CREATED", "PENDING_SIGNATURE"), ("CREATED", "REVOKED"), ("PENDING_SIGNATURE", "PENDING_TOKEN"),
-                 ("PENDING_TOKEN", "ACTIVE"),
+                 ("PENDING_TOKEN", "ACTIVE"), ("PENDING_SIGNATURE", "EXPIRED"), ("PENDING_TOKEN", "EXPIRED"),
                  ("PENDING_TOKEN", "NOT_STARTED"), ("NOT_STARTED", "ACTIVE"), ("NOT_STARTED", "SUSPENDED"),
                  ("ACTIVE", "SUSPENDED"), ("SUSPENDED", "ACTIVE"), ("ACTIVE", "EXPIRED"), ("SUSPENDED", "EXPIRED"),
                  ("PENDING_SIGNATURE", "REVOKED"), ("ACTIVE", "REVOKED"), ("SUSPENDED", "REVOKED"), ("EXPIRED", "REVOKED")]
@@ -553,6 +559,33 @@ def test_expired_consent_does_not_re_enter_ACTIVE():
     assert state(consent(expiry_date=EXPIRY)) == "ACTIVE"              # control: the same window with no EXPIRED record
 
 
+def test_a_pending_consent_whose_window_has_passed_is_EXPIRED(monkeypatch):
+    """Decision D12 (Chapter 6, point 9): a pending consent expires at the end te of its window. Consent cf9b259f of the
+    November run had one approval of two when its window passed, and it stayed PENDING_SIGNATURE for ever. A consent
+    with fewer than N approvals (PENDING_SIGNATURE) and one with N approvals whose token is not confirmed
+    (PENDING_TOKEN) are EXPIRED once te has passed, and a request on either is refused with the code EXPIRED."""
+    te = datetime.fromisoformat(EXPIRY)
+    after = te + timedelta(seconds=1)
+    monkeypatch.setenv(sm.ONCHAIN_SETTING, "0x" + "11" * 20)            # on-chain mode: the token counts at its receipt
+    one_of_two = consent(signers=[G[0]])                               # the case of cf9b259f
+    submitted = consent(token="SBT-LOCAL-core")                        # N-th approval made, the mint not confirmed
+    for c, pending, codes in ((one_of_two, "PENDING_SIGNATURE", ["EXPIRED", "APPROVAL-PENDING"]),
+                              (submitted, "PENDING_TOKEN", ["EXPIRED"])):
+        assert state(c) == pending and state(c, te) == pending           # inside the window, and at te itself
+        assert state(c, after) == "EXPIRED" and sm.transition_allowed(pending, "EXPIRED")
+        m = decide(c, now=after, request_purpose="Treatment", request_scope=["Observation"])
+        assert m["VT"] is False and m["VL"] is False and m["ALLOW"] is False
+        assert m["DENY"] == codes and deny_code(m) == "EXPIRED"
+        r = sm.validate_lifecycle(c, after)
+        assert (r["VALID"], r["state"], r["deny_code"]) == (False, "EXPIRED", "EXPIRED")
+        # recorded as EXPIRED, it is not pending again when its window is moved forward in the record
+        assert sm.evaluate_state(c, after) == "EXPIRED"
+        c.expiry_date = (te + timedelta(days=30)).isoformat()
+        assert state(c, after) == "EXPIRED" and decide(c, now=after)["ALLOW"] is False
+    issued = consent(token_address="0x" + "22" * 20)                   # a confirmed token with its per-consent address
+    assert state(issued) == "ACTIVE" and state(issued, after) == "EXPIRED"     # expires at te, as before
+
+
 def test_consent_replaced_after_a_capacity_transition_is_retired():
     c = consent(successor_id="core-next", transitions=[majority(EARLIER, done=True)])
     m = decide(c)
@@ -609,7 +642,7 @@ def test_algorithm_6_2_validates_a_data_access():
     assert ok["VALID"] is True and ok["result"] == "VALID" and ok["state"] == "ACTIVE" and ok["deny_code"] is None
     cases = [(consent(start_date=LATER), "PRE-VALIDITY", "NOT_STARTED"),
              (consent(expiry_date=EARLIER), "EXPIRED", "EXPIRED"),
-             (consent(signers=[G[0]], expiry_date=EARLIER), "POST-VALIDITY", "PENDING_SIGNATURE"),
+             (consent(signers=[G[0]], expiry_date=EARLIER), "EXPIRED", "EXPIRED"),             # decision D12
              (consent(revoked=True), "REVOKED", "REVOKED"),
              (consent(revoked=True, expiry_date=EARLIER), "REVOKED", "REVOKED"),
              (consent(triggers=[dict(TRIGGER)]), "AWAITING-TRIGGER", "SUSPENDED"),
