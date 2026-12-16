@@ -3,10 +3,12 @@
 chain, no key and no store of the application: the chain is py-evm in memory (eth-tester), as in tests/test_contract_v4.py,
 and the transactions are sent from the test accounts of eth-tester.
 
-    python3 tools/measure_gas_depth.py                       the 20 mints and 7 revocations of ConsentTreeVectors.json
-    python3 tools/measure_gas_depth.py --sequence <file>     another sequence of mints and revokes, e.g. the order of a run
-    python3 tools/measure_gas_depth.py --out <file>          writes there; by default docs/final_check/gas_depth_<today>.json
-    python3 tools/measure_gas_depth.py --depths 16           one depth only
+    python3 tools/measure_gas_depth.py --out <file>                     the 20 mints and 7 revocations of ConsentTreeVectors.json
+    python3 tools/measure_gas_depth.py --out <file> --sequence <file>   another sequence of mints and revokes, e.g. the order of a run
+    python3 tools/measure_gas_depth.py --out <file> --depths 16         one depth only
+--out is required: the tool writes nowhere by default, so a measurement leaves no file in the repository unless asked.
+The exit code is 0 when at least one depth is measured; a depth that is not is named under "not_measured" in the file,
+which the caller checks.
 
 THE CONTRACTS. Depth 16 is blockchain/abi/ConsentSBTv4.json, the artefact of contracts/ConsentSBTv4.sol. Depth 8 is
 blockchain/abi/ConsentSBTv4_d8.json, the same source with TREE_DEPTH = 8, which tools/compile_v4.js builds for this
@@ -41,7 +43,11 @@ these charges and the gas each call frame gives back, and keeps the computation 
 which links every charge to its call frame. The receipt gas is then, exactly:
   intrinsic            21,000 and the calldata, as py-evm computes it for the transaction;
   poseidon_execution   the gas used inside the Poseidon contract, all calls of the step;
-  poseidon_call_cost   what the token pays to make those calls (account access; the gas forwarded and not used comes back);
+  poseidon_call_cost   what the token pays to make those calls: the charges of the call instruction only (py-evm's
+                       reasons "STATICCALL" and "STATICCALL charges implicit account load for reading code", listed in
+                       call_cost_reasons; CALLVALUE, CALLDATASIZE, CALLDATALOAD and CALLER go to other), less the gas
+                       forwarded and not used, which comes back, less poseidon_execution. What remains is the account
+                       access of EIP-2929: 2,600 for the first call and 100 for each call after it;
   storage_writes       SSTORE with the 2,100 of the first access to a slot in the transaction, by variable and by kind:
                          new        the slot was 0 before the transaction (20,000)
                          update     the slot held a value (2,900)
@@ -51,17 +57,26 @@ which links every charge to its call frame. The receipt gas is then, exactly:
   events               the topics and data of the LOG instructions;
   memory               the expansion of memory;
   other                every other instruction (arithmetic, jumps, stack, the keccak of mapping keys, calldata);
-less refund_or_floor, the refund or the calldata floor if either applies (0 for a mint and a revoke). The script checks
-that the parts add up to the execution gas, and that the intrinsic gas, the execution gas and the refund recorded in the
-trace give the gas of the receipt ("reconciled"). The variable of a write is found from the storage layout in the
-artefact and the slots of the mapping keys of the step: the token, its holder, its commitment and the nodes of its path
-in the revocation tree. _count and _rootPos share one slot: the first write of a mint to it is _count (mintConsent),
-the second _rootPos (_insertCommitment). tree_update adds the parts that belong to the trees: the Poseidon calls and
-the writes of _frontier, _roots, _rootPos, _revocationNodes and revocationRoot (the reads of the trees stay in
-storage_reads, since py-evm gives no slot for a read).
+less refund_or_floor, the refund or the calldata floor if either applies (0 for a mint and a revoke). Three checks are
+written with each breakdown:
+  charges_captured     the parts add up to the execution gas. Every charge falls into some part and poseidon_call_cost
+                       is a remainder, so this only shows that the recorder captured every charge of the transaction;
+                       it does not show that the attribution is right;
+  reconciled           the intrinsic gas, the execution gas and the refund recorded in the trace give the gas of the
+                       receipt, which the chain computes on its own;
+  call_cost_check      the attribution of the calls, checked independently: the call instructions charged one account
+                       load per hash call, and poseidon_call_cost is exactly the gas of those account loads.
+The variable of a write is found from the storage layout in the artefact and the slots of the mapping keys of the
+step: the token, its holder, its commitment and the nodes of its path in the revocation tree. _count and _rootPos
+share one slot: the first write of a mint to it is _count (mintConsent), the second _rootPos (_insertCommitment).
+tree_update adds the parts that can be attributed to the trees: the Poseidon calls and the writes of _frontier, _roots,
+_rootPos, _revocationNodes and revocationRoot. It is a LOWER BOUND of the cost of the trees, because two parts of that
+cost cannot be separated here: the reads of the tree slots stay in storage_reads (py-evm gives no slot for a read), and
+the instructions of the tree loops (the ABI encoding of each call, the _zero lookups and the loop arithmetic) stay in
+other and memory.
 The difference method needs no trace: depth 16 and depth 8 make the same ERC-721 mint, the same record and the same
-events, so their difference on the same step is the cost of 8 levels of the tree, and the difference divided by 8 is the
-cost of one level.
+events, so their difference on the same step is the whole cost of 8 levels of the tree (calls, writes, reads and loop
+instructions), and the difference divided by 8 is the whole cost of one level.
 This is the in-memory chain only. The figures of Sepolia come from the receipts of the run, and the opcode trace of the
 Sepolia transactions from an explorer or an RPC tracer at run time.
 """
@@ -81,6 +96,8 @@ FIELD = 218882428718392752222464057452572750885483644004160343436982041865758084
 ARTEFACTS = {16: "ConsentSBTv4", 8: "ConsentSBTv4_d8"}
 BUILD_D8 = "TC=<toolchain dir> node tools/compile_v4.js"
 GAS = 3_000_000                  # a fixed gas limit, as in tests/test_contract_v4.py: no estimate
+CALL_OPCODES = ("STATICCALL", "CALL")        # the first word of py-evm's reason for a charge of a call instruction
+ACCOUNT_LOAD = "charges implicit account load for reading code"
 TREE_VARIABLES = ("_frontier", "_roots", "_rootPos", "_revocationNodes", "revocationRoot")
 TOKEN_VARIABLES = ("_owners", "_balances", "consents.commitment", "consents.revoked", "tokenOfCommitment", "_count")
 
@@ -116,7 +133,8 @@ def check_sequence(steps):
             minted += 1
         elif op == "revoke":
             token_id = s.get("tokenId")
-            if not isinstance(token_id, int) or not 1 <= token_id <= minted or token_id in revoked:
+            if (not isinstance(token_id, int) or isinstance(token_id, bool)          # JSON true is not token 1
+                    or not 1 <= token_id <= minted or token_id in revoked):
                 raise Stop(f"Step {n} revokes token {token_id!r}, which is not a token minted before it and not revoked.")
             revoked.add(token_id)
         else:
@@ -211,6 +229,7 @@ def breakdown(record, receipt_gas, hasher, labels, packed_slot):
     known_meters = {id(f._gas_meter) for f in all_frames}
     parts = {"poseidon_call_cost": 0, "storage_reads": 0, "events": 0, "memory": 0, "other": 0}
     writes, last, packed_writes = {}, None, 0
+    call_reasons, account_loads = set(), []
     for meter, kind, amount, reason in record["events"]:
         if id(meter) not in known_meters:
             raise Stop("A gas charge of the trace belongs to no frame of the transaction.")
@@ -236,8 +255,13 @@ def breakdown(record, receipt_gas, hasher, labels, packed_slot):
             last = name
         elif reason == "Implicit SLOAD during SSTORE":
             writes[last]["gas"] += amount                  # the first access to the slot just written
-        elif reason.startswith("STATICCALL") or reason.startswith("CALL"):
+        elif reason.split(" ", 1)[0] in CALL_OPCODES:
+            # the call instruction itself: "STATICCALL" (its base cost and the gas forwarded) and "STATICCALL charges
+            # implicit account load for reading code"; CALLVALUE, CALLDATASIZE, CALLDATALOAD and CALLER are not calls
             parts["poseidon_call_cost"] += amount
+            call_reasons.add(reason)
+            if reason.endswith(ACCOUNT_LOAD):
+                account_loads.append(amount)
         elif reason == "SLOAD":
             parts["storage_reads"] += amount
         elif reason == "Log topic and data gas cost" or reason.startswith("LOG"):
@@ -266,12 +290,24 @@ def breakdown(record, receipt_gas, hasher, labels, packed_slot):
         "memory": parts["memory"],
         "other": parts["other"],
         "poseidon_gas_per_call": sorted({c.get_gas_used() for c in poseidon}),
+        "call_cost_reasons": sorted(call_reasons),
     }
-    # the parts add up to the execution gas, and with the intrinsic gas and the refund (at most a fifth, EIP-3529) to
-    # the gas of the receipt; the calldata floor of EIP-7623 is not reached by a mint or a revoke
-    result["reconciled"] = ((poseidon_execution + parts["poseidon_call_cost"] + storage + parts["storage_reads"]
-                             + parts["events"] + parts["memory"] + parts["other"]) == execution
-                            and intrinsic + execution - min(result["refund_in_trace"], (intrinsic + execution) // 5) == receipt_gas)
+    # (1) the parts add up to the execution gas. Every charge falls into some part ("other" takes the rest) and
+    # poseidon_call_cost is a remainder, so this holds by construction once the recorder has captured every charge:
+    # it shows that no charge was lost, not that the attribution is right.
+    result["charges_captured"] = (poseidon_execution + parts["poseidon_call_cost"] + storage + parts["storage_reads"]
+                                  + parts["events"] + parts["memory"] + parts["other"]) == execution
+    # (2) the intrinsic gas, the execution gas and the refund of the trace (at most a fifth, EIP-3529) give the gas of
+    # the receipt; the calldata floor of EIP-7623 is not reached by a mint or a revoke
+    result["reconciled"] = (intrinsic + execution - min(result["refund_in_trace"], (intrinsic + execution) // 5)
+                            == receipt_gas)
+    # (3) an independent check of the attribution of the calls: the call instructions charge one account load per
+    # call (EIP-2929: 2,600 for the first access to the Poseidon contract, 100 after it), and what the token pays for
+    # the calls, once the gas used inside them is taken out, is exactly those account loads
+    result["call_cost_check"] = {"account_loads": len(account_loads), "account_load_gas": sum(account_loads),
+                                 "hash_calls": len(poseidon),
+                                 "holds": (len(account_loads) == len(poseidon)
+                                           and sum(account_loads) == parts["poseidon_call_cost"])}
     tree_writes = sum(w["gas"] for name, w in writes.items() if name in TREE_VARIABLES)
     result["tree_update"] = {"gas": poseidon_execution + parts["poseidon_call_cost"] + tree_writes,
                              "poseidon_calls": poseidon_execution + parts["poseidon_call_cost"],
@@ -425,11 +461,21 @@ def measure(steps, depths, sequence_source):
             "breakdown": "every charge of py-evm's gas meter during the transaction, with the reason py-evm gives it, "
                          "attributed to its call frame: intrinsic + poseidon_execution + poseidon_call_cost + "
                          "storage_writes + storage_reads + events + memory + other - refund_or_floor = receipt gas; "
-                         "a storage write is attributed to its variable from the storage layout of the artefact and the "
-                         "mapping keys of the step; tree_update = the Poseidon calls and the writes of the tree "
-                         "variables (the reads of the trees stay in storage_reads)",
+                         "poseidon_call_cost counts only the charges of the call instruction (call_cost_reasons) less "
+                         "the gas forwarded and returned and less poseidon_execution, i.e. the EIP-2929 account access "
+                         "of the calls; a storage write is attributed to its variable from the storage layout of the "
+                         "artefact and the mapping keys of the step. Checks: charges_captured (the parts add up to the "
+                         "execution gas: the recorder captured every charge, true by construction of the parts, not a "
+                         "check of the attribution), reconciled (intrinsic + execution - refund = the receipt gas) and "
+                         "call_cost_check (one account load per hash call, and poseidon_call_cost = their gas)",
+            "tree_update": "a lower bound of the cost of the trees: the Poseidon calls (poseidon_execution + "
+                           "poseidon_call_cost) and the writes of the tree variables. It leaves out the reads of the tree "
+                           "slots, which stay in storage_reads (py-evm gives no slot for a read), and the instructions of "
+                           "the tree loops (the ABI encoding of each call, the _zero lookups, the loop arithmetic), which "
+                           "stay in other and memory. The whole cost of a level is given by the difference method",
             "difference": "the same step at depth 16 less depth 8: the ERC-721 mint, the record and the events are the "
-                          "same, so the difference is the cost of 8 levels of the tree; divided by 8, one level",
+                          "same, so the difference is the whole cost of 8 levels of the tree (calls, writes, reads and "
+                          "loop instructions); divided by 8, the whole cost of one level",
             "poseidon_call": poseidon_call["method"],
         },
         "trace": {"available_here": "py-evm gas meter charges with their reasons (recorded by this script); "
@@ -442,7 +488,7 @@ def measure(steps, depths, sequence_source):
 def main(argv=None):
     parser = argparse.ArgumentParser(description="Gas of the mint and the revoke at tree depths 16 and 8, in memory.")
     parser.add_argument("--sequence", help="JSON list of steps {'op': 'mint'} or {'op': 'revoke', 'tokenId': n}")
-    parser.add_argument("--out", help="output file (default docs/final_check/gas_depth_<today>.json)")
+    parser.add_argument("--out", required=True, help="output file (required: the tool writes nowhere by default)")
     parser.add_argument("--depths", default="16,8", help="the depths to measure, from 16 and 8 (default 16,8)")
     args = parser.parse_args(argv)
     try:
@@ -462,7 +508,7 @@ def main(argv=None):
     except (Stop, ValueError) as error:
         print(f"NOT MEASURED: {error}", file=sys.stderr)
         return 1
-    out = args.out or os.path.join(ROOT, "docs", "final_check", f"gas_depth_{datetime.now().date().isoformat()}.json")
+    out = args.out
     os.makedirs(os.path.dirname(os.path.abspath(out)), exist_ok=True)
     with open(out, "w", encoding="utf-8") as f:
         json.dump(result, f, indent=1)
