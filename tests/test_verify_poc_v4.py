@@ -176,15 +176,17 @@ def test_ledger_of_a_mint_a_verified_request_and_a_revocation_passes_without_a_k
     assert lines[at + 5] == (f"  [OK] approvals over the commitment on the token: 2 of N=2 recorded approvals verify "
                              f"({', '.join(G)}) -> THRESHOLD-MET")
     assert lines[at + 6].endswith("revocation state: chain revoked=False checkValid=True | local revoked=False")
-    # the revoked one: its opening is deleted, so the commitment cannot be recomputed at the closing; its approvals are
-    # verified over the commitment on the token all the same, and the revocation state is compared
+    # the revoked one: its opening is deleted, so the commitment cannot be recomputed at the closing. Its approvals are
+    # counted over the commitment on the token, but against the G and the N of the record, which nothing binds to c
+    # without the opening: the count is information, not a check. The revocation state is compared
     at = [i for i, line in enumerate(lines) if line.startswith(f"Consent {gone.consent_id} -> token #{gone_token} ")][0]
     assert "cannot be recomputed at the closing" in lines[at + 2] and "[--]" in lines[at + 2]
-    assert lines[at + 3] == (f"  [OK] approvals over the commitment on the token: 2 of N=2 recorded approvals verify "
-                             f"({', '.join(G)}) -> THRESHOLD-MET")
+    assert lines[at + 3] == (f"  [--] not a check: approvals over the commitment on the token: 2 of N=2 recorded approvals verify "
+                             f"({', '.join(G)}) -> THRESHOLD-MET; G and N are those of the record and are not bound to c without "
+                             "the opening")
     assert lines[at + 4].endswith("revocation state: chain revoked=True checkValid=False | local revoked=True")
     # the closing statement names the token that was not recomputed, and why
-    at = lines.index("Commitments recomputed from the opening held in E: 1 of 2 tokens")
+    at = lines.index("Commitments recomputed from the opening held in E: 1 of the 2 tokens on the contract")
     assert lines[at + 1] == (f"  [--] token #{gone_token} of consent {gone.consent_id}: not recomputed: the opening was deleted "
                              "with the revocation (Algorithm 6.4); only the check right after the mint (verify_token) recomputes it")
     assert any(f"ConsentRevoked names token [{gone_token}] == token #{gone_token} of consent {gone.consent_id}" in line for line in lines)
@@ -196,6 +198,9 @@ def test_ledger_of_a_mint_a_verified_request_and_a_revocation_passes_without_a_k
                f"event and the request of the row (signer {granted['request_signature']['signer']})" in line for line in lines)
     assert any("the proof read back from the transaction verifies again" in line and "[OK]" in line for line in lines)
     assert lines[4].startswith("E is the audit ledger and the consent records of the database file: the opening of a commitment")
+    # the header names the CHAIN_ID under which the signatures are checked and the time zone the times of E are read in
+    assert " | signatures checked under CHAIN_ID " in lines[0] and "| consentCount 2" in lines[1]
+    assert lines[5].startswith("Times in E without a zone are local times of the run: the tool must run in the time zone of the run (it runs in ")
 
 
 def test_changed_opening_or_a_changed_record_fails_the_commitment_check(onchain):
@@ -398,18 +403,19 @@ def test_token_is_checked_right_after_its_mint_and_a_changed_opening_fails_it_at
     lines = []
     assert verify_poc.verify_token(reader, dict(consents[0], token_id=None, token_address=None), out=lines.append) is False
     assert lines[0].startswith(f"  [XX] Consent {c.consent_id}: no token to check")
-    # after a revocation the opening is gone: the closing run can no longer recompute this token and says so, while
-    # the approvals are still verified over the commitment on the token
+    # after a revocation the opening is gone: the closing run can no longer recompute this token and says so; the
+    # approvals are counted over the commitment on the token as information only
     _revoked(c)
     events, consents = _ledger(c)
     assert consents[0]["commitment_opening"] is None and consents[0]["commitment"] is None
     ok, lines = _run(onchain, events, consents)
     assert ok is True
-    at = lines.index("Commitments recomputed from the opening held in E: 0 of 1 tokens")
+    at = lines.index("Commitments recomputed from the opening held in E: 0 of the 1 tokens on the contract")
     assert lines[at + 1] == (f"  [--] token #{token} of consent {c.consent_id}: not recomputed: the opening was deleted with the "
                              "revocation (Algorithm 6.4); only the check right after the mint (verify_token) recomputes it")
-    assert any(line == f"  [OK] approvals over the commitment on the token: 2 of N=2 recorded approvals verify ({', '.join(G)}) -> THRESHOLD-MET"
-               for line in lines)
+    assert any(line.startswith(f"  [--] not a check: approvals over the commitment on the token: 2 of N=2 recorded approvals verify "
+                               f"({', '.join(G)}) -> THRESHOLD-MET;") for line in lines)
+    assert not any("[OK] approvals" in line for line in lines)
     assert [r for r in db.all_rows("consents") if r["consent_id"] == c.consent_id][0]["revoked"] is True
 
 
@@ -431,8 +437,21 @@ def test_main_checks_one_token_at_its_mint_and_writes_the_result_as_json(onchain
         written = json.load(f)
     assert written["mode"] == "token" and written["passed"] is True and written["token"]["token"] == token
     assert written["token"]["recomputed"] is True and written["token"]["approvals"]["counted"] == sorted(G)
+    assert written["token"]["status"] == "PASSED" and written["token"]["approvals"]["bound_to_commitment"] is True
+    # the evidence of one token names the chain and the contract it was read against
+    assert (written["consent_contract"], written["chain_id"]) == (reader.address, onchain.w3.eth.chain_id)
+    assert {"rpc", "head_block", "signature_chain_id", "time_zone"} <= set(written)
+    assert any(line.startswith(f"  [OK] Consent {c.consent_id}: mint 0x") and line.endswith("SUCCESS") for line in out.splitlines())
     assert verify_poc.main(["token", "no-such-consent"], token=reader, events=events, consents=consents) == 1
     assert "no local record" in capsys.readouterr().out
+    # the mint receipt that the ledger row names must be in the block of the row, as in check 1 of the closing run
+    moved = copy.deepcopy(events)
+    mint_row = [e for e in moved if e["action"] == "ONCHAIN_MINT"][0]
+    mint_row["block_number"] += 1
+    assert verify_poc.main(["token", c.consent_id, "--json", str(tmp_path / "moved.json")], token=reader, events=moved, consents=consents) == 1
+    out = capsys.readouterr().out
+    assert any(line.startswith(f"  [XX] Consent {c.consent_id}: mint {mint_row['tx_hash']} block ")
+               and f"(ledger {mint_row['block_number']}) SUCCESS" in line for line in out.splitlines())
     # the closing run writes every check as data
     path = tmp_path / "closing.json"
     assert verify_poc.main(["--json", str(path)], token=reader, verifier=verifier, events=events, consents=consents) == 0
@@ -474,3 +493,94 @@ def test_main_takes_the_new_contract_when_it_is_configured_and_the_older_one_oth
     assert verify_poc.main(["v3"], token=bc.token_client(read_only=True)) == 3       # the older contract on request
     monkeypatch.delenv("CONTRACT_V4_ADDRESS")
     assert verify_poc.main([]) == 3                                   # and when ConsentSBTv4 is not configured
+
+
+# ---- the failure modes of the coverage of every token (decision D25) ---------------------------------------------------
+
+def test_check_of_one_token_after_its_revocation_fails_because_c_was_not_recomputed(onchain, tmp_path, capsys):
+    """The check of one token at its mint never passes without recomputing c. Run late, after a revocation has deleted
+    the opening, it fails: with the mint receipt, with the token number, and from the command line (exit code 1)."""
+    from services import blockchain_service as bc
+    from tools import verify_poc
+    c, token = _issued()
+    _revoked(c)
+    events, consents = _ledger(c)
+    assert consents[0]["commitment_opening"] is None and consents[0]["revoked"] is True
+    reader = bc.token_client(read_only=True)
+    late = (f"  [XX] token #{token}: c was not recomputed from the opening held in E (the opening was deleted with the "
+            "revocation (Algorithm 6.4) before this check ran); this check must run before any revocation deletes the opening")
+    mint = reader.w3.eth.get_transaction_receipt([e for e in events if e["action"] == "ONCHAIN_MINT"][0]["tx_hash"])
+    for given in ({"mint": mint}, {"n": token}):                      # the revocation also deleted the link to the token
+        lines, summary = [], {}
+        assert verify_poc.verify_token(reader, consents[0], out=lines.append, summary=summary, **given) is False
+        assert late in lines and lines[-1] == "RESULT: SOME CHECKS FAILED" and lines[-2].endswith(" checks, 1 failed")
+        assert not any("at the closing" in line for line in lines)
+        assert not any("[OK] approvals" in line for line in lines)              # the count is not a check without the opening
+        assert summary["passed"] is False and summary["token"]["recomputed"] is None
+        assert (summary["token"]["ok"], summary["token"]["status"]) == (False, "FAILED")
+        assert summary["not_recomputed"] == [{"consent_id": c.consent_id, "token": token, "why": verify_poc.NOT_RECOMPUTED_LATE}]
+    path = tmp_path / "late.json"
+    assert verify_poc.main(["token", c.consent_id, "--json", str(path)], token=reader, events=events, consents=consents) == 1
+    out = capsys.readouterr().out
+    assert late in out.splitlines() and out.rstrip().endswith("RESULT: SOME CHECKS FAILED")
+    with open(path) as f:
+        written = json.load(f)
+    assert written["passed"] is False and written["token"]["ok"] is False and written["token"]["recomputed"] is None
+
+
+def test_token_on_the_contract_that_E_names_no_consent_for_is_stated_and_every_token_is_not_claimed(onchain):
+    """The tokens of the contract are 1 to consentCount. A token that E names no consent for is never checked: the
+    closing statement names it, and "(every token)" is printed only when every token of the contract was recomputed.
+    Whether such a token fails the run is left open (a rehearsal on an earlier contract holds earlier tokens): it is
+    listed, not failed."""
+    from services import blockchain_service as bc
+    from tools import verify_poc
+    first, first_token = _issued()
+    second, second_token = _issued()
+    assert bc.token_client(read_only=True).consent_count() == 2
+    events, consents = _ledger(first)                                 # E names the first consent only
+    lines, summary = [], {}
+    ok = verify_poc.verify_v4(bc.token_client(read_only=True), events, consents, bc.verifier_client(read_only=True),
+                              out=lines.append, summary=summary)
+    at = lines.index("Commitments recomputed from the opening held in E: 1 of the 2 tokens on the contract")
+    assert lines[at + 1] == (f"  [--] token #{second_token}: not recomputed: E names no consent for this token (no ONCHAIN_MINT "
+                             "row and no record)")
+    assert not any("(every token)" in line for line in lines)
+    assert summary["consent_count"] == 2 and [t["token"] for t in summary["tokens"]] == [first_token]
+    assert summary["not_recomputed"] == [{"consent_id": None, "token": second_token, "why": verify_poc.NOT_RECOMPUTED_NOT_NAMED}]
+    assert ok is True                                                 # listed, not failed (an open question)
+    ok, lines = _run(onchain, *_ledger(first, second))                # E names both: every token of the contract
+    assert ok is True and "Commitments recomputed from the opening held in E: 2 of the 2 tokens on the contract (every token)" in lines
+
+
+def test_revoked_record_whose_guardians_threshold_and_approvals_were_replaced_is_not_reported_as_verified(onchain):
+    """After a revocation the opening is gone, and with it what binds the G and the N of the record to c. A record
+    rewritten after the revocation (one new guardian, N = 1, that guardian's signature over the c of the token) is
+    counted as information only: no approval line is a check, the approvals are not bound to the commitment, and the
+    token is "not recomputed", never passed, in the text and in the JSON."""
+    from services import blockchain_service as bc, commitment_service as cs, identity_service as ids
+    from tools import verify_poc
+    c, token = _issued()
+    _revoked(c)
+    events, consents = _ledger(c)
+    on_token = cs.commitment_hex(bc.token_client(read_only=True).consent_of(token)["commitment"])
+    forged = copy.deepcopy(consents)
+    fake = "did:parent:F"
+    signature, address = ids.sign_consent_v2(fake, c.consent_id, on_token)
+    forged[0].update(guardian_dids=[fake], threshold=1, signatures=[fake],
+                     signature_data={fake: {"scheme": "EIP-712", "version": 2, "signer": address, "signature": signature}})
+    for rows, approvers, n in ((consents, G, 2), (forged, [fake], 1)):
+        lines, summary = [], {}
+        ok = verify_poc.verify_v4(bc.token_client(read_only=True), events, rows, bc.verifier_client(read_only=True),
+                                  out=lines.append, summary=summary)
+        assert ok is True and not any("[OK] approvals" in line or "[XX] approvals" in line for line in lines)
+        assert (f"  [--] not a check: approvals over the commitment on the token: {len(approvers)} of N={n} recorded approvals "
+                f"verify ({', '.join(approvers)}) -> THRESHOLD-MET; G and N are those of the record and are not bound to c "
+                "without the opening") in lines
+        (result,) = summary["tokens"]
+        assert result["approvals"]["bound_to_commitment"] is False and result["approvals"]["checked"] is False
+        assert result["approvals"]["ok"] is None and result["approvals"]["counted"] == list(approvers)
+        assert (result["recomputed"], result["ok"], result["status"]) == (None, None, "NOT RECOMPUTED")
+        assert summary["not_recomputed"] == [{"consent_id": c.consent_id, "token": token, "why": verify_poc.NOT_RECOMPUTED_REVOKED}]
+        # the check at the mint, run on this record, fails: it cannot recompute c
+        assert verify_poc.verify_token(bc.token_client(read_only=True), rows[0], n=token, out=[].append) is False
