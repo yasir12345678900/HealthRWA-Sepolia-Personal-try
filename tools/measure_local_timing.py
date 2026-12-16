@@ -12,10 +12,14 @@ versions, the git commit and the date, with one sentence in the form of Section 
 submit-to-confirmation times of the transactions come from the evidence of a run and not from this script:
 tools/submit_confirmation.py reads them.
 The decision rule is timed as in tools/collect_metrics.py (evaluate_allow on consent f050c29a, predicates only with a
-DID-syntax checker, N x 50 runs, which is 1,000 with N = 20), so the two files can be compared. Consent f050c29a is
-REVOKED, as it was on 1 October; the state is written to the output. A store without that consent gives the first
-consent it holds, and an empty store a consent made for the measurement, approved over its consent identifier as a
-record made before the commitment (consent_source in the output).
+DID-syntax checker), so the two files can be compared. Every other row has N trials (--runs, 1,000 by default) and the
+decision rule N x 50, which is 50,000 at the default; tools/collect_metrics.py used 1,000 (N_RUNS = 20, its default,
+in docs/final_check/metrics.json). Consent f050c29a is REVOKED, as it was on 1 October; the state is written to the
+output. A store without that consent gives the first consent it holds, and an empty store a consent made for the
+measurement, approved over its consent identifier as a record made before the commitment (consent_source in the
+output, named in what the signature recovery row includes).
+The measurement stops with a sentence, and writes nothing, when that consent holds no approval signature or when a row
+of Table 5.8 was not measured, so that no row of the table is missing without notice.
 It also times the credential check (one credential), EIP-712 signature recovery (one signature), and the decision
 rule with the credential and signature checks switched on.
 Added for the thesis design: the identity verification of Algorithm 5.1 (one participant), the recovery of an approval
@@ -78,9 +82,9 @@ TABLE_5_8 = [
      "approval signature has verified. The signed status list is verified once and kept by the process, as in the "
      "application"),
     ("eip712_recover_s", "EIP-712 signature recovery, one signature over the consent identifier",
-     "verify_signature of one approval of the consent of the store over its consent identifier (the form of a record "
-     "made before the commitment): the typed data encoded, the signer recovered and compared; the recovery store "
-     "emptied before each trial"),
+     "verify_signature of one approval of {consent} over its consent identifier (the form of a record made before the "
+     "commitment): the typed data encoded, the signer recovered and compared; the recovery store emptied before each "
+     "trial"),
     ("approval_signature_verification_s", "Approval signature verification, one approval over c",
      "what the Guardian screen does with one approval (Algorithm 5.2): recover_signer_v2 and verify_signature_v2 of "
      "the EIP-712 approval over the consent commitment c against the key bound to the guardian; the recovery store "
@@ -123,8 +127,35 @@ OTHER_ROWS = [
     ("request_path_without_chain_s", "Request path without a chain",
      "submit_request of one signed request on the consent of the measurement: the request signature, identity, "
      "triggers, decision matrix, lifecycle check, the local one-predicate proof and the release from a sealed copy, "
-     "with a ledger, a vault and a store in memory; not the decision-rule proof"),
+     "with a ledger, a vault and a store in memory; not the decision-rule proof. At each request VA verifies every "
+     "recorded approval again over the current c (threshold_check, decision D11); the recoveries of the approvals are "
+     "kept by the process after the first request, as in the application"),
 ]
+
+# Where the consent of the store rows comes from (consent_source in the output), and how the signature recovery row
+# names it in what it includes.
+FROM_STORE = "the store"
+MADE_FOR_MEASUREMENT = "made for the measurement (the store holds no consent)"
+CONSENT_NAMED = {FROM_STORE: "the consent of the store (consent_source)",
+                 MADE_FOR_MEASUREMENT: "a consent made for the measurement, as the store holds none (consent_source),"}
+
+
+def described(source):
+    """(key, row, includes) of every row, the rows of Table 5.8 first, with the consent of the signature recovery
+    named as consent_source names it (decision D27)."""
+    return [(key, label, includes.replace("{consent}", CONSENT_NAMED[source]))
+            for key, label, includes in TABLE_5_8 + OTHER_ROWS]
+
+
+def table_rows(summary, source):
+    """The rows of Table 5.8, in its order, each with what it includes and its figures. A row that was not measured
+    stops the measurement: no row of the table can be missing without notice."""
+    missing = [key for key, _, _ in TABLE_5_8 if key not in summary]
+    if missing:
+        raise Refused(f"the row(s) {', '.join(missing)} of Table 5.8 were not measured; nothing is written")
+    table = {key for key, _, _ in TABLE_5_8}
+    return [{"row": label, "key": key, "includes": includes, **summary[key]}
+            for key, label, includes in described(source) if key in table]
 
 
 # ---------------------------------------------------------------------------------------------------------
@@ -180,8 +211,9 @@ def _limit(path, scale):
 
 def environment():
     """The machine and the build of the measurement: one environment for the whole of Table 5.8 (Chapter 5, point 11),
-    stated in the form of Section 7.5.2. cores is the number of processors the process may run on; a limit of its
-    control group (a container) is given beside it when there is one."""
+    stated in the form of Section 7.5.2. cores is the number of logical CPUs this process may use (vCPUs on a cloud
+    machine), with logical_processors, the logical CPUs of the machine, beside it; a limit of its control group (a
+    container) is given beside them when there is one."""
     try:
         cores = len(os.sched_getaffinity(0))
     except AttributeError:
@@ -194,6 +226,8 @@ def environment():
     changed = _command("git", "status", "--porcelain", "--untracked-files=no")
     env = {
         "processor": _processor(),
+        # The logical CPUs this process may use (its CPU affinity): vCPUs on a cloud machine, not physical cores.
+        # logical_processors, beside it, counts every logical CPU of the machine.
         "cores": cores,
         "logical_processors": os.cpu_count(),
         "cpu_limit_of_the_container": _limit("/sys/fs/cgroup/cpu.max", 1),
@@ -215,8 +249,12 @@ def environment():
 
 
 def statement(env):
-    """One sentence for the table, in the form of Section 7.5.2."""
+    """One sentence for the table, in the form of Section 7.5.2. A build with tracked files changed from its commit
+    says how many."""
     commit = (env.get("git_commit") or "unknown")[:7]
+    changed = env.get("git_tracked_files_changed") or 0
+    if changed > 0:
+        commit += f" with {changed} tracked file{'' if changed == 1 else 's'} changed"
     return (f"{env.get('cores')} cores of {env.get('processor') or 'an unnamed processor'} and "
             f"{env.get('memory_gib')} GiB of memory, running {env.get('operating_system')}, "
             f"Node.js {env.get('node') or '(not found)'}, and Python {env.get('python')}; "
@@ -438,7 +476,7 @@ def store_consent():
     from services.consent_service import create_consent
     cons = consent_db.get(STORE_CONSENT) or next(iter(consent_db.CONSENTS.values()), None)
     if cons is not None:
-        return cons, "the store"
+        return cons, FROM_STORE
     now = datetime.datetime.now()
     cons = create_consent(ward_of_every_guardian(), REQUESTER, list(GUARDIANS[:2]), list(SCOPE), PURPOSE,
                           (now - datetime.timedelta(days=1)).isoformat(), (now + datetime.timedelta(days=30)).isoformat(),
@@ -448,7 +486,7 @@ def store_consent():
         cons.signatures.append(g)
         cons.signature_data[g] = {"scheme": "EIP-712", "signer": addr, "signature": sig}
     cons.token_id = "SBT-LOCAL-" + cons.consent_id[:8]
-    return cons, "made for the measurement (the store holds no consent)"
+    return cons, MADE_FOR_MEASUREMENT
 
 
 def measure(n):
@@ -459,6 +497,10 @@ def measure(n):
     from services.consent_service import create_consent
     forget = identity_service._recover_message.cache_clear    # the recoveries kept by the process
     cons, source = store_consent()
+    sd = getattr(cons, "signature_data", {}) or {}
+    if not sd:                                         # fail closed: the row eip712_recover_s is not left out unseen
+        raise Refused(f"consent {cons.consent_id[:8]} ({source}) holds no approval signature (signature_data), so the "
+                      "row eip712_recover_s of Table 5.8 cannot be measured; nothing is written")
     syntax_only = lambda d, role=None, now=None: is_valid_did(d)
     timing = {
         "decision_rule_s": timed(lambda: evaluate_allow(cons, "AU", verify_did=syntax_only), n * 50),
@@ -466,11 +508,9 @@ def measure(n):
         "decision_rule_with_credential_and_signature_checks_s": timed(
             lambda: evaluate_allow(cons, "AU", verify_sig=verify_signature, verify_did=verify_vc), n),
     }
-    sd = getattr(cons, "signature_data", {}) or {}
-    if sd:
-        g, s = next(iter(sd.items()))
-        timing["eip712_recover_s"] = timed(lambda _: verify_signature(g, cons.consent_id, s.get("signature")), n,
-                                           before=forget)
+    g, s = next(iter(sd.items()))
+    timing["eip712_recover_s"] = timed(lambda _: verify_signature(g, cons.consent_id, s.get("signature")), n,
+                                       before=forget)
 
     # A consent made for the measurement, as the form and the guardian screen leave it: committed, approved by both
     # guardians over the commitment, with a token of the local ledger. Nothing of it is stored.
@@ -544,16 +584,19 @@ def main(argv=None):
     for name in CHAIN_SETTINGS:
         os.environ.pop(name, None)
     env = environment()
-    timing, cons, source, patient = measure(n)
-    summary = {k: summ(v) for k, v in timing.items()}
-    rows = [{"row": label, "key": key, "includes": includes, **summary[key]}
-            for key, label, includes in TABLE_5_8 if key in summary]
+    try:
+        timing, cons, source, patient = measure(n)
+        summary = {k: summ(v) for k, v in timing.items()}
+        rows = table_rows(summary, source)
+    except Refused as stop:
+        print(f"The measurement stopped: {stop}.", file=sys.stderr)
+        return 1
     res = {"collected_at": datetime.datetime.now(datetime.timezone.utc).isoformat(), "n_runs": n,
            "environment": env,
            "consent_id": cons.consent_id[:8], "consent_state": state_service.lifecycle_state(cons), "consent_source": source,
            "issuance_patient": patient, "issuance_guardians": {name: list(GUARDIANS[:size]) for name, _, size in CONFIGURATIONS},
            "table_5_8": rows,
-           "includes": {key: includes for key, _, includes in TABLE_5_8 + OTHER_ROWS},
+           "includes": {key: includes for key, _, includes in described(source)},
            "timing_summary": summary, "timing": timing}
     os.makedirs(os.path.dirname(out), exist_ok=True)
     with open(out, "w", encoding="utf-8") as f:

@@ -19,15 +19,17 @@ confirmed_at and latency_s into chain/receipts.csv, so that the two agree:
   - submission: the last row of the same consent before it that started the step: for a mint, the MINT_SBT row (the
     local record of issuance, written when the threshold was met and the mint submitted), or, for the mint of a
     consent re-issued at majority, the STATE_CHECK row of the transition (lifecycle operation TRANSITION) of the
-    consent it replaces; for a revoke, the STATE_CHECK row of the transition; for a verification, the STATE_CHECK row
-    of the access request (lifecycle operation ACCESS);
+    consent it replaces (predecessor_id in the metadata of the ONCHAIN_MINT row, or the consent of the row itself when
+    it names none, as export_chain does); for a revoke, the STATE_CHECK row of the transition; for a verification, the
+    STATE_CHECK row of the access request (lifecycle operation ACCESS);
   - the time is the confirmation timestamp minus the submission timestamp, in seconds.
 The mint and the revoke of a transition at majority start from the same STATE_CHECK row: the revoke is sent after the
 mint is confirmed, so its time also holds the time of that mint. Such transactions are named in start_shared_with.
 An ONCHAIN_MINT row recorded when the application found the token on chain later (reconciled_from_chain) carries the
 time it was found and not a confirmation time: it is listed and left out of the figures, as is a transaction whose
 rows are not both in the ledger. For each kind the median, the minimum and the maximum are given over the
-transactions with both rows.
+transactions with both rows. A transaction the ledger confirms that has no event in chain/events.json is named in
+ledger_transactions_without_event and counted in the printed summary: it is in none of the figures.
 """
 import argparse
 import json
@@ -76,8 +78,10 @@ def submission(ledger, position, row):
     """(position, row) of the row that started the step a confirmation row confirms, or None."""
     consent_id = row.get("consent_id")
     if row.get("action") == "ONCHAIN_MINT":
+        # The consent it replaces at majority, or its own consent when the row names none (export_chain in
+        # tools/final_run.py), so that the two agree.
         return (earlier(ledger, position, consent_id, "MINT_SBT")
-                or earlier(ledger, position, metadata(row).get("predecessor_id"), "STATE_CHECK", "TRANSITION"))
+                or earlier(ledger, position, metadata(row).get("predecessor_id") or consent_id, "STATE_CHECK", "TRANSITION"))
     if row.get("action") == "ONCHAIN_REVOKE":
         return earlier(ledger, position, consent_id, "STATE_CHECK", "TRANSITION")
     return earlier(ledger, position, consent_id, "STATE_CHECK", "ACCESS")
@@ -180,6 +184,10 @@ def summary_lines(result):
     shared = [e for e in result["transactions"] if e["start_shared_with"]]
     if shared:
         lines.append(f"  {len(shared)} transaction(s) start from the same row as another one (a transition at majority).")
+    without_event = result["ledger_transactions_without_event"]
+    if without_event:
+        lines.append(f"  {len(without_event)} transaction(s) confirmed in the ledger have no event in {result['inputs']['events']} "
+                     "and are not in the median, minimum and maximum (see ledger_transactions_without_event).")
     return lines
 
 

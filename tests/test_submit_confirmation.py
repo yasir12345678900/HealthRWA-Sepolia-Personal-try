@@ -75,6 +75,31 @@ def test_a_transaction_without_both_rows_or_found_later_is_left_out(tool, tmp_pa
     assert "found on chain later" in r["left_out"][0]["why"]
     assert "started this step" in r["left_out"][1]["why"] and "confirms" in r["left_out"][2]["why"]
     assert r["ledger_transactions_without_event"] == ["0xother"]
+    lines = tool.summary_lines(r)
+    assert ("  1 transaction(s) confirmed in the ledger have no event in chain/events.json and are not in the median, "
+            "minimum and maximum (see ledger_transactions_without_event).") in lines
+
+
+def test_a_mint_without_a_local_record_starts_from_the_transition_as_export_chain_has_it(tool, tmp_path):
+    # An ONCHAIN_MINT row with no MINT_SBT row before it: the STATE_CHECK row of the transition of the consent it
+    # replaces (predecessor_id), or of its own consent when it names none, as export_chain in tools/final_run.py.
+    events = [{"tx_hash": "0xm1", "block_number": 10, "event": "ConsentIssued", "arguments": {"tokenId": "1"}},
+              {"tx_hash": "0xm2", "block_number": 11, "event": "ConsentIssued", "arguments": {"tokenId": "2"}}]
+    transition = {"lifecycle": {"operation": "TRANSITION"}}
+    ledger = [
+        {"action": "STATE_CHECK", "timestamp": "2026-11-19T01:00:00", "consent_id": "minor", "metadata": transition},
+        {"action": "ONCHAIN_MINT", "timestamp": "2026-11-19T01:00:20", "consent_id": "adult", "tx_hash": "0xm1",
+         "result": "SUCCESS", "metadata": {"predecessor_id": "minor"}},
+        {"action": "STATE_CHECK", "timestamp": "2026-11-19T01:02:00", "consent_id": "own", "metadata": json.dumps(transition)},
+        {"action": "STATE_CHECK", "timestamp": "2026-11-19T01:02:05", "metadata": transition},   # no consent: not this one
+        {"action": "ONCHAIN_MINT", "timestamp": "2026-11-19T01:02:09.5", "consent_id": "own", "tx_hash": "0xm2",
+         "result": "SUCCESS"}]
+    r = tool.measure(_write_run(tmp_path / "run", events, ledger))
+    assert r["left_out"] == []
+    assert [(t["consent_id"], t["submitted_row"], t["submitted_at"], t["seconds"]) for t in r["transactions"]] == [
+        ("adult", "STATE_CHECK", "2026-11-19T01:00:00", 20.0), ("own", "STATE_CHECK", "2026-11-19T01:02:00", 9.5)]
+    assert r["summary"]["mint"] == {"n": 2, "median_s": 14.75, "min_s": 9.5, "max_s": 20.0}
+    assert not any("have no event" in line for line in tool.summary_lines(r))
 
 
 def test_command_writes_the_result_next_to_the_inputs_or_to_the_named_file(tool, tmp_path, capsys):
