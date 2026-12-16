@@ -988,6 +988,40 @@ def test_granted_request_on_sepolia_links_the_verification_transaction(app_test,
     assert len({r["metadata"]["proof_reference"]["tag"] for r in _rows(c.consent_id, "DATA_ACCESS")}) == 2      # a fresh tag for each request
 
 
+def test_granted_request_whose_verification_was_copied_first_names_the_other_account_on_screen(app_test, onchain, monkeypatch):
+    """A verification copied from the public pool and mined first by another account (DecisionVerifierContract.
+    accepted_elsewhere): the screen shows the verification of the copy, and says that it is the transaction of another
+    account and that the server's own transaction reverted on the request tag."""
+    from eth_account.typed_transactions import TypedTransaction
+    from hexbytes import HexBytes
+    _mock_verifier(onchain, monkeypatch)
+    c = _consent()
+    _anchored(c)
+    at = _declare(_clinician_screen(app_test, c.consent_id), scope=["Observation"])
+    w3, original, copies = onchain.w3, onchain.w3.eth.send_raw_transaction, []
+    other = w3.eth.accounts[5]
+
+    def copied_first(raw):
+        # the input of the server's pending transaction is sent unchanged by another account, and mined first
+        tx = TypedTransaction.from_bytes(HexBytes(raw)).as_dict()
+        copies.append(w3.eth.get_transaction_receipt(w3.eth.send_transaction(
+            {"from": other, "to": onchain.Web3.to_checksum_address(tx["to"]), "data": HexBytes(tx["data"]), "gas": 1_000_000})))
+        monkeypatch.setattr(w3.eth, "send_raw_transaction", original)
+        return original(raw)
+    monkeypatch.setattr(w3.eth, "send_raw_transaction", copied_first)
+    at = _submit(at)
+    (copy,) = copies
+    copy_tx = onchain.Web3.to_hex(copy["transactionHash"])
+    assert copy["status"] == 1 and any("Access Granted" in s.value for s in at.success)
+    reference = _last(c.consent_id)[1]["metadata"]["proof_reference"]
+    own = reference["reference"]["verified_by_another_transaction"]["own_tx_hash"]
+    assert reference["tx_hash"] == copy_tx and w3.eth.get_transaction_receipt(own)["status"] == 0
+    shown = " ".join(x.value for x in at.markdown)
+    assert "[DECISION PROOF VERIFIED ON CHAIN]" in shown and copy_tx in shown
+    (said,) = [x.value for x in at.caption if x.value.startswith("This verification is the transaction of another account")]
+    assert other in said and own in said and said.endswith("reverted on the request tag.")
+
+
 def test_refusal_of_the_verifier_contract_is_named_in_its_own_words_and_nothing_is_released(onchain, monkeypatch):
     from services import blockchain_service as bc
     _mock_verifier(onchain, monkeypatch)

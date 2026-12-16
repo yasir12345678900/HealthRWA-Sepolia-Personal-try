@@ -951,6 +951,13 @@ def _show_request_outcome(_out, _empty_scope=False):
                 • <b>Request tag:</b> {_ref.get('tag')}
             </div>
             """, unsafe_allow_html=True)
+            _own = _v.get("own_transaction")
+            if _own:
+                # the server's transaction reverted on the request tag: the same proof, with the same seven public inputs,
+                # was sent first by another account, and its verification is the one above (request_service.VERIFIED_ELSEWHERE)
+                st.caption(f"This verification is the transaction of another account ({_md(_v.get('submitted_by'))}), which "
+                           f"sent the same proof first. The server's own transaction {_md(_own.get('tx_hash'))} reverted on "
+                           "the request tag.")
             if onchain_ui.has_explorer():
                 st.markdown(f"[View verification transaction on Etherscan]({_v['explorer_tx']})")
         else:

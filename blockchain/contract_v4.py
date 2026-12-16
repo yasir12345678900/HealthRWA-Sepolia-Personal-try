@@ -398,8 +398,9 @@ class ConsentContractV4(_Client):
 
     def leaves_at(self, block=None, from_block=0):
         '''What the two trees are made of, read at one block (the latest when `block` is None): the ConsentIssued and
-        ConsentRevoked events from `from_block` up to that block in one request, and the consent count and the two roots
-        of the contract at the same block. The number of requests does not grow with the number of tokens.
+        ConsentRevoked events from `from_block` up to that block in one request (eth_getLogs), and the consent count and
+        the two roots of the contract at the same block (three calls). The whole read is these four requests, and the
+        number of the latest block when `block` is None: it does not grow with the number of tokens.
         Returns block_number, commitments (in leaf order: the commitment of token i + 1 at index i), revoked (the revoked
         token identifiers, ascending), consent_count, consent_root and revocation_root. Raises RuntimeError when the
         events do not give the tokens 1 to consentCount exactly once each, or name a revoked token that was not issued.

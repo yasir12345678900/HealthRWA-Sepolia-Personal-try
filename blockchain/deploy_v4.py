@@ -35,7 +35,10 @@ Order of the deployments and their constructor arguments:
 After a deployment made elsewhere (Remix with MetaMask) the same command checks the four contracts and
 writes the same lines, without sending anything:
 
-    python3 -m blockchain.deploy_v4 --check --poseidon 0x.. --token 0x.. --groth16 0x.. --verifier 0x..
+    python3 -m blockchain.deploy_v4 --check --poseidon 0x.. --token 0x.. --groth16 0x.. --verifier 0x.. --deploy-block N
+
+N is the block of the deployment of ConsentSBTv4: a request reads the events of the token from that block. Without it
+(and without CONTRACT_V4_DEPLOY_BLOCK in the env file) they are read from block 0, a range many public nodes refuse.
 
 Configuration, from the environment or the env file (the environment wins):
 
@@ -230,7 +233,8 @@ def _arguments(argv):
     p.add_argument("--force", action="store_true", help="deploy although CONTRACT_V4_ADDRESS already names a contract on this chain")
     p.add_argument("--check", action="store_true", help="send nothing: check the four contracts and write their addresses")
     p.add_argument("--without-circuit-build", action="store_true",
-                   help="go on although zk/build holds no circuit build (no proof can be made on such a machine)")
+                   help="with --dry-run: go on although zk/build holds no circuit build (a deployment and --check "
+                        "still need its verification key)")
     for name in ("poseidon", "token", "groth16", "verifier"):
         p.add_argument("--" + name, default=None, help="with --check: address of this contract (default: the env file)")
     p.add_argument("--deploy-block", type=int, default=None, help="with --check: block of the token deployment, if known")
@@ -291,7 +295,22 @@ def main(argv=None, w3=None, private_key=None, gas=None):
         for name, k in ORDER:
             print("%-24s %s" % (name, to_checksum_address(addresses[k])))
         print("Owner of the token  %s%s" % (read["owner"], "" if signer else "  (no key configured: not compared with a signer)"))
-        block = args.deploy_block if args.deploy_block is not None else config.get("CONTRACT_V4_DEPLOY_BLOCK")
+        block = args.deploy_block if args.deploy_block is not None else (config.get("CONTRACT_V4_DEPLOY_BLOCK") or "").strip() or None
+        if block is not None:
+            # read as services/blockchain_service.deploy_block reads it (int); a negative value, or one that is not a
+            # number, which it would take silently as block 0, is not written
+            try:
+                block = int(block)
+            except ValueError:
+                block = -1
+            if block < 0:
+                raise DeployError("the block of the deployment of ConsentSBTv4 (--deploy-block, or CONTRACT_V4_DEPLOY_BLOCK) "
+                                  "is not a block number: give it with --deploy-block. The env file was not changed.")
+        if block is None:
+            # a request reads the events of the token from this block (services/blockchain_service.deploy_block)
+            print("Deploy block      not known: give --deploy-block <block of the deployment of ConsentSBTv4>. Without "
+                  "CONTRACT_V4_DEPLOY_BLOCK a request reads the events of the token from block 0, a range that many public "
+                  "nodes refuse")
         lines = write_env(env_file, addresses, chain_id, deploy_block=block)
         _report(env_file, lines)
         return {**{k: to_checksum_address(addresses[k]) for k in addresses}, "chain_id": chain_id, "read_back": read, "env": lines, "sent": 0}

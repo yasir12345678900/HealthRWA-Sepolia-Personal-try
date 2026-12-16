@@ -255,6 +255,23 @@ def test_each_missing_setting_stops_the_tool_with_a_plain_sentence(tool, monkeyp
     assert os.environ.get("PRIVATE_KEY") is None                      # the tool itself keeps no key
 
 
+def test_preflight_names_a_missing_or_unreadable_block_of_the_token_deployment(tool, monkeypatch):
+    """A request reads the events of ConsentSBTv4 from CONTRACT_V4_DEPLOY_BLOCK (services/blockchain_service.deploy_block),
+    and from block 0 when it is not set or not a block number: the preflight says so, and names how to set it."""
+    from services import blockchain_service as bc
+    assert tool.deploy_block_words("9663102") == tool.deploy_block_words(" 9663102 ") == "9663102"
+    for value, what in ((None, "not set"), ("  ", "not set"), ("not a block", "not a block number"),
+                        ("-3", "not a block number"), ("0", "0")):
+        words = tool.deploy_block_words(value)
+        assert words.startswith(f"{what}: a request reads the events of ConsentSBTv4 from block 0"), words
+        assert "--deploy-block" in words and "CONTRACT_V4_DEPLOY_BLOCK" in words
+    # the block the preflight names is the block the request path reads from
+    for value in ("9663102", "not a block", "-3", ""):
+        monkeypatch.setenv("CONTRACT_V4_DEPLOY_BLOCK", value)
+        said = tool.deploy_block_words(value)
+        assert bc.deploy_block() == (int(said) if said.isdigit() else 0)
+
+
 def test_child_process_of_the_test_suite_knows_neither_the_database_nor_the_chain_of_the_run(tool):
     env = {"PATH": "/usr/bin", "HOME": "/root", "HALAH_DB_PATH": "/run/app/halah_final.db", "PRIVATE_KEY": "0xkey",
            "RPC_URL": "https://node", "CONTRACT_ADDRESS": "0x1", "CONTRACT_V4_ADDRESS": "0x2", "VERIFIER_ADDRESS": "0x3",

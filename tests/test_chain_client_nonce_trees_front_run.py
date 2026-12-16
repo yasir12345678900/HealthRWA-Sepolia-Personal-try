@@ -13,7 +13,7 @@ of the request, not the proof.
    own transaction reverts on its tag. The client finds the ConsentVerified event of the copy with the same seven public
    inputs, and the request is recorded as verified with the transaction of the copy as the reference, which says so.
    A copy with other public inputs, a copy sent through another contract and a tag seen before the call (a replay)
-   are refused as before.
+   are refused as before, and so is the server's own transaction of one statement sent twice: the first is not a copy.
 
 The key of the owner is derived from a label in this file: it is a test key and holds nothing."""
 import threading
@@ -415,9 +415,13 @@ def test_copy_with_other_public_inputs_through_another_contract_or_a_replay_is_r
     replay = verifier.verify_decision(mock_proof(c, signals), signals)
     assert (replay["accepted"], replay["reason"], replay["tx_hash"]) == (False, "TAG_ALREADY_SEEN", None)
     assert c.w3.eth.block_number == blocks
-    # the server's own earlier verification is not a copy of another account, even inside the window
-    first = verifier.verify_decision(mock_proof(c, statement(c, 14)), statement(c, 14))
-    assert verifier.accepted_elsewhere(statement(c, 14), first["block_number"] - 1, first["block_number"]) is None
+    # the server's own earlier verification is not a copy of another account, even inside the window: the statement is
+    # read once, so the public inputs are those of the event and only the sender (the server's key) leaves it out
+    own = statement(c, 14)
+    first = verifier.verify_decision(mock_proof(c, own), own)
+    assert first["accepted"] is True and verifier.verifications()[-1]["t"] == own[0]
+    assert verifier.verifications()[-1]["tx_hash"] == first["tx_hash"] and first["block_number"] == verifier.verified_at_block(14)
+    assert verifier.accepted_elsewhere(own, first["block_number"] - 1, first["block_number"]) is None
     # a window that ends before the copy, or starts after it, finds nothing
     signals = statement(c, 15)
     copies = copy_first(c, monkeypatch)
@@ -427,6 +431,38 @@ def test_copy_with_other_public_inputs_through_another_contract_or_a_replay_is_r
     assert verifier.accepted_elsewhere(signals, at, at + 1) is None and verifier.accepted_elsewhere(signals, at - 2, at - 1) is None
     changed = list(signals); changed[3] = 0
     assert verifier.accepted_elsewhere(changed, at - 1, at) is None
+
+
+def test_one_statement_sent_twice_by_the_server_is_verified_once(chain, monkeypatch):
+    """A request submitted twice: two clients of the server's key send one statement with one tag. The call of each
+    passes before either transaction is mined, the first transaction is accepted and the second reverts on the tag. The
+    first is the server's own transaction, not a copy of another account, so the second is refused: one proof and one tag
+    never back two verified requests."""
+    c = chain
+    token_client(c).mint_consent(address(c, 1), commitment(c, 1))
+    signals = statement(c, 16)
+    proof = mock_proof(c, signals)
+    # the gas of the second is fixed: on a network it is estimated, and the transaction signed, before the first is mined
+    first_client, second_client = verifier_client(c), verifier_client(c, gas_limit=GAS)
+    original, sent = c.v4._sign_and_send, {}
+
+    def first_sent_while_the_second_waits(w3, account, fn, gas=None):
+        # the second request has passed its call and is about to send; the first request is sent, and mined, before it
+        if "first" not in sent:
+            sent["first"] = None                          # the first request comes through here as well, and is sent
+            sent["first"] = first_client.verify_decision(proof, signals)
+        return original(w3, account, fn, gas=gas)
+    monkeypatch.setattr(c.v4, "_sign_and_send", first_sent_while_the_second_waits)
+    second = second_client.verify_decision(proof, signals)
+    monkeypatch.setattr(c.v4, "_sign_and_send", original)
+    first = sent["first"]
+    assert first["accepted"] is True and first["reference"] == first["tx_hash"] and "own_transaction" not in first
+    assert c.w3.eth.get_transaction(first["tx_hash"])["from"] == c.w3.eth.get_transaction(second["tx_hash"])["from"] == c.signer
+    assert second["status"] == 0 and second["block_number"] > first["block_number"] == second_client.verified_at_block(16)
+    assert second["accepted"] is False and (second["reason"], second["reason_text"]) == ("REJECTED", "transaction reverted")
+    assert second["reference"] is None and second["tx_hash"] != first["tx_hash"]
+    assert "own_transaction" not in second and "submitted_by" not in second
+    assert [e["tx_hash"] for e in second_client.verifications()] == [first["tx_hash"]]
 
 
 def _consent():
@@ -497,6 +533,19 @@ def test_request_whose_verification_was_copied_first_is_recorded_as_verified_by_
     assert elsewhere["submitted_by"] == c.attacker and elsewhere["own_status"] == 0
     assert c.w3.eth.get_transaction_receipt(elsewhere["own_tx_hash"])["status"] == 0
     assert reference["reference"]["signature"] == out["request_signature"]["signature"]
+    # the verification tool (tools/verify_poc.py, check 5) accepts the record from the chain alone: the receipt of the copy
+    # went to the verifier, its event holds the public inputs of the row, and the proof read back from it verifies again
+    from database import db
+    from services import blockchain_service as bc
+    from tools import verify_poc
+    events = [e for e in db.all_rows("audit", "ts") if e.get("consent_id") == consent.consent_id]
+    consents = [r for r in db.all_rows("consents") if r["consent_id"] == consent.consent_id]
+    lines, summary = [], {}
+    assert verify_poc.verify_v4(bc.token_client(read_only=True), events, consents, bc.verifier_client(read_only=True),
+                                out=lines.append, summary=summary) is True, lines
+    (checked,) = summary["accesses"]
+    assert checked["tx_hash"] == copy_tx and checked["ok"] is True and checked["reverified"] is True, checked
+    assert any(copy_tx in line and "SUCCESS" in line and "[XX]" not in line for line in lines), lines
 
 
 def test_request_whose_tag_another_account_took_with_other_inputs_is_refused_as_before(onchain, monkeypatch):

@@ -136,6 +136,24 @@ def missing_settings(env):
     return [f"{name} is not set: {what}." for name, what in SETTINGS.items() if not (env.get(name) or "").strip()]
 
 
+def deploy_block_words(value):
+    """What the preflight says of CONTRACT_V4_DEPLOY_BLOCK, the block from which a request reads the events of
+    ConsentSBTv4 (services/blockchain_service.deploy_block). When it is not set, or is not a block number, the events are
+    read from block 0: the trees are the same (their roots are checked), but many public nodes refuse so wide a range,
+    and every request is then refused because the chain could not be read."""
+    text = (value or "").strip()
+    try:
+        block = int(text)
+    except ValueError:
+        block = None
+    if block is not None and block > 0:
+        return str(block)
+    what = "not set" if not text else ("0" if block == 0 else "not a block number")
+    return (f"{what}: a request reads the events of ConsentSBTv4 from block 0, a range that many public nodes refuse (the "
+            "request is then refused: the chain could not be read). Set CONTRACT_V4_DEPLOY_BLOCK to the block of its "
+            "deployment, for example with python3 -m blockchain.deploy_v4 --check --deploy-block <block>")
+
+
 def child_environment(env, remove=RUN_SETTINGS):
     """The environment of a child process that must not use the stores or the chain of the run (the test suite)."""
     return {name: value for name, value in env.items() if name not in remove}
@@ -2236,6 +2254,7 @@ def preflight(run, signer, stage):
     say("Owner of ConsentSBTv4", f"{read['owner']} (the configured signer)")
     say("Verification key", "zk/build matches the deployed Groth16 verifier")
     say("Tokens issued so far", read["consent_count"])
+    say("Block of the token deployment", deploy_block_words(os.environ.get("CONTRACT_V4_DEPLOY_BLOCK")))
     valid = {did: identity_service.verify_identity(did, role=role).valid
              for did, role in [(f"did:parent:{x}", "guardian") for x in "ABCDE"] + [(CLINICIAN, "doctor"), (REGISTRAR, "doctor")]}
     revoked_in_the_run = "S5-11:" in run.state["done"]

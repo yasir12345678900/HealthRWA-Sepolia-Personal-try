@@ -1134,7 +1134,21 @@ def test_deploy_check_accepts_a_correct_deployment_and_refuses_a_wrong_one(chain
     assert env.read_text().splitlines() == ["RPC_URL=http://127.0.0.1:1", "CONTRACT_V4_ADDRESS=" + s["token"], "VERIFIER_ADDRESS=" + s["verifier"],
                                             "POSEIDON_ADDRESS=" + s["poseidon"], "GROTH16_VERIFIER_ADDRESS=" + s["groth16"],
                                             "CONTRACT_V4_DEPLOY_BLOCK=7", f"CHAIN_ID={chain.chain_id}"]
+    # without the block of the token deployment the check asks for it (a request reads the events of the token from it),
+    # and a value that is not a block number stops the check before the env file is written
+    bare = tmp_path / "bare.env"
+    bare.write_text(f"CHAIN_ID={chain.chain_id}\n")
+    assert d.main(["--env-file", str(bare), "--check"] + given, w3=w3)["env"].get("CONTRACT_V4_DEPLOY_BLOCK") is None
+    assert "Deploy block      not known: give --deploy-block" in capsys.readouterr().out and "DEPLOY_BLOCK" not in bare.read_text()
+    for arguments, text in ((["--deploy-block", "-1"], f"CHAIN_ID={chain.chain_id}\n"), ([], "CONTRACT_V4_DEPLOY_BLOCK=not a block\n"),
+                            ([], "CONTRACT_V4_DEPLOY_BLOCK=²\n")):      # a digit to str.isdigit, not a number to int()
+        bad = tmp_path / "bad.env"
+        bad.write_text(text, encoding="utf-8")
+        with pytest.raises(d.DeployError, match="is not a block number: give it with --deploy-block. The env file was not changed."):
+            d.main(["--env-file", str(bad), "--check"] + arguments + given, w3=w3)
+        assert bad.read_text(encoding="utf-8") == text
     assert d.main(["--env-file", str(env), "--check"], w3=w3, private_key=chain.key)["read_back"]["owner"] == chain.signer   # from the file
+    assert "Deploy block" not in capsys.readouterr().out                                          # the file names it
     stranger = chain.Web3.keccak(text="halah issuance wiring test key that owns nothing")
     with pytest.raises(d.DeployError, match="is not the owner of ConsentSBTv4"):
         d.main(["--env-file", str(env), "--check"], w3=w3, private_key=stranger)
