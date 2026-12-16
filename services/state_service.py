@@ -6,6 +6,7 @@ Date: 2026-06-22, 2026-08-01, 2026-10-11, 2026-11-11, 2026-12-12, 2026-12-16, 20
 '''
 import os
 from datetime import datetime
+from services import chain_settings
 # guardian_approvals and threshold_met are not used below any more. They stay in this import because the interface
 # and the tools have been able to import them from this module.
 from services.access_service import (guardian_approvals, threshold_met, threshold_check, deny_codes, table_conditions,
@@ -65,8 +66,10 @@ ONCHAIN_SETTING = "CONTRACT_V4_ADDRESS"
 
 def onchain_mode():
     """ConsentSBTv4 is configured. The setting is read, not the key of the signer, so that the application, the
-    run tool and the read-only tools, which hold no key, derive the same state from the same record."""
-    return bool(os.environ.get(ONCHAIN_SETTING))
+    run tool and the read-only tools, which hold no key, derive the same state from the same record. A settings file
+    that is there and could not be read (services/chain_settings) counts as configured: a token of the local ledger is
+    then not taken for the token on chain (fail closed, decision F3)."""
+    return chain_settings.problem() is not None or bool(os.environ.get(ONCHAIN_SETTING))
 
 
 def chain_token_recorded(consent):

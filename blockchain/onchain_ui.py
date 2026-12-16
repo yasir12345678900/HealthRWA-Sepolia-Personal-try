@@ -111,8 +111,11 @@ def _no_mint_here(consent=None, audit_db=None):
     waits for a mint that this application cannot send."""
     problem = bc.configuration_problem()
     if problem:
-        st.error(f"The mint is not submitted: {markdown_text(problem)}. The consent stays PENDING_TOKEN until the "
-                 "receipt of its mint is confirmed.")
+        from services import state_service
+        # PENDING_TOKEN is the state of the consent only where the token counts once it is on chain (ConsentSBTv4)
+        st.error(f"The mint is not submitted: {markdown_text(problem)}."
+                 + (" The consent stays PENDING_TOKEN until the receipt of its mint is confirmed."
+                    if state_service.onchain_mode() else ""))
         if consent is not None and audit_db is not None:
             audit_db.log(actor_did="Blockchain", actor_role="SmartContract", action="ONCHAIN_MINT",
                          patient_did=consent.patient_did, consent_id=consent.consent_id, scope=consent.scope,

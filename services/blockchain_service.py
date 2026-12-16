@@ -19,13 +19,21 @@ was built with (chain_trees with the root, consent_tree_at).
 chain that could not be loaded, is not demo mode: the time of the chain is not read and nothing falls back to the
 server clock or to the local proof; every decision is refused and the reason is named. The error of a client that
 could not be loaded is kept and named, not swallowed. The RPC endpoint is shown and kept as its scheme and host only.
+The settings file of the repository (.env) is read here, before the clients of the chain are loaded and without web3
+(services/chain_settings): before, it was read only by blockchain/contract.py, after its imports of web3, so a client
+that could not be loaded left a chain configured in the file unseen, and the application ran as demo mode. A settings
+file that is there and cannot be read is named by configuration_problem like any other setting that cannot be used.
 '''
 import logging
 import os
 log = logging.getLogger("halah.service")
 from datetime import datetime, timedelta
 
-from services import safe_text
+from services import chain_settings, safe_text
+
+# The settings of the chain, read from the settings file of the repository before any client is loaded (decision F3):
+# a client that cannot be loaded must not leave a chain configured in the file unseen.
+chain_settings.read_once()
 
 # The error of a client of the chain that could not be loaded, kept so that a configured chain names it.
 LOAD_ERRORS = {}
@@ -63,7 +71,13 @@ def configuration_problem():
     state_service already treat the setting as on-chain mode (the derived keys are refused, a token is confirmed only
     on chain), so the request path, the time of a decision, the mint and the revoke must not fall back to the server
     clock, the local proof or the local ledger. Every caller that would act on chain refuses with this reason.
-    ConsentSBTv4 (CONTRACT_V4_ADDRESS) is the mode of the thesis design; CONTRACT_ADDRESS alone names ConsentSBTv3.'''
+    ConsentSBTv4 (CONTRACT_V4_ADDRESS) is the mode of the thesis design; CONTRACT_ADDRESS alone names ConsentSBTv3.
+    A settings file that is there and could not be read (services/chain_settings) comes first: the settings it holds
+    are unknown, so whatever the environment names, it is not taken for demo mode.'''
+    unread = chain_settings.problem()
+    if unread:
+        why = safe_text.redact(unread)
+        return f"the settings file {chain_settings.NAME} is there and could not be read ({why[:200]})"
     if os.environ.get(V4_SETTING):
         name, setting, client, loaded = "ConsentSBTv4", V4_SETTING, chain_v4, "contract_v4"
     elif os.environ.get(V3_SETTING):

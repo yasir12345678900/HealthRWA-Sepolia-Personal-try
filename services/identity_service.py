@@ -96,7 +96,7 @@ from eth_account import Account
 from eth_account.messages import encode_typed_data
 from web3 import Web3
 
-from services import commitment_service
+from services import chain_settings, commitment_service
 
 DEMO_KEY_TAG = os.environ.get("HALAH_DEMO_KEY_TAG", "HALAH-DEMO-GUARDIAN-KEY-v1")
 CHAIN_ID = int(os.environ.get("CHAIN_ID", "11155111"))
@@ -436,8 +436,10 @@ DEMO_KEYS_IN_TESTS = False
 
 def chain_configured():
     """A consent contract is configured. The setting is read and not the key of a signer, so that a process that
-    holds no key, a read-only tool or a screen, applies the same rule."""
-    return any(os.environ.get(name) for name in CHAIN_SETTINGS)
+    holds no key, a read-only tool or a screen, applies the same rule. A settings file that is there and could not be
+    read (services/chain_settings) counts as configured: the settings it holds are unknown, so the derived keys are not
+    accepted in its place (fail closed, decision F3)."""
+    return chain_settings.problem() is not None or any(os.environ.get(name) for name in CHAIN_SETTINGS)
 
 
 def demo_key_allowed():

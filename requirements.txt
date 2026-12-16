@@ -1,7 +1,7 @@
 streamlit==1.68.0
 pandas
 numpy
-web3
+web3==8.0.0
 cryptography
 boto3
 python-dateutil

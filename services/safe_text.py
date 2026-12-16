@@ -90,6 +90,14 @@ def _secret_parts(url):
     return [p for p in found if p and len(p) >= _SHORTEST_PART]
 
 
+def _endpoint_in_text(found):
+    """A URL found in a text, reduced to its endpoint. A mark of punctuation that ends the sentence after it (a colon,
+    a full stop, a comma) is a part of the text and is kept: "error at https://host: boom" stays a sentence."""
+    url = found.group(0)
+    bare = url.rstrip(".,:;!?")
+    return endpoint(bare) + url[len(bare):]
+
+
 def redact(text, *urls):
     """`text` as it may be shown or recorded. Every URL in it is reduced to its scheme and host (endpoint), and every
     part of an RPC endpoint that can hold a key is replaced by <hidden>: the endpoints given in `urls` and the one the
@@ -102,7 +110,7 @@ def redact(text, *urls):
         for form in (url, url.rstrip("/")):
             if form:
                 text = text.replace(form, endpoint(url))
-    text = _URL.sub(lambda found: endpoint(found.group(0)), text)
+    text = _URL.sub(_endpoint_in_text, text)
     parts = {part for url in configured for part in _secret_parts(url)}
     for part in sorted(parts, key=len, reverse=True):
         text = text.replace(part, HIDDEN)

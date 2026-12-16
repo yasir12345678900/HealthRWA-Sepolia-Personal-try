@@ -83,6 +83,25 @@ def test_endpoint_and_redact_keep_the_scheme_and_the_host_only(monkeypatch):
     assert safe_text.redact("plain error") == "plain error"
 
 
+def test_a_revert_reason_keeps_its_words_and_a_sentence_keeps_its_punctuation(monkeypatch):
+    """A word of the reason of a revert can equal a segment of the path of the RPC endpoint ("proof", "time"). The
+    reason is taken from the error before anything is hidden, so it is still found among the refusals the client
+    knows and the run tool compares the words the contract gave. Any other error, and a reason that names a URL, pass
+    through redact. A colon or a full stop after a URL in a text stays in the text."""
+    from web3.exceptions import ContractLogicError
+    from blockchain import contract_v4 as v4
+    from services import safe_text
+    url = f"https://sepolia.provider.invalid/proof/time/{KEY}"
+    monkeypatch.setenv("RPC_URL", url)
+    assert v4.REJECTIONS[v4.revert_reason(ContractLogicError("execution reverted: proof is not valid"))] == "PROOF_NOT_VALID"
+    assert v4.revert_reason(ContractLogicError("execution reverted: time is too old", "0x08c379a0")) == "time is too old"
+    assert v4.revert_reason(Exception(f"execution reverted: see {url}")) == "see https://sepolia.provider.invalid"
+    other = v4.revert_reason(Exception(f"connection to {url}: refused"))
+    assert _no_key(other) and other.endswith("https://sepolia.provider.invalid: refused")
+    assert safe_text.redact(f"error at https://node.invalid/v3/{KEY}: boom.") == "error at https://node.invalid: boom."
+    assert safe_text.redact(f"see https://node.invalid:8545/v3/{KEY}.") == "see https://node.invalid:8545."
+
+
 @pytest.mark.parametrize("answer", ["401 Unauthorized", "connection refused"])
 def test_a_keyed_endpoint_never_reaches_the_ledger_the_database_the_log_or_the_evidence(answer, refusing_endpoint, monkeypatch,
                                                                                          tmp_path, caplog):

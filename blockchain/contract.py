@@ -13,10 +13,18 @@ and produce Etherscan links. Configuration comes ONLY from the environment
 
 Never commit real keys. mintConsent() is onlyOwner, so the signer must be the
 account that deployed the contract.
+2026-12-17 (decision F3): the .env file of the repository is read by services/chain_settings
+before web3 is imported, once in a process; a .env found elsewhere is still read below.
 '''
 import logging
 import os
 import json
+
+# The settings file of the repository is read first, once in a process and without web3 (services/chain_settings,
+# decision F3), so that an import below that fails does not leave a chain configured in the file unseen.
+from services import chain_settings
+chain_settings.read_once()
+
 from dotenv import load_dotenv
 from web3 import Web3
 from web3.logs import DISCARD

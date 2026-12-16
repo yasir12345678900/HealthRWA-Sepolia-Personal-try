@@ -159,10 +159,16 @@ def proof_to_calldata(proof):
 
 def revert_reason(error):
     '''The reason string of a reverted call ("execution reverted: <reason>" on both chains). Any other error is
-    returned as its text without the RPC endpoint (services/safe_text.redact).'''
-    text = redact(getattr(error, "message", None) or error)
+    returned as its text without the RPC endpoint (services/safe_text.redact).
+    The reason is the string of the contract and is taken before anything is hidden: a word of it can equal a part of
+    the path of the RPC endpoint ("proof", "owner", "time"), which redact would hide, and the reason would then not be
+    found in REJECTIONS. A reason that names a URL is still passed through redact.'''
+    text = str(getattr(error, "message", None) or error)
     marker = "execution reverted:"
-    return text.split(marker, 1)[1].strip() if marker in text else text.strip()
+    if marker in text:
+        reason = text.split(marker, 1)[1].strip()
+        return redact(reason) if "://" in reason else reason
+    return redact(text).strip()
 
 
 def _sign_and_send(w3, account, fn, gas=None):

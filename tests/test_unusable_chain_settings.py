@@ -5,8 +5,15 @@ its place as the import leaves it). identity_service and state_service read the 
 so blockchain_service must not take it as demo mode: the time of a decision is not the server clock, an allowed
 request does not get the local placeholder proof, the mint and the revoke are not left to the local ledger, and each
 refusal names its reason and is recorded in the audit ledger. The older contract (CONTRACT_ADDRESS) follows the same
-rule. No chain is contacted: nothing here has a node behind it."""
+rule. No chain is contacted: nothing here has a node behind it.
+The settings are normally in the .env file of the repository, where the deployment command writes them. That file is
+read before any client of the chain is loaded and without web3 (services/chain_settings), so a client that cannot be
+loaded does not leave a chain configured in the file unseen; a settings file that is there and cannot be read is a
+setting that cannot be used. The last tests start a fresh interpreter with the settings in a file of the test only."""
+import json
 import os
+import subprocess
+import sys
 from datetime import datetime
 import pytest
 from request_signing import sign, sign_steps
@@ -122,6 +129,24 @@ def test_the_mint_is_refused_with_its_reason_and_recorded(monkeypatch):
     assert onchain_ui.render_anchor_again(c, audit_db, consent_db) is None and len(_rows(c.consent_id, "ONCHAIN_MINT")) == 2
 
 
+@pytest.mark.parametrize("setting", ["CONTRACT_V4_ADDRESS", "CONTRACT_ADDRESS"])
+def test_the_refused_mint_names_pending_token_only_where_a_token_counts_once_it_is_on_chain(setting, monkeypatch):
+    """With ConsentSBTv4 a consent is PENDING_TOKEN until its mint is confirmed, and the screen says so. With
+    ConsentSBTv3 the local token counts (state_service.onchain_mode is False), so the refusal does not name a state the
+    consent is not in. Both are refused with the reason and recorded."""
+    from blockchain import onchain_ui
+    from database import audit_db
+    shown = []
+    monkeypatch.setattr(onchain_ui.st, "error", shown.append)
+    c = _consent()
+    monkeypatch.setenv(setting, ADDRESS)
+    assert onchain_ui._no_mint_here(c, audit_db) is True
+    (row,) = _rows(c.consent_id, "ONCHAIN_MINT")
+    assert row["result"] == "FAILED" and row["metadata"]["submitted"] is False
+    assert len(shown) == 1 and shown[0].startswith("The mint is not submitted: ")
+    assert ("stays PENDING_TOKEN" in shown[0]) is (setting == "CONTRACT_V4_ADDRESS")
+
+
 @pytest.fixture()
 def patient(guardian_of):
     """A patient of the source record, whose consents the Patient screen lists, with the demonstration guardians."""
@@ -139,6 +164,7 @@ def test_patient_screen_refuses_and_a_revocation_keeps_the_link_until_the_token_
     from blockchain import onchain_ui
     from database import consent_db
     from services import blockchain_service as bc, revocation_service, time_source
+    from services.safe_text import markdown_text
     c = _on_chain(_consent(patient=patient))
     no_key(monkeypatch)
     problem = bc.configuration_problem()
@@ -146,7 +172,8 @@ def test_patient_screen_refuses_and_a_revocation_keeps_the_link_until_the_token_
     try:
         at = app_test.from_file(os.path.join(ROOT, "app.py"), default_timeout=120).run()
         [s for s in at.selectbox if s.label == "Patient DID (Identity Pointer)"][0].set_value(patient).run()
-        assert any(e.value.startswith(f"The time of the chain could not be read (the on-chain mode cannot be used: {problem})")
+        reason = markdown_text(f"the on-chain mode cannot be used: {problem}")          # drawn as text
+        assert any(e.value.startswith(f"The time of the chain could not be read ({reason})")
                    for e in at.error)
         assert any(e.value.startswith("On-chain mode cannot be used: ") for e in at.sidebar.error)
         assert not [b for b in at.button if b.key == f"rv_{c.consent_id}"]
@@ -193,3 +220,174 @@ def test_demo_mode_and_complete_settings_have_no_problem(monkeypatch):
     monkeypatch.setattr(bc, "chain_v4", None)
     monkeypatch.setitem(bc.LOAD_ERRORS, "contract_v4", "OSError: no answer from https://node.invalid/v3/made-up-key-0123")
     assert "made-up-key" not in bc.configuration_problem() and "https://node.invalid" in bc.configuration_problem()
+
+
+# ---- the settings in the settings file (.env), read before the clients of the chain are loaded ---------------------------
+
+@pytest.fixture()
+def settings_read(monkeypatch):
+    """services/chain_settings for one test: its record of the last read is the test's own, and the names that a
+    settings file of the test sets are taken out of the environment again after the test."""
+    from services import chain_settings
+    monkeypatch.setattr(chain_settings, "_STATE", {"read": True, "problem": None})
+    for name in ("HALAH_SETTINGS_PROBE", "HALAH_SETTINGS_GIVEN"):
+        monkeypatch.setenv(name, "")
+        monkeypatch.delenv(name)                       # recorded, so that a value read from a file is removed after
+    return chain_settings
+
+
+def test_a_settings_file_is_read_without_overriding_the_environment(settings_read, tmp_path, monkeypatch):
+    path = tmp_path / ".env"
+    path.write_text("HALAH_SETTINGS_PROBE=from-the-file\nHALAH_SETTINGS_GIVEN=from-the-file\n", encoding="utf-8")
+    monkeypatch.setenv("HALAH_SETTINGS_GIVEN", "given to the process")
+    assert settings_read.read(str(path)) is None and settings_read.problem() is None
+    assert os.environ["HALAH_SETTINGS_PROBE"] == "from-the-file"
+    assert os.environ["HALAH_SETTINGS_GIVEN"] == "given to the process"
+    assert settings_read.read(str(tmp_path / "no_such_file")) is None        # no file is no problem
+
+
+def _unreadable(kind, tmp_path, monkeypatch):
+    """A settings file that is there and cannot be read, in one of four ways. Returns its path."""
+    path = tmp_path / ".env"
+    if kind == "python-dotenv not installed":
+        path.write_text(f"CONTRACT_V4_ADDRESS={ADDRESS}\n", encoding="utf-8")
+        monkeypatch.setitem(sys.modules, "dotenv", None)
+    elif kind == "not text in UTF-8":
+        path.write_bytes(b"PRIVATE_KEY=0x\xff\xfe" + b"22" * 31 + b"\n")
+    elif kind == "a folder":
+        path.mkdir()
+    else:                                                                   # a link that leads nowhere
+        path.symlink_to(tmp_path / "moved_away")
+    return path
+
+
+UNREADABLE = {"python-dotenv not installed": "ModuleNotFoundError: import of dotenv halted; None in sys.modules",
+              "not text in UTF-8": "UnicodeDecodeError: it is not text in UTF-8",
+              "a folder": "it is not a file that can be read",
+              "a link that leads nowhere": "it is not a file that can be read"}
+
+
+@pytest.mark.parametrize("kind", UNREADABLE)
+def test_a_settings_file_that_cannot_be_read_is_not_demo_mode(kind, settings_read, tmp_path, monkeypatch):
+    """No chain setting is in the environment, and the settings file is there and cannot be read: what it holds is
+    unknown, so the application takes the chain as configured and refuses every decision with the reason. The derived
+    keys are refused, a token of the local ledger is not taken for the token on chain, the time of the chain is not
+    replaced by the server clock and the sidebar names the reason. No value of the file is named."""
+    from services import blockchain_service as bc, identity_service as ids, request_service, state_service, time_source
+    monkeypatch.setattr(ids, "DEMO_KEYS_IN_TESTS", False)
+    assert ids.demo_key_allowed() and not state_service.onchain_mode()      # demo mode before the file is read
+    reason = settings_read.read(str(_unreadable(kind, tmp_path, monkeypatch)))
+    assert reason == UNREADABLE[kind] and "22" * 4 not in reason
+    problem = bc.configuration_problem()
+    assert problem == f"the settings file .env is there and could not be read ({reason})"
+    assert ids.chain_configured() and not ids.demo_key_allowed() and state_service.onchain_mode()
+    with pytest.raises(time_source.TimeSourceError, match="the on-chain mode cannot be used: the settings file"):
+        bc.chain_time()
+    assert bc.chain_status() == {"mode": "onchain", "error": problem, "unusable": True}
+    c = _on_chain(_consent())
+    out = request_service.submit_request(c, CLINICIAN, ["Observation"], "Treatment", source=_source)
+    assert (out["outcome"], out["deny_code"]) == ("DENIED", "RECORD-INVALID")
+    (row,) = _rows(c.consent_id, "DATA_ACCESS")
+    assert row["metadata"]["reason"] == f"the time of the chain could not be read: the on-chain mode cannot be used: {problem}"
+
+
+# A fresh interpreter, as `streamlit run app.py` starts one: the settings are only in a settings file of the test, put in
+# place of the .env file of the repository before the first service is loaded, and the clients of the chain cannot be
+# loaded. "web3.logs": a release of web3 whose web3.Web3 imports and whose web3.logs does not (the clients import it
+# before they read anything). "python-dotenv": python-dotenv is not installed (the clients import it first as well).
+# "complete": both load, the control. Nothing here opens a connection: RPC_URL and every proxy name a closed local port.
+FRESH_PROCESS = r"""
+import json, os, sys
+repository, settings, broken = sys.argv[1:4]
+sys.path.insert(0, repository)
+if broken == "web3.logs":
+    import web3
+    sys.modules["web3.logs"] = None
+elif broken == "python-dotenv":
+    sys.modules["dotenv"] = None
+from services import chain_settings
+chain_settings.SETTINGS_FILE = settings
+from services import blockchain_service as bc, identity_service as ids, state_service
+out = {"load_errors": sorted(bc.LOAD_ERRORS), "problem": bc.configuration_problem(), "v4_enabled": bc.v4_enabled(),
+       "chain_configured": ids.chain_configured(), "demo_keys": ids.demo_key_allowed(),
+       "onchain_mode": state_service.onchain_mode(), "in_environment": "CONTRACT_V4_ADDRESS" in os.environ}
+if broken != "complete":
+    from datetime import datetime, timedelta
+    from database import audit_db, consent_db
+    from services import commitment_service, request_service, time_source
+    from services.consent_service import create_consent
+    try:
+        bc.chain_time()
+        out["time"] = "read"
+    except time_source.TimeSourceError as error:
+        out["time"] = str(error)
+    out["status"] = bc.chain_status()
+    c = create_consent("did:patient:x", "did:hospital:001", ["did:parent:A", "did:parent:B"], ["Observation"],
+                       "Treatment", (datetime.now() - timedelta(days=1)).isoformat(),
+                       (datetime.now() + timedelta(days=30)).isoformat(), threshold=2, context="AU")
+    commitment_service.commit_consent(c)
+    c.token_id, c.token_address = "SBT-7", "0x" + "5a" * 20
+    consent_db.save(c)
+    signature, _address = ids.sign_consent_v2("did:parent:A", c.consent_id, c.commitment)
+    out["demo_approval_verified"] = ids.verify_signature_v2("did:parent:A", c.consent_id, c.commitment, signature)
+    answer = request_service.submit_request(c, "did:hospital:001", ["Observation"], "Treatment",
+                                            source=lambda patient, scope: {m: [{"module": m}] for m in scope})
+    out["outcome"] = [answer["outcome"], answer["deny_code"], answer["time_source"]]
+    out["rows"] = [[e["action"], e["result"], e["metadata"].get("reason")] for e in audit_db.get()
+                   if e["consent_id"] == c.consent_id]
+print("RESULT " + json.dumps(out))
+"""
+
+BROKEN = {"web3.logs": "ConsentSBTv4 is configured (CONTRACT_V4_ADDRESS) and its client could not be loaded "
+                       "(ModuleNotFoundError: import of web3.logs halted; None in sys.modules)",
+          "python-dotenv": "the settings file .env is there and could not be read (ModuleNotFoundError: import of "
+                           "dotenv halted; None in sys.modules)"}
+
+
+def _fresh_process(broken, tmp_path):
+    from conftest import CHAIN_SETTINGS
+    settings = tmp_path / "settings.env"
+    settings.write_text(f"CONTRACT_V4_ADDRESS={ADDRESS}\nVERIFIER_ADDRESS={'0x' + '33' * 20}\nPRIVATE_KEY={MADE_UP_KEY}\n",
+                        encoding="utf-8")
+    env = {k: v for k, v in os.environ.items() if k not in CHAIN_SETTINGS and k != "PYTHON_DOTENV_DISABLED"}
+    # a setting the file does not hold is set, and empty: no other .env file of the machine fills it
+    env.update({name: "" for name in CHAIN_SETTINGS + ("SEPOLIA_RPC_URL",)
+                if name not in ("CONTRACT_V4_ADDRESS", "VERIFIER_ADDRESS", "PRIVATE_KEY")})
+    env.update(RPC_URL="http://127.0.0.1:9", CHAIN_ID="11155111", CONTRACT_VERSION="2", HALAH_DB_PATH=str(tmp_path / "halah.db"), HALAH_VAULT_PATH=":memory:",
+               HALAH_KEYSTORE_PATH=":memory:", HALAH_STATUS_LIST_PATH=str(tmp_path / "credential_status.json"),
+               PYTHONDONTWRITEBYTECODE="1")
+    for name in ("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "http_proxy", "https_proxy", "all_proxy"):
+        env[name] = "http://127.0.0.1:9"
+    for name in ("NO_PROXY", "no_proxy"):
+        env.pop(name, None)
+    done = subprocess.run([sys.executable, "-c", FRESH_PROCESS, ROOT, str(settings), broken], cwd=tmp_path, env=env,
+                          capture_output=True, text=True, timeout=300)
+    lines = [line for line in done.stdout.splitlines() if line.startswith("RESULT ")]
+    assert done.returncode == 0 and lines, done.stderr[-3000:]
+    return json.loads(lines[-1][len("RESULT "):])
+
+
+@pytest.mark.parametrize("broken", BROKEN)
+def test_settings_in_the_file_and_a_client_that_cannot_be_loaded_fail_closed(broken, tmp_path):
+    """The case of the review: CONTRACT_V4_ADDRESS, VERIFIER_ADDRESS and PRIVATE_KEY only in the settings file, and
+    the clients of the chain that read it before could not be loaded. Before, the file was never read, and the
+    application ran as demo mode (no problem named, the derived keys accepted, the server clock, "Demo mode")."""
+    out = _fresh_process(broken, tmp_path)
+    problem = BROKEN[broken]
+    assert out["load_errors"] == ["contract", "contract_v4"] and out["problem"] == problem
+    assert out["in_environment"] is (broken == "web3.logs")             # read without web3, when it can be read
+    assert out["chain_configured"] and not out["demo_keys"] and out["onchain_mode"] and not out["v4_enabled"]
+    assert out["time"] == f"the on-chain mode cannot be used: {problem}"
+    assert out["status"] == {"mode": "onchain", "error": problem, "unusable": True}
+    assert out["demo_approval_verified"] is False                       # the derived key is refused
+    assert out["outcome"] == ["DENIED", "RECORD-INVALID", "unavailable"]
+    assert out["rows"] == [["DATA_ACCESS", "DENIED",
+                            f"the time of the chain could not be read: the on-chain mode cannot be used: {problem}"]]
+
+
+def test_settings_in_the_file_with_clients_that_load_are_the_on_chain_mode(tmp_path):
+    """The control: the same settings file with clients that load is the on-chain mode, not refused by the rule. No
+    connection is opened (the time of the chain is not read here)."""
+    out = _fresh_process("complete", tmp_path)
+    assert out["load_errors"] == [] and out["problem"] is None and out["v4_enabled"] and out["in_environment"]
+    assert out["chain_configured"] and not out["demo_keys"] and out["onchain_mode"]

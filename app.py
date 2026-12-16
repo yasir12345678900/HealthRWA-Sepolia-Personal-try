@@ -203,11 +203,18 @@ def _onchain_revoke(_c):
             _c.token_id, _c.token_address = f"SBT-{_found[0]}", _found[1]
             consent_db.update(_c)
         elif _found:
-            anchor_service.reconcile(_c, audit_db, consent_db)       # a mint that no job recorded is recorded now
+            try:
+                anchor_service.reconcile(_c, audit_db, consent_db)   # a mint that no job recorded is recorded now
+            except Exception as _e:                                  # the error of the chain without the RPC endpoint
+                return _revoke_not_possible("the token found on chain for this consent could not be recorded "
+                                            f"({safe_text.redact(_e)[:120]})")
         if bc.has_chain_token(_c):
             return bc.revoke_onchain
         if _running:
             return _revoke_not_possible("the mint of this consent is not confirmed on chain yet")
+        if _found:
+            # fail closed: a token of this consent is on chain and the record does not name it, so it is not left valid
+            return _revoke_not_possible("the token found on chain for this consent could not be recorded")
     if bc.onchain_enabled() and not bc.v4_enabled() and _t.startswith("SBT-") and _t[4:].isdigit():
         return lambda _old: bc.revoke(int(str(_old.token_id)[4:]))
     return revocation_service.NO_CHAIN
@@ -239,7 +246,7 @@ def _revocation_notes(_r):
         if onchain_ui.has_explorer():
             _notes.append(("markdown", f"[View revoke transaction on Etherscan]({bc.explorer_tx(_oc['tx_hash'])})"))
     elif _oc["status"] in ("FAILED", "NOT_SUBMITTED"):
-        _notes.append(("warning", f"Local revoke recorded; on-chain revoke failed: {_oc.get('error')}"))
+        _notes.append(("warning", f"Local revoke recorded; on-chain revoke failed: {safe_text.markdown_text(_oc.get('error'))}"))
     elif _oc["status"] == "NOT_APPLICABLE" and _r.get("result") == "REVOKED":
         _notes.append(("success", "Consent revoked (local ledger)."))
     _notes.append(("info", f"Consent-bound copy deleted: {', '.join(_sh['modules_deleted']) or 'no copy was held'}. "
@@ -407,7 +414,7 @@ if role == "Patient":
         # mode. With a chain configured there is no fall-back to the server clock: the creation is refused.
         _ct, _ct_error = request_service.decision_time()
         if _ct is None:
-            st.error(f"The time of the chain could not be read ({_ct_error}). "
+            st.error(f"The time of the chain could not be read ({safe_text.markdown_text(_ct_error)}). "
                      "In on-chain mode the server clock is not used, so the consent cannot be created now.")
             st.stop()
         # Validate the authorised clinician D and the guardian set G (Algorithm 1, lines 5-6) with Algorithm 5.1:
@@ -515,7 +522,7 @@ if role == "Patient":
     # the server clock in demo mode. With a chain configured there is no fall-back to the server clock.
     _pt, _pt_error = request_service.decision_time() if _mine else (None, None)
     if _mine and _pt is None:
-        st.error(f"The time of the chain could not be read ({_pt_error}). In on-chain mode the server clock is not used, "
+        st.error(f"The time of the chain could not be read ({safe_text.markdown_text(_pt_error)}). In on-chain mode the server clock is not used, "
                  "so no consent can be revoked or taken over until the chain can be read.")
     for _c in _mine:
         # the state at the trusted time. lifecycle_state changes nothing in the record
@@ -656,7 +663,7 @@ if role == "Guardian":
                     elif _res["status"] == "none":
                         st.info("No matching mint found on-chain for this consent.")
                 except Exception as _e:
-                    st.warning(f"Sync failed: {safe_text.redact(_e)}")      # without the RPC endpoint
+                    st.warning(f"Sync failed: {safe_text.markdown_text(safe_text.redact(_e))}")   # without the RPC endpoint
             if _resubmit and _c2.button(f"Anchor on {onchain_ui.network_label()} now (background)", type="primary", key=f"anchor_{consent.consent_id}"):
                 # a mint submitted again: the chain is asked first for the token of the commitment (decision D9)
                 onchain_ui.render_anchor_again(consent, audit_db, consent_db)
@@ -668,7 +675,7 @@ if role == "Guardian":
                 st.info("Anchoring in progress - refresh in ~30 s.")
             elif _j and _j.get("status") == "failed":
                 # a raised, reverted or missing receipt: the failure is in the ledger and the consent stays pending
-                st.warning(f"The last mint of this consent was not confirmed: {_j.get('error')}.")
+                st.warning(f"The last mint of this consent was not confirmed: {safe_text.markdown_text(_j.get('error'))}.")
         did = st.selectbox("Select Your Guardian DID Identity", consent.guardian_dids)
 
         # Decisions D3 and SEC1: with a chain configured a guardian signs with its wallet and is named by the did:key
@@ -722,7 +729,7 @@ if role == "Guardian":
                 st.stop()                  # refused above, with its reason: nothing is signed, verified or recorded
             # With a chain configured there is no fall-back to the server clock: nothing is signed or recorded.
             if _gt is None:
-                st.error(f"The time of the chain could not be read ({_gt_error}). "
+                st.error(f"The time of the chain could not be read ({safe_text.markdown_text(_gt_error)}). "
                          "In on-chain mode the server clock is not used, so the approval cannot be accepted now.")
                 st.stop()
             # An approval is not added to a revoked consent: nothing is signed, committed or recorded.
@@ -1045,7 +1052,7 @@ if role == "Clinician":
             # mode. With a chain configured there is no fall-back to the server clock: a request is refused.
             _t, _t_error = request_service.decision_time()
             if _t is None:
-                st.error(f"The time of the chain could not be read ({_t_error}). "
+                st.error(f"The time of the chain could not be read ({safe_text.markdown_text(_t_error)}). "
                          "In on-chain mode the server clock is not used, so the request is refused.")
                 if st.button("Request Data Access", type="primary", key="request_no_time"):
                     _show_request_outcome(request_service.submit_request(consent, requester, [], "", None))
@@ -1193,7 +1200,7 @@ if role == "Clinician":
                     _prepared = request_service.prepare_request(consent, requester, scope, _req_purpose, time=_t, identity=_rid)
                 except Exception as error:
                     _prepared = None
-                    st.error(f"The request could not be prepared: {safe_text.redact(error)[:200]}")
+                    st.error(f"The request could not be prepared: {safe_text.markdown_text(safe_text.redact(error)[:200])}")
                 st.session_state["prepared_request"] = _prepared
             _signature = None
             if _prepared is None:

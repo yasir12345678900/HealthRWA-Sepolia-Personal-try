@@ -597,6 +597,38 @@ def test_revoke_of_a_consent_whose_mint_no_job_recorded_records_the_mint_and_rev
     assert not _rows(other.consent_id, "ONCHAIN_REVOKE")
 
 
+@pytest.mark.parametrize("failure, index", [("raised", 18), ("not recorded", 19)])
+def test_a_mint_on_chain_that_cannot_be_recorded_keeps_the_on_chain_revoke_pending(failure, index, app_test, onchain,
+                                                                                    monkeypatch, patients):
+    """The mint of the consent is on chain and the record does not name it, and it cannot be recorded now: the chain
+    fails while it is asked again for the token (raised), or no longer answers with it (not recorded). The on-chain
+    step fails with the reason and stays pending, and the link to the token is kept: the revocation is not completed
+    in the local ledger while the token stays valid on chain (fail closed). The error of the chain is shown and
+    recorded without the path of its endpoint, where a provider keeps its key."""
+    from services import anchor_service, blockchain_service as bc, revocation_service
+    from services.safe_text import markdown_text
+    key = "made-up-key-0123456789abcdef"
+    c = _consent(patients[index], majority_in=3000)                   # the local token, and no anchoring job
+    address, _ = bc.chain_v4.derive_consent_address(c.patient_did, c.consent_id)
+    sent = bc.token_client().mint_consent(address, c.commitment)      # the mint is on chain, the record does not know it
+
+    def unrecorded(consent, audit_db, consent_db):
+        if failure == "raised":
+            raise RuntimeError(f"Max retries exceeded with url: https://provider.invalid/v3/{key}")
+        return {"status": "none"}
+    monkeypatch.setattr(anchor_service, "reconcile", unrecorded)
+    at = _click(_guardian_screen(app_test, c.consent_id, "did:parent:A"), "Revoke Consent (as guardian)")
+    reason = "the token found on chain for this consent could not be recorded" + (
+        " (Max retries exceeded with url: https://provider.invalid)" if failure == "raised" else "")
+    assert any(w.value == "Local revoke recorded; on-chain revoke failed: " + markdown_text(reason) for w in at.warning)
+    assert not any(s.value == "Consent revoked (local ledger)." for s in at.success)
+    m = _rows(c.consent_id, "REVOKE_CONSENT")[-1]["metadata"]
+    assert m["onchain"]["status"] == "FAILED" and m["onchain"]["error"] == reason and m["complete"] is False
+    assert revocation_service.pending_steps(c.consent_id) == ["onchain_revoke", "link_deletion"]
+    assert _stored(c.consent_id)["revoked"] and onchain.token.check_valid(sent["token_id"]) is True
+    assert key not in str(_rows(c.consent_id)) and key not in _page_text(at)
+
+
 def test_no_consent_is_revoked_or_taken_over_while_the_time_of_the_chain_cannot_be_read(app_test, onchain, monkeypatch, patients):
     from services import blockchain_service as bc
     patient = patients[7]
@@ -611,7 +643,7 @@ def test_no_consent_is_revoked_or_taken_over_while_the_time_of_the_chain_cannot_
                     raise ConnectionError("the node does not answer")
     monkeypatch.setattr(bc, "token_client", lambda read_only=False: Down())
     at = _patient_screen(app_test, patient)
-    assert any(e.value.startswith("The time of the chain could not be read (provider failed: the node does not answer). "
+    assert any(e.value.startswith("The time of the chain could not be read (provider failed\\: the node does not answer). "
                                   "In on-chain mode the server clock is not used") for e in at.error)
     assert not {f"rv_{c.consent_id}", f"tr_{c.consent_id}"} & {b.key for b in at.button}
     at = _guardian_screen(app_test, c.consent_id)

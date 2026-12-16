@@ -366,7 +366,7 @@ def test_request_is_refused_and_recorded_when_the_time_of_the_chain_cannot_be_re
     with pytest.raises(time_source.TimeSourceError):                  # no fall-back to the server clock
         bc.chain_time()
     at = _clinician_screen(app_test, c.consent_id)
-    assert any(e.value == "The time of the chain could not be read (provider failed: the node does not answer). "
+    assert any(e.value == "The time of the chain could not be read (provider failed\\: the node does not answer). "
                "In on-chain mode the server clock is not used, so the request is refused." for e in at.error)
     assert [b.label for b in at.button] == ["Request Data Access"] and not at.table     # nothing is evaluated
     assert not any(s.value == "Request Patient Data" for s in at.subheader)
@@ -449,7 +449,7 @@ def test_no_approval_and_no_consent_is_recorded_while_the_time_of_the_chain_cann
                     raise ConnectionError("the node does not answer")
     c = _consent(approvals=[], token=False)
     monkeypatch.setattr(bc, "token_client", lambda read_only=False: Down())
-    cannot = "The time of the chain could not be read (provider failed: the node does not answer). In on-chain mode the server clock is not used, "
+    cannot = "The time of the chain could not be read (provider failed\\: the node does not answer). In on-chain mode the server clock is not used, "
     at = _approve(_guardian_screen(app_test, c.consent_id), "did:parent:A")
     assert [e.value for e in at.error] == [cannot + "so the approval cannot be accepted now."]
     assert not any("Multi-sig" in s.value for s in at.success)

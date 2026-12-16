@@ -810,6 +810,7 @@ def test_failed_mint_leaves_the_consent_pending_and_anchor_now_looks_on_chain_be
     from web3.exceptions import TimeExhausted
     from database import audit_db, consent_db
     from services import anchor_service, blockchain_service as bc, state_service
+    from services.safe_text import markdown_text                   # the text of the error is drawn as text
     c = _approved_locally()
     mint, owner, wait = bc.mint_consent, bc.token_client, onchain.w3.eth.wait_for_transaction_receipt
     if failure == "raised":
@@ -846,7 +847,7 @@ def test_failed_mint_leaves_the_consent_pending_and_anchor_now_looks_on_chain_be
     at = _guardian_screen(app_test, c.consent_id)
     assert any(i.value == f"Found consent for Patient: `{PATIENT}` (state: PENDING_TOKEN)" for i in at.info)
     assert any("reached but NOT anchored" in w.value and "stays PENDING_TOKEN" in w.value for w in at.warning)
-    assert any(w.value == f"The last mint of this consent was not confirmed: {job['error']}." for w in at.warning)
+    assert any(w.value == f"The last mint of this consent was not confirmed: {markdown_text(job['error'])}." for w in at.warning)
     monkeypatch.setattr(bc, "mint_consent", mint)                    # the endpoint answers again
     monkeypatch.setattr(bc, "token_client", owner)
     monkeypatch.setattr(onchain.w3.eth, "wait_for_transaction_receipt", wait)
