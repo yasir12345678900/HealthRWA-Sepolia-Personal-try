@@ -51,6 +51,7 @@ from web3 import Web3
 
 from blockchain import contract_v4 as v4
 from blockchain.contract import DEFAULT_RPC, SEPOLIA_CHAIN_ID, explorer_address, explorer_tx
+from services.safe_text import redact      # the error of the chain is printed and kept without the RPC endpoint
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ENV_FILE = os.path.join(ROOT, ".env")
@@ -144,7 +145,7 @@ def check_deployment(w3, addresses, signer=None, key_constants=None):
                "proof_verifier": verifier.functions.proofVerifier().call(),
                "consent_token": verifier.functions.consentToken().call()}
     except Exception as e:
-        raise DeployError("the contracts did not answer as ConsentSBTv4 and ConsentDecisionVerifier do: %s" % str(e)[:200]) from None
+        raise DeployError("the contracts did not answer as ConsentSBTv4 and ConsentDecisionVerifier do: %s" % redact(e)[:200]) from None
     if out["hasher"] != a["poseidon"]:
         raise DeployError("ConsentSBTv4 uses another Poseidon contract (%s)" % out["hasher"])
     if out["proof_verifier"] != a["groth16"]:
@@ -222,7 +223,7 @@ def main(argv=None, w3=None, private_key=None, gas=None):
     try:
         chain_id = w3.eth.chain_id
     except Exception as e:
-        raise DeployError("the chain could not be reached (RPC_URL): %s" % str(e)[:200]) from None
+        raise DeployError("the chain could not be reached (RPC_URL): %s" % redact(e, config.get("RPC_URL"))[:200]) from None
     expected = int(config.get("CHAIN_ID") or SEPOLIA_CHAIN_ID)
     network = "Sepolia" if chain_id == SEPOLIA_CHAIN_ID else "not Sepolia"
     if chain_id != expected:
@@ -290,7 +291,7 @@ def main(argv=None, w3=None, private_key=None, gas=None):
             except Exception as e:
                 done = ", ".join("%s %s" % (n, out[x]) for n, x in ORDER if x in out) or "none"
                 raise DeployError("the deployment of %s failed: %s. Deployed before it: %s. The env file was not changed."
-                                  % (name, str(e)[:200], done)) from None
+                                  % (name, redact(e, config.get("RPC_URL"))[:200], done)) from None
             tx = Web3.to_hex(rc["transactionHash"])
             receipts[k] = {"tx_hash": tx, "block_number": int(rc["blockNumber"]), "gas_used": int(rc["gasUsed"])}
             say("%-24s %s  tx %s  block %s  gas %s" % (name, out[k], tx, receipts[k]["block_number"], format(receipts[k]["gas_used"], ",")))

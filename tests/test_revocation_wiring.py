@@ -408,7 +408,9 @@ def test_clinician_screen_shows_the_withdrawal_notice_to_the_recipient_only(app_
     box = [e for e in at.expander if e.label == f"Withdrawal notices for this clinician ({before + 1})"]
     assert len(box) == 1
     lines = [m.value for m in box[0].markdown]
-    assert any(line.startswith(f"Consent `{c.consent_id}` - withdrawn at ") and
+    # the fields of the notice come from E and are drawn as text (services/safe_text.markdown_text), not in a code span
+    from services.safe_text import markdown_text
+    assert any(line.startswith(f"Consent {markdown_text(c.consent_id)} - withdrawn at ") and
                line.endswith(" - modules received: Medication - releases: 1") for line in lines)
     assert any("has been withdrawn" in x.value and "is not recalled by this system" in x.value for x in box[0].caption)
     # a clinician who received nothing under the consent has no notice of it

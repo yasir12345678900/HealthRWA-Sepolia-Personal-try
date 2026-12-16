@@ -48,7 +48,7 @@ from datetime import date, datetime
 from models.consent import Consent
 from services import commitment_service as cs
 from services import identity_service as ids
-from services import trigger_service
+from services import safe_text, trigger_service
 from services.access_service import (COUNT_COMMITMENT_NOT_CURRENT, COUNT_APPROVAL_NOT_VERIFIED, APPROVAL_REJECTED,
                                      threshold_check)
 from services.state_service import lifecycle_state
@@ -380,12 +380,13 @@ def execute_transition(consent, mint, revoke, now=None, successor=None, signatur
                 if _failed(receipt):
                     raise RuntimeError("the revoke transaction failed")
             except Exception as error:
+                error = safe_text.redact(error)[:300]                   # the error of the chain without the RPC endpoint
                 log(actor_did="Blockchain", actor_role="SmartContract", action="ONCHAIN_REVOKE", patient_did=patient,
                     consent_id=consent.consent_id, result="FAILED",
-                    metadata={"token_id": consent.token_id, "error": str(error)[:300],
+                    metadata={"token_id": consent.token_id, "error": error,
                               "capacity_transition": base["transition_id"]})
-                record(REVOKE_PENDING, reason=REVOKE_FAILED, error=str(error)[:300], **linked)
-                return outcome(REVOKE_PENDING, REVOKE_FAILED, successor=new, mint=mint_receipt, error=str(error)[:300])
+                record(REVOKE_PENDING, reason=REVOKE_FAILED, error=error, **linked)
+                return outcome(REVOKE_PENDING, REVOKE_FAILED, successor=new, mint=mint_receipt, error=error)
             if _tx(receipt)[0]:
                 log(actor_did="Blockchain", actor_role="SmartContract", action="ONCHAIN_REVOKE", patient_did=patient,
                     consent_id=consent.consent_id, result="SUCCESS", tx_hash=_tx(receipt)[0],
@@ -474,10 +475,12 @@ def execute_transition(consent, mint, revoke, now=None, successor=None, signatur
         mint_receipt = mint(successor)
         successor.token_id = _token_id(mint_receipt, successor)
     except Exception as error:
-        # the transaction hash, if there is one, is kept in the ledger, so that the mint can be looked up on chain
-        record("FAILED", reason=MINT_FAILED, error=str(error)[:300], patient_signature_verified=True,
+        # the transaction hash, if there is one, is kept in the ledger, so that the mint can be looked up on chain. The
+        # error of the chain is kept without the RPC endpoint
+        error = safe_text.redact(error)[:300]
+        record("FAILED", reason=MINT_FAILED, error=error, patient_signature_verified=True,
                mint_tx=_tx(mint_receipt)[0])
-        return outcome(MINT_FAILED, MINT_FAILED, error=str(error)[:300], mint=mint_receipt)
+        return outcome(MINT_FAILED, MINT_FAILED, error=error, mint=mint_receipt)
 
     # Link the two consents and retire the old one. From here the old consent gives no access, whatever happens to
     # the revocation of its token.

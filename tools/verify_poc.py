@@ -93,19 +93,19 @@ import os
 import sys
 from datetime import datetime
 from types import SimpleNamespace
-from urllib.parse import urlsplit
 
 from web3 import Web3
 from web3.logs import DISCARD
 
 from blockchain.contract import ConsentContract, did_to_address
 from database import db
+from services.safe_text import endpoint, redact
 
 
 def main_v3():
     c = ConsentContract()
     w3 = c.w3
-    print(f"RPC {c.rpc} | chainId {w3.eth.chain_id} | head block {w3.eth.block_number}")
+    print(f"RPC {endpoint(c.rpc)} | chainId {w3.eth.chain_id} | head block {w3.eth.block_number}")
     print(f"Contract {c.address} | code {len(w3.eth.get_code(c.address))} bytes | owner {c.contract.functions.owner().call()}")
     print()
     events = db.all_rows("audit", "ts")
@@ -121,7 +121,7 @@ def main_v3():
                   f"block {r['blockNumber']} (ledger {e['block_number']}) {status} gas {r['gasUsed']} to {r['to']}")
             ok &= match and r["status"] == 1
         except Exception as ex:
-            print(f"  [XX] {e['action']} {e['tx_hash']} NOT FOUND: {ex}")
+            print(f"  [XX] {e['action']} {e['tx_hash']} NOT FOUND: {_error_text(ex, c.rpc)}")
             ok = False
     print()
     consents = db.all_rows("consents")
@@ -225,19 +225,12 @@ def _ledger_block(value):
         return None
 
 
-def _error_text(error, rpc):
+def _error_text(error, rpc=None):
     """The text of an error without the RPC URL: a connection error of web3 or requests can name the URL, or its host
-    with its path, and the path, the query or the user part of a provider URL can hold its key."""
-    text = str(error)
-    if not rpc:
-        return text
-    parts = urlsplit(rpc)
-    path = parts.path.rstrip("/")
-    hidden = {rpc, rpc.rstrip("/"), path + ("?" + parts.query if parts.query else ""), path, parts.query,
-              parts.username, parts.password}
-    for part in sorted((p for p in hidden if p and len(p) > 1), key=len, reverse=True):
-        text = text.replace(part, "<RPC>")
-    return text
+    with its path, and the path, the query or the user part of a provider URL can hold its key. Every URL in the text
+    is reduced to its scheme and host, and the parts of `rpc` and of the RPC_URL setting that can hold a key are
+    hidden (services/safe_text.redact, the one rule of the application, its tools and the evidence)."""
+    return redact(error, rpc)
 
 
 BLOCK_TIME = "block-timestamp"
@@ -299,7 +292,7 @@ def _receipts(w3, events, report, summary=None):
         try:
             r = w3.eth.get_transaction_receipt(e["tx_hash"])
         except Exception as ex:
-            entry["ok"] = report.line(False, f"{e['action']:<15} {e['tx_hash']} NOT FOUND: {ex}")
+            entry["ok"] = report.line(False, f"{e['action']:<15} {e['tx_hash']} NOT FOUND: {_error_text(ex)}")
             if summary is not None:
                 summary.setdefault("receipts", []).append(entry)
             continue
@@ -413,7 +406,7 @@ def _check_token(token, n, row, report, event_commitment=None, at_mint=False):
     try:
         count = approvals_over_token(record, stored["commitment"])
     except Exception as ex:
-        count = {"result": "ERROR", "reason": f"the count could not be made: {str(ex)[:120]}", "threshold": None,
+        count = {"result": "ERROR", "reason": f"the count could not be made: {_error_text(ex)[:120]}", "threshold": None,
                  "approvals_recorded": [], "approvals_counted": [], "approvals_not_counted": []}
     counted, not_counted = list(count.get("approvals_counted") or []), list(count.get("approvals_not_counted") or [])
     met = count.get("result") == access_service.APPROVAL_THRESHOLD_MET
@@ -497,7 +490,7 @@ def _check_verification(verifier, e, report, record=None):
     try:
         r = verifier.w3.eth.get_transaction_receipt(tx)
     except Exception as ex:
-        report.line(False, f"{label}: verification {tx} NOT FOUND: {ex}")
+        report.line(False, f"{label}: verification {tx} NOT FOUND: {_error_text(ex, getattr(verifier, 'rpc', None))}")
         return result
     result["verification_found"] = True
     result["receipt_ok"] = report.line(
@@ -558,7 +551,9 @@ def _chain_data(token):
 def _header(token, verifier, report):
     out = report.out
     w3 = token.w3
-    header = {"rpc": token.rpc, **_chain_data(token)}            # the closing run names the RPC on its first line, as before
+    # the closing run names the RPC endpoint on its first line by its scheme and host only: its path or its query can
+    # hold the key of an RPC provider, and the text goes into the evidence of the run
+    header = {"rpc": endpoint(token.rpc), **_chain_data(token)}
     header.update(consent_count=token.consent_count(), verifier_contract=None)
     out(f"RPC {header['rpc']} | chainId {header['chain_id']} | head block {header['head_block']} | signatures checked under "
         f"CHAIN_ID {header['signature_chain_id']}" + ("" if header["signature_chain_id"] == header["chain_id"] else

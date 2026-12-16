@@ -41,7 +41,7 @@ import uuid
 from database import audit_db
 from services import access_service, blockchain_service as bc, capacity_service, release_service, state_service
 from services import identity_service as ids
-from services import time_source, zk_decision_service, zk_service
+from services import safe_text, time_source, zk_decision_service, zk_service
 
 GRANTED, DENIED = release_service.GRANTED, release_service.DENIED
 
@@ -56,6 +56,7 @@ TOKEN_NOT_CONFIRMED = "the token of this consent is not confirmed on chain yet"
 STATEMENT_NOT_MET = "the record of this consent does not match what the chain holds"
 PROVER_FAILED = "the prover gave no proof on this machine"
 CHAIN_NOT_READ = "the chain could not be read"
+CHAIN_NOT_USABLE = "the on-chain mode that the settings name cannot be used"     # fail closed
 
 # Why the signature of a request was not accepted at line 1 of Algorithm 6.1, in the words the ledger keeps.
 NOT_SIGNED = "the request is not signed"
@@ -133,7 +134,7 @@ def decision_time():
     try:
         return bc.chain_time(), None
     except time_source.TimeSourceError as error:
-        return None, str(error)
+        return None, safe_text.redact(error)
 
 
 def _time_record(time):
@@ -199,7 +200,12 @@ def _refuse_without_time(consent, requester, scope, purpose, context, reason, le
 def _request_statement(consent, requester, purpose, context, scope, time):
     """Algorithm 7.1 for the request, with a fresh nonce: on ConsentSBTv4 the two roots are read from the consent
     contract (blockchain_service.request_statement). Without it no consent contract is read and both roots are 0: the
-    statement is then signed and not proved, and the local proof of services/zk_service is made as before."""
+    statement is then signed and not proved, and the local proof of services/zk_service is made as before. A consent
+    contract that is configured and cannot be used is not demo mode (fail closed): the request is not prepared, and
+    RuntimeError names the reason."""
+    problem = bc.configuration_problem()
+    if problem:
+        raise RuntimeError(f"{CHAIN_NOT_USABLE}: {problem}")
     if bc.v4_enabled():
         return bc.request_statement(consent, requester, purpose, context, scope, time["unix"])
     return zk_decision_service.build_statement(consent, lambda: (0, 0), requester_did=requester, purpose=purpose,
@@ -299,7 +305,13 @@ def _decision_proof(consent, statement, signed):
     returned. Without a verifier contract, without the built circuit, when the prover fails, or for a consent whose
     token is not on chain, no proof is presented and the release is refused. In demo mode the proof of
     services/zk_service is made and checked locally, with its mode recorded, and the reference keeps the nonce of the
-    signed statement and the signature of the request."""
+    signed statement and the signature of the request. A consent contract that is configured and cannot be used (no key
+    that signs its transactions, or a client that could not be loaded) is not demo mode (fail closed): no proof is
+    presented, the local proof is not made in its place, and the release is refused with the reason in the reference.
+    The text of an error of the chain is kept without the RPC endpoint (safe_text.redact)."""
+    problem = bc.configuration_problem()
+    if problem:
+        return None, None, {"error": CHAIN_NOT_USABLE, "detail": problem}, {}
     if not bc.v4_enabled():
         reference = {"nonce": statement["audit"]["nonce"], "signature": signed["signature"], "signer": signed["signer"]}
         return zk_service.generate_proof(consent), zk_service.verify_proof, reference, None
@@ -316,20 +328,20 @@ def _decision_proof(consent, statement, signed):
         if not error.failed:
             # every predicate of the statement holds and the prover itself failed (for example node cannot load
             # snarkjs): the record is not at fault, so the reason names the prover
-            reference.update(error=PROVER_FAILED, detail=str(error.detail)[:200])
+            reference.update(error=PROVER_FAILED, detail=safe_text.redact(error.detail)[:200])
             return None, None, reference, answer
         waiting = "ISSUED" in error.failed and not bc.has_chain_token(consent)
         reference.update(error=TOKEN_NOT_CONFIRMED if waiting else STATEMENT_NOT_MET, predicates=list(error.failed))
         return None, None, reference, answer
     except Exception as error:
-        reference.update(error=CHAIN_NOT_READ, detail=str(error)[:200])
+        reference.update(error=CHAIN_NOT_READ, detail=safe_text.redact(error)[:200])
         return None, None, reference, answer
 
     def on_chain(presented):
         try:
             answer.update(bc.verify_decision(presented))
         except Exception as error:
-            reference.update(error=CHAIN_NOT_READ, detail=str(error)[:200])
+            reference.update(error=CHAIN_NOT_READ, detail=safe_text.redact(error)[:200])
             return False
         if answer.get("accepted") is not True:
             reference["reason_text"] = answer.get("reason_text")

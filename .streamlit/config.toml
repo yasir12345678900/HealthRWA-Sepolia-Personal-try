@@ -1,6 +1,10 @@
 [server]
 headless = true
-enableCORS = false
-enableXsrfProtection = false
+# The application listens on this machine only. Streamlit's checks of the origin of a WebSocket (enableCORS) and its
+# XSRF token (enableXsrfProtection) keep their defaults, which are on: a page of another site cannot open the
+# connection of the application and drive its screens. The wallet signing step runs inside the page of the
+# application (st.components.v2, no iframe), so it needs no other origin. A deployment reached under another name
+# (for example a forwarded port) lists that exact origin in corsAllowedOrigins; the checks are never turned off.
+address = "127.0.0.1"
 [browser]
 gatherUsageStats = false

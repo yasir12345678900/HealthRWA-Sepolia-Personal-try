@@ -2,7 +2,7 @@
 HALAH: A Blockchain-Based Patient Consent Management System
 History Access Link for Authorised Healthcare Version 1
 Authors: Charles, Yasir, Daniel, Kejia, Yasmin, Farookh
-Date (YYYY-MM-DD): 2026-06-08, 2026-08-02, 2026-11-17, 2026-12-12, 2026-12-16
+Date (YYYY-MM-DD): 2026-06-08, 2026-08-02, 2026-11-17, 2026-12-12, 2026-12-16, 2026-12-17
 '''
 from datetime import datetime, date, time
 import functools
@@ -22,7 +22,11 @@ import database.audit_db as audit_db
 from services import capacity_service, trigger_service, time_source
 from services import commitment_service, identity_service
 from services import data_vault, request_service
-from services import notification_service, revocation_service, wallet_signing
+from services import notification_service, revocation_service, safe_text, wallet_signing
+
+# A value from a record of E or of the consent store, or from typed input, as text that Streamlit's Markdown draws as it
+# is (st.markdown, st.write, st.caption): no link, image, code span or emphasis is made of it (services/safe_text).
+_md = safe_text.markdown_text
 
 # ==========================================
 # MEDICAL & BLOCKCHAIN THEME CSS INJECTION
@@ -176,7 +180,13 @@ def _onchain_revoke(_c):
     ConsentSBTv3 revoke for a token of the older contract, and no chain step for a token of the local ledger.
     With ConsentSBTv4 configured, a consent that still holds its local token may have a mint under way. The chain is
     asked for the token of its commitment: a token that is found is recorded and revoked, and while the anchoring
-    job runs without a confirmed mint the on-chain step stays pending."""
+    job runs without a confirmed mint the on-chain step stays pending.
+    A consent contract that is configured and cannot be used (no key that signs its transactions, or a client that
+    could not be loaded) is not demo mode: the on-chain step of a consent with a token fails with the reason, so the
+    revocation records it as pending and keeps the link to the token, and nothing falls back to the local ledger."""
+    _problem = bc.configuration_problem()
+    if _problem and str(_c.token_id or "").startswith("SBT-"):
+        return _revoke_not_possible(f"the on-chain revoke cannot be submitted: {_problem}")
     if bc.has_chain_token(_c):
         return bc.revoke_onchain
     _t = str(_c.token_id or "")
@@ -186,7 +196,8 @@ def _onchain_revoke(_c):
         try:
             _found = anchor_service.find_onchain_token_v4(_c)
         except Exception as _e:
-            return _revoke_not_possible(f"the chain could not be asked for the token of this consent ({str(_e)[:120]})")
+            return _revoke_not_possible("the chain could not be asked for the token of this consent "
+                                        f"({safe_text.redact(_e)[:120]})")
         if _found and _running:
             # the anchoring job records the mint itself when its receipt arrives
             _c.token_id, _c.token_address = f"SBT-{_found[0]}", _found[1]
@@ -265,13 +276,22 @@ def _prepared_successor(_c, _t):
     return _new
 
 
+# The reason of a take-over refused because the consent contract that the settings name cannot be used.
+_CHAIN_NOT_USABLE = "CHAIN-NOT-USABLE"
+
+
 def _take_over(_c, _patient, _t, _successor=None, _signature=None):
     """One click of the take-over at majority (Algorithm 6.3). The retirement of the old consent is a requested
     transition to REVOKED, checked and recorded first (Algorithm 6.2, lines 16 to 20). The re-issued consent has the
     patient as its sole guardian and a threshold of one. `_successor` is that consent as _prepared_successor gave it,
     committed like every consent, and `_signature` the patient's signature over its commitment, made in her wallet:
     it is verified against the wallet address registered for the patient, and nothing is signed here. With
-    ConsentSBTv4 configured the new consent is minted on chain and the old token is revoked on chain."""
+    ConsentSBTv4 configured the new consent is minted on chain and the old token is revoked on chain. A consent contract
+    that is configured and cannot be used refuses the take-over with the reason: the re-issued consent is not given a
+    token of the local ledger in place of its mint."""
+    _problem = bc.configuration_problem()
+    if _problem:
+        return {"status": capacity_service.REFUSED, "reason": _CHAIN_NOT_USABLE, "error": _problem}
     _now = _t["time"]
     if bc.v4_enabled() and str(_c.token_id or "").startswith("SBT-LOCAL-") and not getattr(_c, "successor_id", None):
         # the mint of the old consent may still arrive, and its token would then stay valid on chain
@@ -307,6 +327,8 @@ def _take_over(_c, _patient, _t, _successor=None, _signature=None):
 
 def _transition_notes(_tr):
     """The outcome of a take-over as the lines the Patient screen shows."""
+    if _tr.get("reason") == _CHAIN_NOT_USABLE:
+        return [("error", f"The consent was not re-issued: the on-chain mode cannot be used ({_md(_tr.get('error'))}).")]
     if _tr["status"] != capacity_service.COMPLETED:
         return [("warning", capacity_service.outcome_words(_tr))]
     _notes = [("success", f"Consent re-issued to the patient: {_tr['successor_id']} (guardian set: the patient, threshold 1).")]
@@ -499,7 +521,7 @@ if role == "Patient":
         # the state at the trusted time. lifecycle_state changes nothing in the record
         _state = lifecycle_state(_c, _pt["time"]) if _pt else (_c.state or "not derived")
         _cols = st.columns([3, 2, 3, 2])
-        _cols[0].markdown(f"`{_c.consent_id[:8]}...` -> {_c.requester_did}")
+        _cols[0].markdown(f"`{_c.consent_id[:8]}...` -> {_md(_c.requester_did)}")
         _cols[1].markdown(f"**{_state}**")
         _cols[2].markdown(f"{len(guardian_approvals(_c))}/{_c.threshold} sigs - token: {_c.token_id or '-'}")
         _replaced = getattr(_c, "successor_id", None)
@@ -634,7 +656,7 @@ if role == "Guardian":
                     elif _res["status"] == "none":
                         st.info("No matching mint found on-chain for this consent.")
                 except Exception as _e:
-                    st.warning(f"Sync failed: {_e}")
+                    st.warning(f"Sync failed: {safe_text.redact(_e)}")      # without the RPC endpoint
             if _resubmit and _c2.button(f"Anchor on {onchain_ui.network_label()} now (background)", type="primary", key=f"anchor_{consent.consent_id}"):
                 # a mint submitted again: the chain is asked first for the token of the commitment (decision D9)
                 onchain_ui.render_anchor_again(consent, audit_db, consent_db)
@@ -668,6 +690,21 @@ if role == "Guardian":
                 consent_db.update(consent)
             except ValueError:
                 pass
+        # What the approval signs (Algorithm 5.2): before the guardian signs, the terms that the commitment c commits to
+        # are shown, read from the opening held in the record and checked against c (commitment_service.
+        # committed_terms): the patient with the patient's wallet address, the requester, the role, the purpose, the
+        # context, the scope, the window, the guardian set G and the threshold N. The typed data below is unchanged: the
+        # signature is over c alone, and c binds every term shown. Each value is drawn as text. A revoked consent takes no
+        # approval, and its revocation deleted the opening, so nothing is shown for it.
+        if consent.commitment and not getattr(consent, "revoked", False):
+            _terms = commitment_service.committed_terms(consent)
+            st.markdown("**What your approval signs: the consent commitment c and the terms it binds**")
+            if _terms["terms"]:
+                st.table(pd.DataFrame([{"Term": _term, "Value": _md(_value)} for _term, _value in _terms["terms"]]))
+            st.caption(f"Your signature is over c = {consent.commitment}, which binds all of these terms: a change to any "
+                       "of them changes c, and an approval over this c does not verify for a consent with other terms.")
+            if not _terms["bound"]:
+                st.error(f"These are not the terms that c commits to: {_md(_terms['problem'])}. Do not sign this consent.")
         _approval_sig = None
         if consent.commitment and not _no_did_key:
             _approval_sig = wallet_signing.signing_step(
@@ -922,9 +959,10 @@ def _show_request_outcome(_out, _empty_scope=False):
                     st.warning("No records found for this patient in this module.")
                 else:
                     st.dataframe(records, use_container_width=True)
+                    # a text cell that a spreadsheet would read as a formula is written as text (safe_text.csv_cell)
                     st.download_button(
                         "Download CSV",
-                        records.to_csv(index=False).encode("utf-8"),
+                        safe_text.csv_frame(records).to_csv(index=False).encode("utf-8"),
                         file_name=f"{module.lower()}_records.csv",
                         mime="text/csv",
                         key=f"download_{module.lower()}",
@@ -1029,9 +1067,12 @@ if role == "Clinician":
             if _notices:
                 with st.expander(f"Withdrawal notices for this clinician ({len(_notices)})"):
                     for _n in _notices:
-                        st.write(f"Consent `{_n.get('consent_id')}` - withdrawn at {str(_n.get('withdrawn_at'))[:19].replace('T', ' ')} - "
-                                 f"modules received: {', '.join(_n.get('modules') or [])} - releases: {_n.get('releases')}")
-                        st.caption(_n.get("message"))
+                        # the fields of the notice come from E: drawn as text, outside any code span
+                        st.write(f"Consent {_md(_n.get('consent_id'))} - withdrawn at "
+                                 f"{_md(str(_n.get('withdrawn_at'))[:19].replace('T', ' '))} - "
+                                 f"modules received: {_md(', '.join(str(m) for m in (_n.get('modules') or [])))} - "
+                                 f"releases: {_md(_n.get('releases'))}")
+                        st.caption(_md(_n.get("message")))
 
             if _t["source"] == time_source.SOURCE_BLOCK:
                 st.caption(f"Decision time: {_now:%Y-%m-%d %H:%M:%S} - source: block timestamp (block {_t['block_number']})")
@@ -1051,7 +1092,8 @@ if role == "Clinician":
                     for _tr in _waiting:
                         _tev = _tr.get("event") if isinstance(_tr, dict) else str(_tr)
                         _trole = _tr.get("attester_role", "doctor") if isinstance(_tr, dict) else "doctor"
-                        st.write(f"Event: **{_tev}** (attester role: {'clinician' if _trole == 'doctor' else _trole})")
+                        # the event is free text typed on the Patient screen: drawn as text
+                        st.write(f"Event: **{_md(_tev)}** (attester role: {'clinician' if _trole == 'doctor' else _md(_trole)})")
                         # The attestation is prepared at the trusted time and kept for this session, and the attester
                         # signs its typed data in the wallet of the identifier (decisions D3 and D4). The signature
                         # must recover to the key of the attester: the server signs nothing.
@@ -1151,7 +1193,7 @@ if role == "Clinician":
                     _prepared = request_service.prepare_request(consent, requester, scope, _req_purpose, time=_t, identity=_rid)
                 except Exception as error:
                     _prepared = None
-                    st.error(f"The request could not be prepared: {str(error)[:200]}")
+                    st.error(f"The request could not be prepared: {safe_text.redact(error)[:200]}")
                 st.session_state["prepared_request"] = _prepared
             _signature = None
             if _prepared is None:
@@ -1342,15 +1384,15 @@ if role == "Auditor":
                 "Unknown"
             )
 
+            # Every field of the row comes from E, and the actor of a refused request is the requester as it was typed:
+            # each is drawn as text, outside any code span, so that no image, link or second result is made of it. A
+            # line break inside a value is drawn as a space.
             st.markdown(
-                f"""
-                **{timestamp}**
-
-                Actor: `{actor}`  
-                Role: `{role_name}`  
-                Action: `{action}`  
-                Result: `{result}`
-                """
+                f"**{_md(timestamp)}**\n\n"
+                f"Actor: {_md(actor)}  \n"
+                f"Role: {_md(role_name)}  \n"
+                f"Action: {_md(action)}  \n"
+                f"Result: {_md(result)}"
             )
 
             st.divider()

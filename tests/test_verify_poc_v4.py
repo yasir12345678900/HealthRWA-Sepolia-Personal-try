@@ -649,6 +649,28 @@ def test_json_of_one_token_names_the_contract_the_chain_and_the_head_block_and_n
     assert "rpc" not in summary and keyed not in json.dumps(summary, default=str)
 
 
+def test_closing_run_names_the_rpc_endpoint_by_its_scheme_and_host_only(onchain, monkeypatch, tmp_path, capsys):
+    """The closing run names the endpoint it read on its first line, and the final-run tool keeps that text as evidence
+    (verification/verify_poc.txt). The path and the query of a provider URL can hold its key, so the line, the JSON and
+    every error text name the scheme and the host only (services/safe_text). The URL set here is a made-up one."""
+    from services import blockchain_service as bc
+    from tools import verify_poc
+    c, _ = _issued()
+    events, consents = _ledger(c)
+    keyed = "https://sepolia.provider.invalid/v3/made-up-key-of-this-test?apikey=made-up-query-key"
+    monkeypatch.setenv("RPC_URL", keyed)                              # read by the client when it is made; nothing connects to it
+    reader, verifier = bc.token_client(read_only=True), bc.verifier_client(read_only=True)
+    assert reader.rpc == keyed
+    path = tmp_path / "closing.json"
+    assert verify_poc.main(["--json", str(path)], token=reader, verifier=verifier, events=events, consents=consents) == 0
+    out = capsys.readouterr().out
+    assert [line for line in out.splitlines() if line.startswith("RPC ")][0].startswith(
+        f"RPC https://sepolia.provider.invalid | chainId {onchain.w3.eth.chain_id} | head block ")
+    text = path.read_text()
+    assert json.loads(text)["rpc"] == "https://sepolia.provider.invalid"
+    assert "made-up" not in out and "made-up" not in text and keyed not in out + text
+
+
 def test_mint_receipt_in_another_block_than_its_ledger_row_fails_the_token(onchain, tmp_path, capsys):
     """Token mode, as check 1 of the closing run: the block of the mint receipt is compared with the block_number of its
     ONCHAIN_MINT row in the ledger. The same block passes. Another block, or a row that names no block, is a failed

@@ -1,7 +1,11 @@
-'''Run:  python3 -m blockchain.sepolia_check   -> prints an on-chain readiness report.'''
+'''Run:  python3 -m blockchain.sepolia_check   -> prints an on-chain readiness report.
+The RPC endpoint is printed as its scheme and host only, and an error without it: the path or the query of a provider
+URL can hold its key (services/safe_text).'''
 import os
 import sys
 from dotenv import load_dotenv
+
+from services.safe_text import endpoint, redact
 
 load_dotenv()
 OK, NO = "[OK] ", "[XX] "
@@ -16,14 +20,14 @@ def main():
     pk = os.environ.get("PRIVATE_KEY")
     print((OK if addr else NO) + "CONTRACT_ADDRESS: " + (addr or "missing -> deploy ConsentSBTv2 in Remix, put 0x... in .env"))
     print((OK if pk else NO) + "PRIVATE_KEY: " + ("set (hidden)" if pk else "missing -> owner TEST wallet key in .env"))
-    print("[..] RPC_URL: " + rpc)
+    print("[..] RPC_URL: " + endpoint(rpc))
     if not (addr and pk):
         print("\nMode: DEMO (local ledger). Fill .env to enable on-chain mode.")
         return 1
     try:
         s = chain.ConsentContract().status()
     except Exception as e:
-        print(NO + "RPC / contract error: " + str(e))
+        print(NO + "RPC / contract error: " + redact(e, rpc))
         return 2
     print((OK if s["is_sepolia"] else NO) + f"Network: chainId {s['chain_id']} " + ("(Sepolia)" if s["is_sepolia"] else "(NOT Sepolia!)") + f" - block {s['block']}")
     print((OK if s["balance_eth"] > 0 else NO) + f"Signer {s['signer']} balance: {s['balance_eth']:.5f} ETH" + ("" if s["balance_eth"] > 0 else "  -> get test ETH from a Sepolia faucet"))

@@ -2,7 +2,7 @@
 Wallet Signing for HALAH
 History Access Link for Authorised Healthcare Version 1
 Authors: Charles, Yasir, Daniel, Kejia, Yasmin, Farookh
-Date: 2026-12-12
+Date: 2026-12-12, 2026-12-17
 '''
 # One signing step for every signature a party makes (decisions D3 and D4): the guardian's approval (Algorithm 5.2),
 # the patient's signature of the re-issued consent (Algorithm 6.3), the clinician's attestation (Algorithm 6.3), the
@@ -30,11 +30,10 @@ Date: 2026-12-12
 # wallet_identifier()                         the did:key of a wallet, from a first signature (decision D3)
 import functools
 import json
-import re
 
 import streamlit as st
 
-from services import identity_service as ids
+from services import identity_service as ids, safe_text
 
 WALLET_LABEL = "Sign with wallet"
 FIELD_LABEL = "Signature (0x...)"
@@ -96,8 +95,9 @@ _wallet = st.components.v2.component("halah_wallet_signing", html=_HTML, css=_CS
 
 def _plain(text):
     """A string that came from the browser (the error of the wallet, the account it named), shown as it is: st.warning
-    renders Markdown, so every ASCII punctuation character is escaped and no link, image or emphasis is made of it."""
-    return re.sub(r"([!-/:-@\[-`{-~])", r"\\\1", str(text))
+    renders Markdown, so every ASCII punctuation character is escaped and no link, image or emphasis is made of it, and
+    a line break is drawn as a space (services/safe_text.markdown_text, the rule of every screen)."""
+    return safe_text.markdown_text(text)
 
 
 def _demo_key_signs(signer_did, address=None):

@@ -16,6 +16,7 @@ os.makedirs(os.path.dirname(OUT), exist_ok=True)
 res = {"collected_at": datetime.datetime.now(datetime.timezone.utc).isoformat(), "n_runs": N}
 
 from database import audit_db, consent_db
+from services.safe_text import endpoint, redact
 events = audit_db.get()
 res["ledger"] = {"events": len(events), "by_action": {}}
 for e in events:
@@ -51,7 +52,8 @@ try:
     from blockchain.contract import ConsentContract
     c = ConsentContract()
     w3 = c.w3
-    res["chain"] = {"rpc": c.rpc, "chain_id": w3.eth.chain_id, "head_block": w3.eth.block_number, "contract": c.address}
+    # the endpoint as its scheme and host only: the path or the query of a provider URL can hold its key
+    res["chain"] = {"rpc": endpoint(c.rpc), "chain_id": w3.eth.chain_id, "head_block": w3.eth.block_number, "contract": c.address}
     for e in events:
         if e.get("tx_hash"):
             r = w3.eth.get_transaction_receipt(e["tx_hash"]); b = w3.eth.get_block(r.blockNumber)
@@ -70,7 +72,7 @@ try:
     res["timing"] = res.get("timing", {})
     res["timing"]["onchain_checkValid_s"] = tl; res["timing"]["onchain_checkValidAt_s"] = tla
 except Exception as ex:
-    res["chain_error"] = repr(ex)[:300]
+    res["chain_error"] = redact(repr(ex))[:300]
 
 # (c) local timings
 res.setdefault("timing", {})

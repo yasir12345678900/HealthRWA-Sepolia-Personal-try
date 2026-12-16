@@ -14,21 +14,36 @@ consent contract (chain_trees, decision_proof) and verified by the verifier cont
 2026-12-12: the proof step in two calls (decision D5): request_statement builds the statement that the requester
 signs, and prove_statement proves that same statement, against the consent tree as it stood at the root the statement
 was built with (chain_trees with the root, consent_tree_at).
+2026-12-17 (fail closed): one function says whether the on-chain mode that the settings name can be used
+(configuration_problem). A consent contract named without the key that signs its transactions, or a client of the
+chain that could not be loaded, is not demo mode: the time of the chain is not read and nothing falls back to the
+server clock or to the local proof; every decision is refused and the reason is named. The error of a client that
+could not be loaded is kept and named, not swallowed. The RPC endpoint is shown and kept as its scheme and host only.
 '''
 import logging
 import os
 log = logging.getLogger("halah.service")
 from datetime import datetime, timedelta
 
+from services import safe_text
+
+# The error of a client of the chain that could not be loaded, kept so that a configured chain names it.
+LOAD_ERRORS = {}
+
 try:
     from blockchain import contract as chain
-except Exception:  # web3 not installed -> demo mode only
+except Exception as _error:  # web3 not installed -> demo mode only, unless a chain is configured (configuration_problem)
     chain = None
+    LOAD_ERRORS["contract"] = f"{type(_error).__name__}: {_error}"
 
 try:
     from blockchain import contract_v4 as chain_v4
-except Exception:  # web3 not installed -> demo mode only
+except Exception as _error:  # web3 not installed -> demo mode only, unless a chain is configured (configuration_problem)
     chain_v4 = None
+    LOAD_ERRORS["contract_v4"] = f"{type(_error).__name__}: {_error}"
+
+# The settings that name a consent contract, as identity_service.CHAIN_SETTINGS reads them: ConsentSBTv4 first.
+V4_SETTING, V3_SETTING, KEY_SETTING = "CONTRACT_V4_ADDRESS", "CONTRACT_ADDRESS", "PRIVATE_KEY"
 
 
 def mint_sbt(consent):
@@ -39,6 +54,28 @@ def mint_sbt(consent):
 def v4_enabled():
     '''On-chain mode of the thesis design: ConsentSBTv4 is configured (CONTRACT_V4_ADDRESS and PRIVATE_KEY).'''
     return chain_v4 is not None and bool(os.environ.get("CONTRACT_V4_ADDRESS")) and bool(os.environ.get("PRIVATE_KEY"))
+
+
+def configuration_problem():
+    '''Why the on-chain mode that the settings name cannot be used, or None (fail closed). None in demo mode, where no
+    consent contract is named, and when the contract that is named can be used. A consent contract named without the
+    key that signs its transactions, or whose client could not be loaded, is not demo mode: identity_service and
+    state_service already treat the setting as on-chain mode (the derived keys are refused, a token is confirmed only
+    on chain), so the request path, the time of a decision, the mint and the revoke must not fall back to the server
+    clock, the local proof or the local ledger. Every caller that would act on chain refuses with this reason.
+    ConsentSBTv4 (CONTRACT_V4_ADDRESS) is the mode of the thesis design; CONTRACT_ADDRESS alone names ConsentSBTv3.'''
+    if os.environ.get(V4_SETTING):
+        name, setting, client, loaded = "ConsentSBTv4", V4_SETTING, chain_v4, "contract_v4"
+    elif os.environ.get(V3_SETTING):
+        name, setting, client, loaded = "ConsentSBTv3", V3_SETTING, chain, "contract"
+    else:
+        return None
+    if client is None:
+        why = safe_text.redact(LOAD_ERRORS.get(loaded) or "the module was not imported")
+        return f"{name} is configured ({setting}) and its client could not be loaded ({why[:200]})"
+    if not os.environ.get(KEY_SETTING):
+        return f"{name} is configured ({setting}) without the key that signs its transactions ({KEY_SETTING})"
+    return None
 
 
 def proof_enabled():
@@ -118,8 +155,13 @@ def chain_time():
     block_number, reason and clock_skew_seconds. With a chain configured it is the timestamp of the latest block,
     read through time_source.block_provider, and there is no fall-back: when the chain cannot be read,
     time_source.TimeSourceError is raised and the caller refuses the request. In demo mode it is the server clock,
-    labelled "system-clock-fallback".'''
+    labelled "system-clock-fallback". A chain that is configured and cannot be used (configuration_problem) raises
+    time_source.TimeSourceError with the reason: it is not demo mode (fail closed).'''
     from services import time_source
+    problem = configuration_problem()
+    if problem:
+        # fail closed: a chain is configured and cannot be used, so the server clock is not used in its place
+        raise time_source.TimeSourceError(f"the on-chain mode cannot be used: {problem}")
     if not onchain_enabled():
         return time_source.read_time(None)
 
@@ -226,6 +268,12 @@ def _mint_consent_v2(consent):
 
 
 def chain_status():
+    '''What the sidebar shows of the chain. The RPC endpoint is given as its scheme and host only, and the text of an
+    error without the endpoint (safe_text): the path or the query of a provider URL can hold its key. A chain that is
+    configured and cannot be used is reported with the reason, not as demo mode (fail closed).'''
+    problem = configuration_problem()
+    if problem:
+        return {"mode": "onchain", "error": problem, "unusable": True}
     if not onchain_enabled():
         return {"mode": "demo"}
     try:
@@ -237,10 +285,12 @@ def chain_status():
             s["verifier"] = os.environ.get("VERIFIER_ADDRESS") or None
         else:
             s = chain.ConsentContract().status()
+        if s.get("rpc"):
+            s["rpc"] = safe_text.endpoint(s["rpc"])
         s["mode"] = "onchain"
         return s
     except Exception as e:
-        return {"mode": "onchain", "error": str(e)}
+        return {"mode": "onchain", "error": safe_text.redact(e)}
 
 
 def explorer_tx(tx_hash):

@@ -22,6 +22,8 @@ from web3 import Web3
 from web3.logs import DISCARD
 from eth_utils import keccak, to_checksum_address
 
+from services.safe_text import endpoint, redact   # an RPC endpoint is shown and logged as its scheme and host only
+
 load_dotenv()
 
 SEPOLIA_CHAIN_ID = 11155111
@@ -97,9 +99,9 @@ class ConsentContract:
         try:
             owner = self.contract.functions.owner().call()
         except Exception as e:
-            log.warning("owner() call failed: %s", e)
+            log.warning("owner() call failed: %s", redact(e))
         return {
-            "rpc": self.rpc,
+            "rpc": endpoint(self.rpc),
             "chain_id": chain_id,
             "is_sepolia": chain_id == SEPOLIA_CHAIN_ID,
             "block": self.w3.eth.block_number,
@@ -139,7 +141,7 @@ class ConsentContract:
             if evs:
                 token_id = int(evs[0]["args"]["tokenId"])
         except Exception as e:
-            log.warning("could not decode Transfer event for tx %s: %s", tx_hash, e)
+            log.warning("could not decode Transfer event for tx %s: %s", tx_hash, redact(e))
         out = {
             "tx_hash": tx_hash,
             "status": int(receipt["status"]),
@@ -179,7 +181,7 @@ class ConsentContract:
             evs = self.contract.events.ConsentMinted().process_receipt(receipt, errors=DISCARD)
             if evs: token_id = int(evs[0]["args"]["tokenId"])
         except Exception as e:
-            log.warning("could not decode ConsentMinted for %s: %s", tx_hash, e)
+            log.warning("could not decode ConsentMinted for %s: %s", tx_hash, redact(e))
         return {"tx_hash": tx_hash, "status": int(receipt["status"]), "block_number": int(receipt["blockNumber"]),
                 "gas_used": int(receipt["gasUsed"]), "token_id": token_id, "explorer_tx": explorer_tx(tx_hash),
                 "explorer_token": explorer_token(self.address, token_id) if token_id is not None else None,

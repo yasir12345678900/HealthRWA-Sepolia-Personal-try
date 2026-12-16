@@ -47,6 +47,7 @@ from web3.logs import DISCARD
 from eth_utils import keccak, to_checksum_address
 
 from blockchain.contract import DEFAULT_RPC, SEPOLIA_CHAIN_ID, did_to_address, explorer_address, explorer_token, explorer_tx
+from services.safe_text import redact              # the error of the chain is logged without the RPC endpoint
 
 try:  # the in-memory chain reports a revert with its own exception type
     from eth_tester.exceptions import TransactionFailed
@@ -157,8 +158,9 @@ def proof_to_calldata(proof):
 
 
 def revert_reason(error):
-    '''The reason string of a reverted call ("execution reverted: <reason>" on both chains).'''
-    text = str(getattr(error, "message", None) or error)
+    '''The reason string of a reverted call ("execution reverted: <reason>" on both chains). Any other error is
+    returned as its text without the RPC endpoint (services/safe_text.redact).'''
+    text = redact(getattr(error, "message", None) or error)
     marker = "execution reverted:"
     return text.split(marker, 1)[1].strip() if marker in text else text.strip()
 
@@ -249,7 +251,7 @@ class ConsentContractV4(_Client):
         try:
             owner = self.contract.functions.owner().call()
         except Exception as e:
-            log.warning("owner() call failed: %s", e)
+            log.warning("owner() call failed: %s", redact(e))
         return {
             "chain_id": chain_id,
             "is_sepolia": chain_id == SEPOLIA_CHAIN_ID,
@@ -280,7 +282,7 @@ class ConsentContractV4(_Client):
             if evs:
                 token_id = int(evs[0]["args"]["tokenId"])
         except Exception as e:
-            log.warning("could not decode ConsentIssued for %s: %s", tx_hash, e)
+            log.warning("could not decode ConsentIssued for %s: %s", tx_hash, redact(e))
         block = int(receipt["blockNumber"])
         return {"tx_hash": tx_hash, "status": int(receipt["status"]), "block_number": block,
                 "gas_used": int(receipt["gasUsed"]), "token_id": token_id,
@@ -308,7 +310,7 @@ class ConsentContractV4(_Client):
         try:
             return read(block)
         except Exception as e:
-            log.warning("could not read the root at block %s: %s", block, e)
+            log.warning("could not read the root at block %s: %s", block, redact(e))
             return None
 
     # ---- reads -----------------------------------------------------------

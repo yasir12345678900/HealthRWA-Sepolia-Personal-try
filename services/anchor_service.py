@@ -6,6 +6,7 @@ anchor_again(): a mint submitted again ("Anchor now"), after a lookup of the com
 job is marked failed, and the record keeps the local identifier, so the consent stays PENDING_TOKEN."""
 import logging, os, threading
 from services import blockchain_service as bc
+from services.safe_text import redact      # the text of an error of the chain is kept and logged without the RPC endpoint
 log = logging.getLogger("halah.anchor")
 _JOBS = {}; _LOCK = threading.Lock()
 ZERO = "0x0000000000000000000000000000000000000000"
@@ -54,10 +55,10 @@ def anchor_async(consent, audit_db, consent_db):
                 return
             job.update(status="done", result=r)
         except Exception as e:
-            log.warning("async anchor failed for %s: %s", cid, e)
+            log.warning("async anchor failed for %s: %s", cid, redact(e))
             audit_db.log(actor_did="Blockchain", actor_role="SmartContract", action="ONCHAIN_MINT",
-                         patient_did=consent.patient_did, consent_id=cid, result="FAILED", metadata={"error": str(e)[:300], "async": True})
-            job.update(status="failed", error=str(e)[:300])
+                         patient_did=consent.patient_did, consent_id=cid, result="FAILED", metadata={"error": redact(e)[:300], "async": True})
+            job.update(status="failed", error=redact(e)[:300])
             return
         _revoke_if_withdrawn(consent)
     threading.Thread(target=run, daemon=True, name=f"anchor-{cid[:8]}").start()
@@ -73,7 +74,7 @@ def _revoke_if_withdrawn(consent):
         t = bc.chain_time()
         revocation_service.complete_revocation(consent, onchain_revoke=bc.revoke_onchain, now=t["time"], time_label=t["source"])
     except Exception as e:
-        log.warning("the revocation of %s could not be completed after its mint: %s", consent.consent_id, e)
+        log.warning("the revocation of %s could not be completed after its mint: %s", consent.consent_id, redact(e))
 
 def find_onchain_tokens(consent, lookback_blocks=60000):
     from blockchain.contract import did_to_address
@@ -102,7 +103,7 @@ def find_onchain_token_v4(consent, lookback_blocks=60000):
         for e in c.contract.events.ConsentIssued().get_logs(from_block=first, argument_filters={"tokenId": tid}):
             tx, blk = c.w3.to_hex(e["transactionHash"]), int(e["blockNumber"])
     except Exception as e:
-        log.warning("could not read the ConsentIssued event of token %s: %s", tid, e)
+        log.warning("could not read the ConsentIssued event of token %s: %s", tid, redact(e))
     return tid, c.contract.functions.ownerOf(tid).call(), tx, blk
 
 def _reconcile_v4(consent, audit_db, consent_db, found=None):
@@ -144,8 +145,8 @@ def anchor_again(consent, audit_db, consent_db):
     try:
         found = find_onchain_token_v4(consent)
     except Exception as e:
-        error = str(e)[:300]
-        log.warning("the chain could not be asked for the token of %s: %s", cid, e)
+        error = redact(e)[:300]
+        log.warning("the chain could not be asked for the token of %s: %s", cid, error)
     meta = {"lookup": "token of the commitment of the record", "before": "resubmission", "token_id": found[0] if found else None,
             "mint_tx": found[2] if found else None, "mint_block": found[3] if found else None}
     if error: meta["error"] = error

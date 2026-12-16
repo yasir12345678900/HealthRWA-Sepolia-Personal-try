@@ -32,7 +32,7 @@ from datetime import datetime
 
 from database import audit_db
 from models.access import AccessRequest
-from services import access_service, data_vault, key_store
+from services import access_service, data_vault, key_store, safe_text
 from services.state_service import lifecycle_state
 
 GRANTED, DENIED = "GRANTED", "DENIED"
@@ -194,7 +194,7 @@ def _verify(proof, verify_proof):
     try:
         verified = verify_proof(proof)
     except Exception as error:
-        return False, f"the proof verifier failed: {str(error)[:200]}"
+        return False, f"the proof verifier failed: {safe_text.redact(error)[:200]}"     # without the RPC endpoint
     if verified is True:
         return True, None
     return False, "the proof did not verify"

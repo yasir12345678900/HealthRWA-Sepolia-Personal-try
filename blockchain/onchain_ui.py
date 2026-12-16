@@ -1,6 +1,9 @@
-'''Streamlit widgets for HALAH on-chain mode (Sepolia) - v3'''
+'''Streamlit widgets for HALAH on-chain mode (Sepolia) - v3
+2026-12-17: the text of an error of the chain is shown and recorded without the RPC endpoint (services/safe_text), and
+a consent contract that is configured and cannot be used is named as such, never shown as demo mode (fail closed).'''
 import streamlit as st
 from services import blockchain_service as bc
+from services.safe_text import markdown_text, redact
 
 
 @st.cache_data(ttl=30, show_spinner=False)
@@ -27,8 +30,13 @@ def render_chain_badge():
         st.sidebar.caption("Chain: Demo mode (local ledger)")
         st.sidebar.caption("Time source: server clock (demo mode, no chain is configured)")
         return
+    if s.get("unusable"):
+        # fail closed: a chain is configured and cannot be used. No decision falls back to the server clock
+        st.sidebar.error(f"On-chain mode cannot be used: {markdown_text(s['error'])}. Every decision is refused until "
+                         "the settings are complete.")
+        return
     if "error" in s:
-        st.sidebar.warning(f"Sepolia: not reachable - {s['error'][:90]}")
+        st.sidebar.warning(f"Sepolia: not reachable - {markdown_text(redact(s['error'])[:90])}")
         return
     net = "Sepolia" if s.get("is_sepolia") else f"chain {s.get('chain_id')}"
     st.sidebar.success(f"{net} - block {s['block']:,}\n\nSigner balance: {s['balance_eth']:.4f} ETH")
@@ -53,6 +61,8 @@ def render_chain_badge():
 
 def render_onchain_mint(consent, audit_db):
     '''Called right after the local SBT mint. Anchors on Sepolia when configured.'''
+    if bc.configuration_problem():
+        return _no_mint_here(consent, audit_db) and None      # fail closed: refused with its reason, and recorded
     if not bc.onchain_enabled():
         st.caption("Demo mode - on-chain anchoring skipped. Set RPC_URL / CONTRACT_ADDRESS / PRIVATE_KEY in .env to mint on Sepolia.")
         return None
@@ -63,8 +73,8 @@ def render_onchain_mint(consent, audit_db):
             audit_db.log(actor_did="Blockchain", actor_role="SmartContract", action="ONCHAIN_MINT",
                          patient_did=consent.patient_did, consent_id=consent.consent_id,
                          scope=consent.scope, purpose=consent.purpose, result="FAILED",
-                         metadata={"error": str(e)[:300]})
-            st.warning(f"On-chain anchoring failed - SBT kept in the local demo ledger. Reason: {e}")
+                         metadata={"error": redact(e)[:300]})
+            st.warning(f"On-chain anchoring failed - SBT kept in the local demo ledger. Reason: {markdown_text(redact(e))}")
             return None
     consent.tx_hash = r["tx_hash"]
     if r.get("token_id") is not None:
@@ -94,9 +104,21 @@ def render_onchain_mint(consent, audit_db):
     return r
 
 
-def _no_mint_here():
-    """True, with the line the screen shows, when no mint can be submitted from here. ConsentSBTv4 configured without
-    the key that signs its mints is not demo mode: the consent waits for a mint that this application cannot send."""
+def _no_mint_here(consent=None, audit_db=None):
+    """True, with the line the screen shows, when no mint can be submitted from here. A consent contract configured
+    without the key that signs its mints, or whose client could not be loaded, is not demo mode (fail closed): the mint
+    is refused with the reason, the refusal is recorded as an ONCHAIN_MINT row with no transaction, and the consent
+    waits for a mint that this application cannot send."""
+    problem = bc.configuration_problem()
+    if problem:
+        st.error(f"The mint is not submitted: {markdown_text(problem)}. The consent stays PENDING_TOKEN until the "
+                 "receipt of its mint is confirmed.")
+        if consent is not None and audit_db is not None:
+            audit_db.log(actor_did="Blockchain", actor_role="SmartContract", action="ONCHAIN_MINT",
+                         patient_did=consent.patient_did, consent_id=consent.consent_id, scope=consent.scope,
+                         purpose=consent.purpose, result="FAILED",
+                         metadata={"error": problem, "submitted": False})
+        return True
     if bc.onchain_enabled():
         return False
     from services import state_service
@@ -126,7 +148,7 @@ def _render_job(job):
         elif r.get("tx_hash"):
             st.caption(f"Tx {r.get('tx_hash')}")
     elif job.get("status") == "failed":
-        st.warning(f"On-chain anchoring failed: {job.get('error')}"
+        st.warning(f"On-chain anchoring failed: {markdown_text(redact(job.get('error')))}"
                    + (" The consent stays PENDING_TOKEN." if state_service.onchain_mode() else ""))
     return job
 
@@ -134,7 +156,7 @@ def _render_job(job):
 def render_onchain_anchor_async(consent, audit_db, consent_db):
     """The mint of Algorithm 5.3, submitted at the N-th approval as a background job."""
     from services import anchor_service
-    if _no_mint_here():
+    if _no_mint_here(consent, audit_db):
         return None
     job = anchor_service.job_status(consent.consent_id)
     if job is None or job.get("status") == "failed":
@@ -147,6 +169,6 @@ def render_anchor_again(consent, audit_db, consent_db):
     chain is asked first for the token of the commitment of the record (anchor_service.anchor_again): a token that is
     found is recorded, and only when none is found is the mint sent."""
     from services import anchor_service
-    if _no_mint_here():
+    if _no_mint_here(consent, audit_db):
         return None
     return _render_job(anchor_service.anchor_again(consent, audit_db, consent_db))

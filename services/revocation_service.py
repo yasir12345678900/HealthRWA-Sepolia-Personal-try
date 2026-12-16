@@ -2,7 +2,7 @@
 Revocation by Crypto-Shredding for HALAH
 History Access Link for Authorised Healthcare Version 1
 Authors: Charles, Yasir, Daniel, Kejia, Yasmin, Farookh
-Date: 2026-11-11, 2026-11-17, 2026-12-16
+Date: 2026-11-11, 2026-11-17, 2026-12-16, 2026-12-17
 
 Algorithm 6.4 (thesis Sections 6.2.4, 6.3.5 and 6.4.2). Revocation in HALAH is crypto-shredding in four steps:
 - the on-chain revoke
@@ -57,7 +57,7 @@ from datetime import date, datetime
 from eth_account.messages import encode_typed_data
 
 from database import audit_db, consent_db
-from services import data_vault, identity_service, notification_service
+from services import data_vault, identity_service, notification_service, safe_text
 
 # ---------------------------------------------------------------------------
 # The revocation request and its signature
@@ -288,7 +288,7 @@ def _submit_onchain(consent, onchain_revoke, ledger):
                    "error": None if ok else f"the transaction returned the status {receipt.get('status')!r}"}
     except Exception as failure:
         outcome = {"status": "FAILED", "tx_hash": None, "block_number": None, "gas_used": None,
-                   "revocation_root": None, "error": str(failure)[:300]}
+                   "revocation_root": None, "error": safe_text.redact(failure)[:300]}    # without the RPC endpoint
     ledger.log(actor_did="Blockchain", actor_role="SmartContract", action="ONCHAIN_REVOKE",
                patient_did=consent.patient_did, consent_id=consent.consent_id, result=outcome["status"],
                tx_hash=outcome["tx_hash"] if outcome["status"] == "SUCCESS" else None,

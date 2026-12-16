@@ -2,7 +2,7 @@
 Consent commitment and request tag for HALAH
 History Access Link for Authorised Healthcare Version 1
 Authors: Charles, Yasir, Daniel, Kejia, Yasmin, Farookh
-Date: 2026-11-11, 2026-12-16
+Date: 2026-11-11, 2026-12-16, 2026-12-17
 
 The commitment of a consent is the only consent data that goes on chain (Chapter 7, Section 7.2.3):
 
@@ -44,6 +44,7 @@ commit_consent(consent)                 -> the same, stored in consent.commitmen
 open_commitment(opening)                -> the commitment that an opening hashes to
 verify_opening(commitment, opening)     -> True only if the opening hashes to the commitment
 current_commitment(consent)             -> (the commitment of the record's current fields, the committed fields changed)
+committed_terms(consent)                -> what c commits to, read from the opening, for a guardian to see before signing
 request_tag(requester_did, nonce=None)  -> (tag, nonce)
 open_tag(tag, requester_did, nonce)     -> True only if the tag opens to this requester
 '''
@@ -396,6 +397,104 @@ def current_commitment(consent):
     except (KeyError, TypeError, ValueError, AttributeError):
         return None, None
     return commitment_hex(open_commitment(current)), changed
+
+
+def committed_terms(consent):
+    '''What the commitment c of a consent commits to, as a guardian reads it before signing c (Algorithm 5.2): the
+    terms are read from the stored opening, and each one is checked against c. The opening must hash to the commitment
+    of the record (verify_opening). The values that the opening holds in the clear are decoded from it: the role, the
+    purpose, the context, the scope and the window (notBefore and expiry, local times). The values that it holds as
+    field elements are shown as the record names them and are checked against it: the patient identifier with the
+    patient's registered wallet address (the patient field, decision SEC1), the requester, and the guardian set G with
+    its threshold N (the guardian digest). The record must also still hold the committed values (current_commitment).
+    Returns a dict:
+      terms     list of (term, value) in the order a screen shows them; a term the opening does not confirm says so
+      opens     True only if the opening hashes to the commitment c of the record
+      changed   the committed fields whose value in the record is not the value in the opening (or that cannot be read)
+      bound     True only if the opening opens c and every term agrees with it: the terms shown are what c binds
+      problem   why the terms are not bound, in words, or None'''
+    opening = getattr(consent, "commitment_opening", None)
+    commitment = getattr(consent, "commitment", None)
+    terms, changed = [], []
+    if not commitment or not isinstance(opening, dict) or any(name not in opening for name in OPENING_FIELDS):
+        return {"terms": terms, "opens": False, "changed": list(OPENING_FIELDS), "bound": False,
+                "problem": "the record holds no complete opening of its commitment c"}
+    opens = verify_opening(commitment, opening)
+
+    def opened(name):
+        try:
+            return field_element(opening[name])
+        except (TypeError, ValueError):
+            return None
+
+    def agrees(name, compute):
+        try:
+            ok = compute() == opened(name)
+        except (TypeError, ValueError, AttributeError):
+            ok = False
+        if not ok:
+            changed.append(name)
+        return ok
+
+    def decoded(name, decode):
+        try:
+            return decode(opened(name))
+        except (TypeError, ValueError, KeyError, OverflowError, OSError):
+            changed.append(name)
+            return None
+
+    not_confirmed = " (not the value committed in c)"
+    patient, address = getattr(consent, "patient_did", None), getattr(consent, "patient_address", None) or None
+    patient_ok = agrees("patient", lambda: patient_field(patient, address))
+    terms.append(("Patient identifier", str(patient) + ("" if patient_ok else not_confirmed)))
+    shown_address = to_checksum_address(address) if address and is_address(address) else address
+    terms.append(("Patient wallet address", (shown_address or "none registered: c binds the patient identifier alone")
+                  + ("" if patient_ok else not_confirmed)))
+    requester = getattr(consent, "requester_did", None)
+    terms.append(("Requester", str(requester) + ("" if agrees("requester", lambda: to_field(requester)) else not_confirmed)))
+    roles = {code: name for name, code in ROLE_CODES.items()}
+    role = decoded("role", lambda code: roles[code])
+    terms.append(("Role", {"doctor": "clinician"}.get(role, role) if role else "not readable from the opening"))
+    purposes = {code: name for name, code in PURPOSE_CODES.items()}
+    purpose = decoded("purpose", lambda code: purposes[code])
+    terms.append(("Purpose", purpose or "not readable from the opening"))
+    context = decoded("context", lambda code: "" if code == 0 else context_code_text(code))
+    terms.append(("Context", context if context else "none" if context == "" else "not readable from the opening"))
+    scope = decoded("scopeMask", scope_modules)
+    terms.append(("Scope", ", ".join(scope) if scope else "not readable from the opening"))
+    for name, label in (("notBefore", "Window from (notBefore)"), ("expiry", "Window to (expiry)")):
+        moment = decoded(name, lambda seconds: datetime.fromtimestamp(seconds).strftime("%Y-%m-%d %H:%M:%S"))
+        terms.append((label, moment or "not readable from the opening"))
+    guardians = list(getattr(consent, "guardian_dids", None) or [])
+    threshold = getattr(consent, "threshold", None)
+    g_ok = agrees("guardiansDigest", lambda: guardians_digest(guardians, threshold))
+    terms.append(("Guardian set G", ", ".join(str(g) for g in guardians) + ("" if g_ok else not_confirmed)))
+    terms.append(("Threshold N", f"{threshold} of {len(guardians)}" + ("" if g_ok else not_confirmed)))
+    # the record holds the values the opening holds: the decision on the record speaks about the consent c commits to
+    _current, record_changed = current_commitment(consent)
+    for name in (record_changed if record_changed is not None else list(OPENING_FIELDS)):
+        if name not in changed:
+            changed.append(name)
+    changed = [name for name in OPENING_FIELDS if name in changed]
+    bound = opens and not changed
+    problem = None
+    if not opens:
+        problem = "the opening held in the record does not hash to its commitment c"
+    elif changed:
+        problem = "the record no longer holds the values committed in c (" + ", ".join(changed) + ")"
+    return {"terms": terms, "opens": opens, "changed": changed, "bound": bound, "problem": problem}
+
+
+def context_code_text(code):
+    '''The two ASCII characters of a context code (0x4155 is "AU"), the inverse of context_code for a code that is
+    not 0.'''
+    code = int(code)
+    if not 0 < code < (1 << 16):
+        raise ValueError("not a context code")
+    text = chr(code >> 8) + chr(code & 0xFF)
+    if context_code(text) != code:
+        raise ValueError("not a context code")
+    return text
 
 
 # ---- request tag ---------------------------------------------------------------------------------

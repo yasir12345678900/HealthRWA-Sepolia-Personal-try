@@ -252,8 +252,13 @@ def _changed_after_the_first_approval(app_test, anchor_calls, change, field, rec
         assert (m["reason"], m["approvals_counted"], m["approvals_not_counted"], m["changed_fields"]) == \
             ("COMMITMENT-NOT-CURRENT", [], [FAISAL, HUDA], [field])
         assert m["commitment_recorded"] == signed and m["commitment"] == current != signed
-    assert [e.value for e in at.error] == [f"Threshold not met: {acc.count_refusal_words(m)}. The consent is not issued "
-                                           "and no mint is submitted. The refusal is recorded in the audit ledger."]
+    # Without a new c, the Guardian screen names the changed field before Mrs Huda signs: the terms the record holds are
+    # not the ones its c commits to (commitment_service.committed_terms). With c computed again they are.
+    from services.safe_text import markdown_text
+    changed = markdown_text(f"the record no longer holds the values committed in c ({field})")
+    terms = [] if recommit else [f"These are not the terms that c commits to: {changed}. Do not sign this consent."]
+    assert [e.value for e in at.error] == terms + [f"Threshold not met: {acc.count_refusal_words(m)}. The consent is not issued "
+                                                   "and no mint is submitted. The refusal is recorded in the audit ledger."]
     # Mr Faisal's approval verifies over the c he signed and not over the current c of the record
     assert ids.verify_signature_v2(FAISAL, c.consent_id, signed, first) is True
     assert ids.verify_signature_v2(FAISAL, c.consent_id, current, first) is False
@@ -265,7 +270,7 @@ def _changed_after_the_first_approval(app_test, anchor_calls, change, field, rec
     # the screen opened again offers no mint for it, neither a new one nor the lookup of the stored c
     at = _guardian_screen(app_test, c.consent_id)
     assert [e.value for e in at.error] == [f"Threshold not met: {acc.count_refusal_words(m)}. The consent is not issued "
-                                           "and no mint is submitted."]
+                                           "and no mint is submitted."] + terms
     assert not [b for b in at.button if b.label.startswith(("Anchor on", "Sync from"))]
     assert not at.warning and anchor_calls == [] and len(_rows(c.consent_id, "THRESHOLD_CHECK")) == 1
 

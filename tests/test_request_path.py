@@ -1484,7 +1484,8 @@ def test_auditor_screen_shows_the_stored_role_key_as_clinician(app_test):
     at.sidebar.selectbox[0].set_value("Auditor").run()
     [s for s in at.selectbox if s.label == "Select Consent to Audit"][0].set_value(c.consent_id).run()
     lifecycle = " ".join(x.value for x in at.markdown)
-    assert "Role: `Clinician`" in lifecycle and "Role: `Doctor`" not in lifecycle
+    # every field of the row is drawn as text, outside a code span (a value from E makes no Markdown of its own)
+    assert "Role: Clinician" in lifecycle and "Role: Doctor" not in lifecycle and "Role: `" not in lifecycle
     for table in at.dataframe:
         roles = set(table.value["actor_role"])
         assert "Clinician" in roles and "Doctor" not in roles

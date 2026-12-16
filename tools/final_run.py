@@ -71,6 +71,10 @@ REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if REPO not in sys.path:
     sys.path.insert(0, REPO)
 
+# The text of an error goes into the evidence without the RPC endpoint, and a text cell of a CSV file that a spreadsheet
+# would take as a formula is written as text (services/safe_text).
+from services.safe_text import csv_row, redact
+
 SCENARIO_FILE = os.path.join(REPO, "tools", "final_run_scenarios.json")
 SEPOLIA = 11155111
 NINE = ("OUT-OF-SCOPE", "PURPOSE-MISMATCH", "CONTEXT-MISMATCH", "PRE-VALIDITY", "POST-VALIDITY", "AWAITING-TRIGGER",
@@ -278,7 +282,7 @@ def write_summary(folder, scenarios, results, tests=None):
     with open(os.path.join(folder, "summary.csv"), "w", newline="", encoding="utf-8") as f:
         writer = csv.DictWriter(f, fieldnames=SUMMARY_COLUMNS)
         writer.writeheader()
-        writer.writerows(rows)
+        writer.writerows(csv_row(row) for row in rows)
     counts = count_results(rows)
     by_class = {}
     for row in rows:
@@ -306,11 +310,14 @@ def write_json(path, data):
 
 
 def write_csv(path, columns, rows):
+    """A CSV file of the evidence. A text cell that starts with =, +, -, @, a tab or a carriage return is prefixed with a
+    single quote (safe_text.csv_cell), so that a spreadsheet that opens the file takes it as text and not as a formula:
+    the ledger holds text that was typed on the screens, such as the requester of a refused request."""
     os.makedirs(os.path.dirname(path), exist_ok=True)
     with open(path, "w", newline="", encoding="utf-8") as f:
         writer = csv.DictWriter(f, fieldnames=columns, extrasaction="ignore")
         writer.writeheader()
-        writer.writerows(rows)
+        writer.writerows(csv_row(row) for row in rows)
 
 
 def versions():
@@ -1892,10 +1899,12 @@ class Run:
         except NotRun as reason:
             result.update(result=NOT_RUN, message=str(reason))
         except Exception as error:
-            result.update(result=ERROR, failed_part=key, message=f"{type(error).__name__}: {str(error).splitlines()[0][:300]}",
+            # the text of an error, and its traceback, go into the evidence without the RPC endpoint (safe_text.redact)
+            result.update(result=ERROR, failed_part=key,
+                          message=f"{type(error).__name__}: {(redact(error).splitlines() or [''])[0][:300]}",
                           observed=self.state["observed"].get(scenario_id, {}))
             with open(self.path("errors.log"), "a", encoding="utf-8") as f:
-                f.write(f"\n{datetime.now().isoformat(timespec='seconds')} {key}\n{traceback.format_exc()}")
+                f.write(f"\n{datetime.now().isoformat(timespec='seconds')} {key}\n{redact(traceback.format_exc())}")
             try:
                 self.screens.p.screenshot(path=self.path("screens", f"{scenario_id}_error.png"), full_page=True)
                 self.evidence(f"screens/{scenario_id}_error.png")
@@ -1975,12 +1984,14 @@ class Run:
         environment["HALAH_DB_PATH"] = self.db
         done = subprocess.run([sys.executable, "-m", "tools.verify_poc"], cwd=REPO, env=environment, capture_output=True,
                               text=True, timeout=1800)
-        text = done.stdout + f"\nexit code {done.returncode}\n"
+        # the tool names the RPC endpoint by its scheme and host only; a traceback could still name it in full, so both
+        # texts go into the evidence through safe_text.redact
+        text = redact(done.stdout) + f"\nexit code {done.returncode}\n"
         with open(self.path("verification", "verify_poc.txt"), "w", encoding="utf-8") as f:
             f.write(text)
         if done.returncode not in (0, 1):
             with open(self.path("verification", "verify_poc_errors.txt"), "w", encoding="utf-8") as f:
-                f.write(done.stderr)
+                f.write(redact(done.stderr))
         return done.returncode, text
 
     def keys_of_consents(self):
@@ -2066,7 +2077,7 @@ class Run:
                              fee_eth=str(w3.from_wei(int(receipt["gasUsed"]) * price, "ether")), to=receipt["to"],
                              event=", ".join(names), **{"from": receipt["from"]})
             except Exception as error:
-                entry.update(status="NOT FOUND", error=str(error)[:200])
+                entry.update(status="NOT FOUND", error=redact(error)[:200])
             receipts.append(entry)
             links.append({"kind": "transaction", "scenario": entry["scenario"], "action": f"{action} {entry['consent']}".strip(),
                           "hash_or_address": tx_hash, "block": entry.get("block_number", ""), "link": entry["explorer_link"]})
@@ -2297,7 +2308,7 @@ def main(argv=None):
         from web3 import Web3
         chain_id = Web3(Web3.HTTPProvider(os.environ["RPC_URL"], request_kwargs={"timeout": 30})).eth.chain_id
     except Exception as error:
-        raise Stop(f"The chain could not be reached at RPC_URL ({str(error).splitlines()[0][:200]}).") from None
+        raise Stop(f"The chain could not be reached at RPC_URL ({(redact(error).splitlines() or [''])[0][:200]}).") from None
     out = evidence_folder(args, "sepolia" if chain_id == SEPOLIA else f"chain{chain_id}")
     os.makedirs(os.path.join(out, "app"), exist_ok=True)
     with open(os.path.join(out, "app", ".gitignore"), "w", encoding="utf-8") as f:

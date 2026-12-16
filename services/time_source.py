@@ -2,7 +2,7 @@
 Trusted Time Source for HALAH
 History Access Link for Authorised Healthcare Version 1
 Authors: Charles, Yasir, Daniel, Kejia, Yasmin, Farookh
-Date: 2026-11-11
+Date: 2026-11-11, 2026-12-17
 '''
 # The time t of the decision rule is read from a source the server does not control (thesis Section 6.2.5):
 # the timestamp of the latest block, obtained through a provider that the caller injects. The system clock is
@@ -10,6 +10,8 @@ Date: 2026-11-11
 # audit ledger shows every decision that relied on the server clock. The block number is returned with the
 # time, so that an auditor can compare the time of a recorded decision with the chain.
 from datetime import datetime
+
+from services import safe_text
 
 SOURCE_BLOCK = "block-timestamp"
 SOURCE_SYSTEM = "system-clock-fallback"
@@ -71,7 +73,8 @@ def read_time(provider=None, allow_fallback=True, system_clock=None, max_lag_sec
             return {"time": moment, "source": getattr(provider, "source", SOURCE_BLOCK), "unix": unix,
                     "block_number": number, "reason": None, "clock_skew_seconds": skew}
         except Exception as error:
-            reason = f"provider failed: {error}"[:200]
+            # the error of a connection can name the RPC endpoint with its key: it is redacted before it is cut
+            reason = f"provider failed: {safe_text.redact(error)}"[:200]
     if not allow_fallback:
         raise TimeSourceError(reason)
     moment = clock()

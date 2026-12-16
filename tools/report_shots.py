@@ -4,6 +4,8 @@ Start the app first (streamlit run app.py), then:  python3 tools/report_shots.py
 Env: POC_URL (default http://localhost:8501), POC_OUT (default docs/final_check/shots), CONSENT (default f050c29a-...)."""
 import os, re, sys, time, subprocess
 from playwright.sync_api import sync_playwright
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from services.safe_text import redact      # the output kept here names no RPC endpoint beyond its scheme and host
 
 URL = os.environ.get("POC_URL", "http://localhost:8501")
 OUT = os.environ.get("POC_OUT", "docs/final_check/shots")
@@ -34,7 +36,7 @@ def step(name, fn):
     try:
         fn(); print("OK ", name, flush=True)
     except Exception as e:
-        print("FAIL", name, "->", repr(e)[:300], flush=True)
+        print("FAIL", name, "->", redact(repr(e))[:300], flush=True)
 
 with sync_playwright() as pw:
     b = pw.chromium.launch(**({'executable_path': os.environ['CHROMIUM']} if os.environ.get('CHROMIUM') else {}))
@@ -84,8 +86,8 @@ with sync_playwright() as pw:
 # ---- Independent verification tool: save the terminal output as text (rendered later)
 try:
     r = subprocess.run([sys.executable, "-m", "tools.verify_poc"], capture_output=True, text=True, timeout=600)
-    open(f"{OUT}/verify_poc_output.txt", "w").write(r.stdout + ("\n[stderr]\n" + r.stderr if r.stderr.strip() else ""))
+    open(f"{OUT}/verify_poc_output.txt", "w").write(redact(r.stdout + ("\n[stderr]\n" + r.stderr if r.stderr.strip() else "")))
     print("OK  verify_poc ->", OUT + "/verify_poc_output.txt", "| exit", r.returncode, flush=True)
 except Exception as e:
-    print("FAIL verify_poc ->", repr(e)[:300], flush=True)
+    print("FAIL verify_poc ->", redact(repr(e))[:300], flush=True)
 print("done. Now: git add docs/final_check/shots && git commit -m 'Report screenshots' && git push")
