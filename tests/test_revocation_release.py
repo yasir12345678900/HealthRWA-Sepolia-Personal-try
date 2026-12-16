@@ -498,6 +498,52 @@ def test_reason_of_a_release_step_stands_beside_the_code_of_that_step_only(vault
     assert r["deny_codes"] == ["RECORD-INVALID"] and r["deny_reasons"] == {"RECORD-INVALID": r["reason"]}
 
 
+def test_reason_of_a_release_step_is_never_recorded_beside_a_code_added_after_the_step(vault, monkeypatch):
+    """The invariant of Algorithm 6.5 in release(): the code of the step that fails after an ALLOW stands last in the
+    list, where the step added it, so the reason of the step stands beside its own code. A code added after it (here by
+    a primary_deny_code that appends RECORD-INVALID to the list it is given) would put a reason attached to the last
+    code beside the code of another check: release refuses before anything is written to E, so the reason of the
+    proof, of the copy or of the destroyed keys is never recorded beside RECORD-INVALID."""
+    c = sealed_consent(vault)
+
+    class Ledger:
+        def __init__(self):
+            self.rows = []
+
+        def log(self, **row):
+            self.rows.append(row)
+            return len(self.rows)
+
+    def allows(*a):
+        return {"VI": True, "VA": True, "VP": True, "VT": True, "VL": True, "ALLOW": True, "DENY": [], "REASONS": {}}
+
+    def adds_a_code_after_the_step(codes):
+        codes.append("RECORD-INVALID")
+        return codes[0]
+    # as release() stands, the code of the step is the last code and its reason stands beside it
+    ledger = Ledger()
+    r = ask(c, vault, proof=None, decide=allows, audit=ledger)
+    assert r["deny_codes"][-1] == "PROOF-FAILED" and r["deny_reasons"] == {"PROOF-FAILED": "no proof was presented"}
+    assert ledger.rows[-1]["metadata"]["deny_reasons"] == {"PROOF-FAILED": "no proof was presented"}
+    monkeypatch.setattr(release_service, "primary_deny_code", adds_a_code_after_the_step)
+    # the proof step and the copy step: refused, nothing recorded, no reason beside RECORD-INVALID
+    for step, change in (("PROOF-FAILED", {"proof": None}), ("COPY-UNAVAILABLE", {"scope": ["Observation", "Procedure"]})):
+        ledger = Ledger()
+        with pytest.raises(AssertionError, match=f"the code of the release step, {step}, is not the last code"):
+            ask(c, vault, decide=allows, audit=ledger, **change)
+        assert ledger.rows == []
+    # a refusal of the decision rule runs no step: the invariant does not apply and no step reason is recorded
+    ledger = Ledger()
+    r = ask(c, vault, proof=None, purpose="Research", audit=ledger)
+    assert r["deny_codes"] == ["PURPOSE-MISMATCH", "RECORD-INVALID"] and r["deny_reasons"] == {} and r["reason"] is None
+    # the keys of the consent are destroyed: the step adds REVOKED, and a code after it is refused in the same way
+    vault.key_store.destroy(c.consent_id, now=NOW)
+    ledger = Ledger()
+    with pytest.raises(AssertionError, match="the code of the release step, REVOKED, is not the last code"):
+        ask(c, vault, decide=allows, audit=ledger)
+    assert ledger.rows == []
+
+
 def test_release_seals_the_copy_from_the_source_record_when_the_vault_has_none(vault):
     c = make_consent()
     r = ask(c, vault, scope=["Medication"])                             # no copy and no source: nothing to release

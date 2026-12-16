@@ -312,6 +312,11 @@ def release(consent, requester_did, request_scope, request_purpose, context="AU"
     # the reasons beside the codes (decision D11): those the decision gives, and the reason of the step of Algorithm
     # 6.5 that failed after an ALLOW, beside the code that step added (step_code) and beside no other code
     reasons = {} if granted else {c: r for c, r in (matrix.get("REASONS") or {}).items() if c in codes}
+    # Invariant: the code of the step stands last in the list, where the step added it, so its reason stands beside
+    # its own code. A code added after it would put a reason attached to codes[-1] beside the code of another check:
+    # that is refused here before anything is recorded, by a check that raises also when assertions are switched off.
+    if step_code is not None and codes[-1:] != [step_code]:
+        raise AssertionError(f"the code of the release step, {step_code}, is not the last code of the list {codes}")
     if not granted and step_code is not None and reason and step_code not in reasons:
         reasons[step_code] = reason
     reference = proof_reference(proof, proof_ref)

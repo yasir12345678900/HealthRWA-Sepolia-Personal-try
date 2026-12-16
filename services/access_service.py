@@ -108,9 +108,12 @@ def deny_codes(failed):
     predicate in the order of its rows, each code once, so that any combination of failing predicates gives one list
     and its first entry is the code shown. Fail closed: every condition given must be the name of a row of its check,
     and the conditions of a check must be given as a list (a tuple or a set also serves). A condition the table has no
-    row for, a check the table does not have, or conditions given as a string or any other single value (a string is
-    refused, never matched by the letters it contains) give RECORD-INVALID, beside the codes of the conditions that do
-    have a row: a denied request never has an empty list."""
+    row for gives RECORD-INVALID, a check the table does not have, given with a condition, gives RECORD-INVALID, and
+    conditions given as a string or any other single value give RECORD-INVALID (a string is refused, never matched by
+    the letters it contains), beside the codes of the conditions that do have a row: a denied request never has an
+    empty list. A condition with no row beside a known one keeps the code of the known one and adds RECORD-INVALID to
+    the list ({"VL": ["REVOKED", "FROZEN"]} gives ["REVOKED", "RECORD-INVALID"]), as decision D11 records the full list
+    and shows its first code."""
     named, unreadable = set(), False
     for check, conditions in failed.items():
         if conditions is None:

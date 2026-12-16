@@ -106,6 +106,9 @@ def test_table_fails_closed_on_a_condition_it_has_no_row_for_and_refuses_a_strin
     assert acc.deny_codes({"VP": ["VS", "VZ"]}) == ["OUT-OF-SCOPE", "RECORD-INVALID"]
     assert acc.deny_codes({"VI": ["REQUESTER"], "VZ": ["X"]}) == ["REQUESTER-NOT-NAMED", "RECORD-INVALID"]
     assert acc.deny_codes({"VI": ["EXPIRED"]}) == ["RECORD-INVALID"]            # a row of another check is not a row of VI
+    # a check the table does not have: RECORD-INVALID when it is given with a condition, no code when it is given with none
+    assert acc.deny_codes({"VZ": ["X"]}) == acc.deny_codes({"VZ": "X"}) == ["RECORD-INVALID"]
+    assert acc.deny_codes({"VZ": []}) == acc.deny_codes({"VZ": None}) == []
     assert acc.deny_codes({"VL": [None]}) == ["RECORD-INVALID"] and acc.deny_codes({"VL": [["EXPIRED"]]}) == ["RECORD-INVALID"]
     # a string is refused: no substring matching
     assert acc.deny_codes({"VL": "EXPIRED"}) == ["RECORD-INVALID"]
