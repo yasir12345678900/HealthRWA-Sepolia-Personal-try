@@ -7,6 +7,7 @@ A4 the mint is the mint of ConsentSBTv4: a per-consent address and the commitmen
    Decision D9: in on-chain mode the consent becomes ACTIVE when the receipt of its mint is confirmed. From the N-th
    approval to the receipt it is PENDING_TOKEN and a request is refused by VL. A raised, reverted or missing receipt
    is recorded and leaves it pending, and "Anchor now" looks for the commitment on chain before it submits again.
+   Decision D10: a consent whose approvals no longer verify over its current commitment is not offered a mint again.
    (The tests of A3 run in demo mode, which keeps the rule of the build: the local identifier issues the consent.)
 E  the deployment command deploys the four contracts, reads them back and writes their addresses into the env file.
 
@@ -797,6 +798,33 @@ def test_resubmission_is_sent_when_the_chain_cannot_be_asked_and_cannot_issue_a_
     assert job["status"] == "done" and job["found_on_chain"] is True and job["result"]["token_id"] == 1
     assert [r["result"] for r in _rows(c.consent_id, "ONCHAIN_LOOKUP")] == ["FAILED", "FOUND"]
     assert state_service.lifecycle_state(consent_db.get(c.consent_id)) == "ACTIVE"
+
+
+def test_no_mint_is_offered_again_for_a_consent_changed_after_its_approvals_and_nothing_is_sent(app_test, onchain):
+    """Decision D10: the mint of a consent reached its threshold and was not confirmed, and a committed field (the scope)
+    is then changed and c computed again. The approvals do not verify over the current c, so the Guardian screen offers
+    no mint again, neither "Anchor now" nor the lookup of the stored c, and nothing is sent to the chain."""
+    from database import consent_db
+    from services import commitment_service, state_service
+    c = _approved_locally()
+    at = _guardian_screen(app_test, c.consent_id)
+    assert [b.label for b in at.button if b.label.startswith(("Anchor on", "Sync from"))]            # before the change
+    record = consent_db.get(c.consent_id)
+    record.scope = ["Observation", "Medication"]
+    commitment_service.commit_consent(record)
+    consent_db.update(record)
+    blocks = onchain.w3.eth.block_number
+    at = _guardian_screen(app_test, c.consent_id)
+    assert [e.value for e in at.error] == [
+        "Threshold not met: the approval of did:parent:A, did:parent:B does not verify over the current commitment c of "
+        "this consent: a committed field was changed after it was given, and it is not counted. The consent is not issued "
+        "and no mint is submitted."]
+    assert not [b for b in at.button if b.label.startswith(("Anchor on", "Sync from"))]
+    assert not any("reached but NOT anchored" in w.value for w in at.warning)
+    assert onchain.w3.eth.block_number == blocks and onchain.token.consent_count() == 0
+    assert not _rows(c.consent_id, "ONCHAIN_MINT") and not _rows(c.consent_id, "ONCHAIN_LOOKUP")
+    record = consent_db.get(c.consent_id)
+    assert state_service.lifecycle_state(record) == "PENDING_TOKEN" and _decision(record)["ALLOW"] is False
 
 
 # ---- E: the deployment command -----------------------------------------------------------------------------------------

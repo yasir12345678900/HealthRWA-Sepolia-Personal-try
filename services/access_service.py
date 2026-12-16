@@ -2,9 +2,10 @@
 Secure Data Access for HALAH
 History Access Link for Authorised Healthcare Version 1
 Authors: Charles, Yasir, Daniel, Kejia, Yasmin, Farookh
-Date: 2026-06-10, 2026-10-11, 2026-11-11, 2026-12-12
+Date: 2026-06-10, 2026-10-11, 2026-11-11, 2026-12-12, 2026-12-16
 '''
 from datetime import datetime
+from services import commitment_service, identity_service
 from services.identity_service import is_valid_did, verify_vc
 
 # ---------------------------------------------------------------------------
@@ -68,6 +69,100 @@ def threshold_valid(consent):
 def threshold_met(consent):
     """Algorithm 5.2: the number of distinct approvals from members of G has reached a valid threshold N."""
     return threshold_valid(consent) and len(guardian_approvals(consent)) >= consent.threshold
+
+
+# ---------------------------------------------------------------------------
+# Algorithm 5.2, the count of the approvals (decisions D10 and D37)
+# ---------------------------------------------------------------------------
+# The results of Algorithm 5.2 (decision D37). ALLOW and DENY are the words of the decision rule of Equation (3.11)
+# and are not used for an approval.
+APPROVAL_REJECTED = "REJECTED"
+APPROVAL_PENDING = "PENDING"
+APPROVAL_THRESHOLD_MET = "THRESHOLD-MET"
+APPROVAL_RESULTS = (APPROVAL_REJECTED, APPROVAL_PENDING, APPROVAL_THRESHOLD_MET)
+
+# Why the count refuses (decision D10): the record no longer holds the consent that its approvals were given over.
+COUNT_COMMITMENT_NOT_CURRENT = "COMMITMENT-NOT-CURRENT"   # c is not the commitment of the fields the record holds now
+COUNT_APPROVAL_NOT_VERIFIED = "APPROVAL-NOT-VERIFIED"     # a recorded approval does not verify over the current c
+COUNT_REASONS = (COUNT_COMMITMENT_NOT_CURRENT, COUNT_APPROVAL_NOT_VERIFIED)
+
+
+def threshold_check(consent, chain_id=None, allow_demo_key=None):
+    """The count of Algorithm 5.2 (lines 22 to 31). Before THRESHOLD-MET, every approval recorded in the consent is
+    verified again over the current commitment c of the record (decision D10).
+    An approval is the guardian's signature over c (Section 5.2.4), and c is the only consent data the token carries.
+    The current c is the commitment of the fields the record holds now, with the blinding value and the role of its
+    stored opening (commitment_service.current_commitment). A committed field (scope, purpose, requester, window,
+    context, patient, G or N) changed after an approval changes c, and that approval no longer verifies. Each distinct
+    approval of a member of G is verified against the key bound to its guardian, as at its submission
+    (identity_service.approval_verifier). The mint takes the c stored in the record, so the stored c must also be the
+    current c. Otherwise, or when one recorded approval does not verify, the result is REJECTED: the approval is not
+    counted, the threshold is not met and no mint is submitted. A record made before the commitment existed carries
+    approvals over the consent identifier, and they are verified again in that form (identity_service.approval_check).
+    Returns a dict:
+      result                 THRESHOLD-MET, PENDING or REJECTED
+      reason                 None, COMMITMENT-NOT-CURRENT or APPROVAL-NOT-VERIFIED
+      threshold              N
+      approvals_recorded     the distinct approvals of members of G in the record, sorted
+      approvals_counted      those that verify over the current c (the set Av of Equation (3.9))
+      approvals_not_counted  those that do not
+      commitment             the current c as a 0x string, or None (no opening, or a field that cannot be committed)
+      commitment_recorded    the c stored in the record
+      changed_fields         the committed fields whose value in the record is not the value in the stored opening
+                             (None when they cannot be compared)
+    THRESHOLD-MET: every recorded approval verifies over the current c and their number reaches a valid N.
+    PENDING: every recorded approval verifies and their number is below N (an N outside 1 <= N <= |G| is never met)."""
+    recorded = sorted(guardian_approvals(consent))
+    stored = getattr(consent, "commitment", None)
+    current, changed = None, []
+    if stored:
+        current, changed = commitment_service.current_commitment(consent)
+        try:
+            same = (current is not None and not changed
+                    and commitment_service.field_element(current) == commitment_service.field_element(stored))
+        except (TypeError, ValueError):
+            same = False
+        verify = (identity_service.approval_verifier(consent, commitment=current, chain_id=chain_id, allow_demo_key=allow_demo_key)
+                  if current is not None else None)
+    else:
+        same = True                    # no commitment yet: the approvals are over the consent identifier
+        verify = identity_service.approval_check(consent, chain_id=chain_id, allow_demo_key=allow_demo_key)
+    entries = getattr(consent, "signature_data", None) or {}
+
+    def verified(did):
+        entry = entries.get(did) if isinstance(entries, dict) else None
+        if verify is None or not isinstance(entry, dict):
+            return False
+        try:
+            return bool(verify(did, consent.consent_id, entry.get("signature")))
+        except Exception:
+            return False
+
+    counted = [g for g in recorded if verified(g)]
+    not_counted = [g for g in recorded if g not in counted]
+    if not same:
+        result, reason = APPROVAL_REJECTED, COUNT_COMMITMENT_NOT_CURRENT
+    elif not_counted:
+        result, reason = APPROVAL_REJECTED, COUNT_APPROVAL_NOT_VERIFIED
+    elif threshold_valid(consent) and len(counted) >= consent.threshold:
+        result, reason = APPROVAL_THRESHOLD_MET, None
+    else:
+        result, reason = APPROVAL_PENDING, None
+    return {"result": result, "reason": reason, "threshold": getattr(consent, "threshold", None),
+            "approvals_recorded": recorded, "approvals_counted": counted, "approvals_not_counted": not_counted,
+            "commitment": current, "commitment_recorded": stored, "changed_fields": changed}
+
+
+def count_refusal_words(check):
+    """A refused count (threshold_check) in the words a screen shows, without the reason code."""
+    if check.get("reason") == COUNT_COMMITMENT_NOT_CURRENT:
+        changed = check.get("changed_fields")
+        return ("the commitment c recorded for this consent is not the commitment of the fields it holds now"
+                + (f" ({', '.join(changed)} changed)" if changed else "") + ", so no recorded approval is counted")
+    if check.get("reason") == COUNT_APPROVAL_NOT_VERIFIED:
+        return (f"the approval of {', '.join(check.get('approvals_not_counted') or [])} does not verify over the current "
+                "commitment c of this consent: a committed field was changed after it was given, and it is not counted")
+    return "the approvals of this consent could not be verified again"
 
 
 def check_scope(consent, request):

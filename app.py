@@ -580,6 +580,10 @@ if role == "Guardian":
         _draw_state()
         _tid = str(consent.token_id or "")
         _anchored = _tid.startswith("SBT-") and _tid[4:].isdigit()
+        # The count of Algorithm 5.2 for a consent whose threshold is reached and whose token is not on chain: before a
+        # mint is offered again, every recorded approval is verified again over the current c (decision D10).
+        _held = (threshold_check(consent) if not _anchored and not getattr(consent, "revoked", False)
+                 and len(guardian_approvals(consent)) >= consent.threshold else None)
         if _anchored:
             st.success(f"Already anchored on {onchain_ui.network_label()} - token #{_tid[4:]}")
             if consent.token_address:
@@ -594,6 +598,11 @@ if role == "Guardian":
                            + (f" - gas used {_gas}." if _gas else "."))
                 if onchain_ui.has_explorer():
                     st.markdown(f"[View mint transaction on Etherscan]({bc.explorer_tx(_mint['tx_hash'])})")
+        elif _held is not None and _held["result"] == APPROVAL_REJECTED:
+            # Decision D10: the recorded approvals do not all verify over the current commitment c of the record (a
+            # committed field was changed after an approval). The consent is not issued, so no mint is offered: neither
+            # a new one nor the lookup of the stored c on chain.
+            st.error(f"Threshold not met: {count_refusal_words(_held)}. The consent is not issued and no mint is submitted.")
         elif len(guardian_approvals(consent)) >= consent.threshold and not getattr(consent, "revoked", False):
             # (a revoked consent is not anchored again: its revocation deleted the link to the token)
             st.warning(f"Threshold {len(guardian_approvals(consent))}/{consent.threshold} reached but NOT anchored on {onchain_ui.network_label()} yet (token: {consent.token_id or '-'}). "
@@ -750,7 +759,19 @@ if role == "Guardian":
             # (decision D9, state_service.token_confirmed). In demo mode no receipt can come, and the local identifier
             # issues the consent as before. A later approval is recorded and mints nothing, and a revoked consent is
             # not issued.
-            if threshold_met(consent) and not consent.token_id and lifecycle_state(consent) != "REVOKED":
+            # Decision D10: before THRESHOLD-MET every recorded approval is verified again over the current commitment
+            # c of the record (access_service.threshold_check). A committed field changed after an approval changes c:
+            # that approval is not counted, the result is REJECTED, nothing is issued and no mint is submitted, and the
+            # refusal is recorded with its reason as a THRESHOLD_CHECK row.
+            _count = (threshold_check(consent) if not consent.token_id and lifecycle_state(consent) != "REVOKED" else None)
+            if _count is not None and _count["result"] == APPROVAL_REJECTED:
+                audit_db.log(actor_did="System", actor_role="ConsentEngine", action="THRESHOLD_CHECK",
+                             patient_did=consent.patient_did, consent_id=consent.consent_id, scope=consent.scope,
+                             purpose=consent.purpose, result=APPROVAL_REJECTED,
+                             metadata=dict(_count, algorithm="5.2", approval_by=did, time_source=_gt["source"]))
+                st.error(f"Threshold not met: {count_refusal_words(_count)}. The consent is not issued and no mint "
+                         "is submitted. The refusal is recorded in the audit ledger.")
+            elif _count is not None and _count["result"] == APPROVAL_THRESHOLD_MET:
                 consent.token_id = f"SBT-LOCAL-{consent.consent_id[:8]}"
                 consent_db.update(consent)
                 _draw_state()                              # the state that the approval and the token leave

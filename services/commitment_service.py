@@ -2,7 +2,7 @@
 Consent commitment and request tag for HALAH
 History Access Link for Authorised Healthcare Version 1
 Authors: Charles, Yasir, Daniel, Kejia, Yasmin, Farookh
-Date: 2026-11-11
+Date: 2026-11-11, 2026-12-16
 
 The commitment of a consent is the only consent data that goes on chain (Chapter 7, Section 7.2.3):
 
@@ -32,6 +32,7 @@ compute_commitment(consent)             -> (commitment as 0x hex, opening as a d
 commit_consent(consent)                 -> the same, stored in consent.commitment and consent.commitment_opening
 open_commitment(opening)                -> the commitment that an opening hashes to
 verify_opening(commitment, opening)     -> True only if the opening hashes to the commitment
+current_commitment(consent)             -> (the commitment of the record's current fields, the committed fields changed)
 request_tag(requester_did, nonce=None)  -> (tag, nonce)
 open_tag(tag, requester_did, nonce)     -> True only if the tag opens to this requester
 '''
@@ -329,6 +330,23 @@ def opening_matches_consent(consent, opening):
         return all(current[name] == field_element(opening[name]) for name in OPENING_FIELDS)
     except (KeyError, TypeError, ValueError, AttributeError):
         return False
+
+
+def current_commitment(consent):
+    '''The commitment c of the consent record as it stands, for the count of Algorithm 5.2 (decision D10): the
+    commitment of the fields the record holds now, with the blinding value and the role of its stored opening.
+    Returns (commitment, changed): the commitment as a 0x string, and the names of the committed fields whose value in
+    the record is not the value in the stored opening, in the order of OPENING_FIELDS. A field changed after the
+    record was committed changes the commitment, so an approval signed over the earlier c does not verify over this
+    one. Returns (None, None) when the record holds no complete opening, or when a field of the record can no longer
+    be committed (an unknown purpose or module, a window that cannot be read).'''
+    opening = getattr(consent, "commitment_opening", None)
+    try:
+        current = consent_opening(consent, opening["blinding"], role=field_element(opening["role"]))
+        changed = [name for name in OPENING_FIELDS if current[name] != field_element(opening[name])]
+    except (KeyError, TypeError, ValueError, AttributeError):
+        return None, None
+    return commitment_hex(open_commitment(current)), changed
 
 
 # ---- request tag ---------------------------------------------------------------------------------
