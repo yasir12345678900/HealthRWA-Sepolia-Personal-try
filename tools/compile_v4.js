@@ -8,6 +8,8 @@
 //   ConsentTreeVectors.json    Poseidon values and tree roots computed off chain with circomlibjs, for the tests
 //   HalahDecisionVerifier.json only when contracts/HalahDecisionVerifier.sol (the exported Groth16 verifier) exists
 //   PoseidonT3Deployer.json    the contract of contracts/PoseidonT3Deployer_remix.sol, which creates the Poseidon contract
+//   ConsentSBTv4_d8.json       measurement only, never deployed: the source of ConsentSBTv4 with TREE_DEPTH = 8, for the
+//                              gas of the mint and the revoke at depths 8 and 16 (tools/measure_gas_depth.py, decision D28)
 const fs = require("fs"), path = require("path"), crypto = require("crypto");
 const NM = path.resolve(process.env.TC || process.argv[2] || "tools", "node_modules");
 const solc = require(path.join(NM, "solc")), circomlibjs = require(path.join(NM, "circomlibjs"));
@@ -18,15 +20,18 @@ const DEPTH = 16;
 
 const findImports = p => { const f = path.join(NM, p); return fs.existsSync(f) ? { contents: fs.readFileSync(f, "utf8") } : { error: "not found " + p }; };
 
-// Compile one source file and write the artefact of one of its contracts.
+// Compile one source file and write the artefact of one of its contracts. extra.source replaces the text of the file
+// (the depth-8 variant), and extra.note is written into the artefact.
 function compile(file, name, outName, extra) {
-  const input = { language: "Solidity", sources: { [path.basename(file)]: { content: fs.readFileSync(file, "utf8") } },
+  const content = extra && extra.source !== undefined ? extra.source : fs.readFileSync(file, "utf8");
+  const input = { language: "Solidity", sources: { [path.basename(file)]: { content } },
     settings: { optimizer: { enabled: true, runs: 200 }, outputSelection: { "*": { "*": ["abi", "evm.bytecode.object", "storageLayout"] } } } };
   const res = JSON.parse(solc.compile(JSON.stringify(input), { import: findImports }));
   const errs = (res.errors || []).filter(e => e.severity === "error");
   if (errs.length) { console.error(errs.map(e => e.formattedMessage).join("\n")); process.exit(1); }
   const c = res.contracts[path.basename(file)][name];
   const art = { contractName: outName || name, compiler: "solc " + version("solc") + " optimizer 200", abi: c.abi, bytecode: "0x" + c.evm.bytecode.object };
+  if (extra && extra.note) art.note = extra.note;
   // the state variables in storage order and the fields of the structs, so that a test can show what the contract is able to store
   if (extra && extra.storage) {
     const types = c.storageLayout.types;
@@ -54,6 +59,14 @@ const element = label => BigInt("0x" + crypto.createHash("sha256").update(label)
   }
 
   compile(path.join("contracts", "ConsentSBTv4.sol"), "ConsentSBTv4", null, { storage: true });
+  // Measurement only (decision D28): the same source with TREE_DEPTH = 8, as zk/build_decision.sh makes the depth-8
+  // circuit by replacing the depth in its source. Nothing else changes: _zero covers heights 0 to 16, the constructor
+  // checks the hasher up to height 8, and the tree holds 2^8 = 256 consents. This artefact is never deployed.
+  const depth16 = "uint256 public constant TREE_DEPTH = " + DEPTH + ";";
+  if (sbt.split(depth16).length !== 2) { console.error("ConsentSBTv4.sol must declare exactly once: " + depth16); process.exit(1); }
+  compile(path.join("contracts", "ConsentSBTv4.sol"), "ConsentSBTv4", "ConsentSBTv4_d8", { storage: true,
+    source: sbt.replace(depth16, "uint256 public constant TREE_DEPTH = 8;"),
+    note: "measurement only, never deployed: contracts/ConsentSBTv4.sol with TREE_DEPTH = 8 (decision D28)" });
   compile(path.join("contracts", "ConsentDecisionVerifier.sol"), "ConsentDecisionVerifier");
   compile(path.join("contracts", "MockDecisionVerifier.sol"), "MockDecisionVerifier");
   const exported = path.join("contracts", "HalahDecisionVerifier.sol");
