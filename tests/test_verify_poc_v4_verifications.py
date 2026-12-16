@@ -1,11 +1,16 @@
 """The independent verification tool (tools/verify_poc.py) on the verification of a decision proof: the transaction
 that a DATA_ACCESS row names as its proof reference must have gone to the decision verifier of the configuration, and
-the proof read back from that transaction must hold against the Groth16 verifier behind it.
+the proof read back from that transaction must hold against the Groth16 verifier behind it. Every GRANTED row names a
+verification transaction, or it fails (Chapter 7, point 5(b)), the public inputs of its ConsentVerified event are those
+of the row, and the requester's signature kept in E beside the nonce
+of the tag must recover to the key bound to the requester identifier over the public inputs of the ConsentVerified
+event and the request of the row (Chapter 7, point 5(a); decision D25).
 
 The chain is an in-memory EVM with the real bytecode of blockchain/abi (no network, no Sepolia). The fixtures and the
 helpers are those of tests/test_verify_poc_v4.py. The granted request of these tests is verified by a wrapper whose
 Groth16 verifier is MockDecisionVerifier, which proves nothing."""
-from test_verify_poc_v4 import base, onchain, treated, _granted, _issued, _ledger, _mock_verifier, _run      # fixtures and helpers
+import copy
+from test_verify_poc_v4 import CLINICIAN, base, onchain, treated, _granted, _issued, _ledger, _mock_verifier, _run      # fixtures and helpers
 
 
 def test_verification_that_went_to_another_contract_than_the_configured_verifier_fails(onchain, monkeypatch):
@@ -38,3 +43,110 @@ def test_proof_that_does_not_hold_when_it_is_read_back_fails(onchain, monkeypatc
     monkeypatch.setattr(onchain.v4.DecisionVerifierContract, "reverify", lambda self, proof, public_signals=None: False)
     ok, lines = _run(onchain, events, consents)
     assert ok is False and any("[XX]   the proof read back from the transaction verifies again" in line for line in lines)
+
+
+def test_granted_row_without_a_verification_transaction_fails(onchain, monkeypatch):
+    """Chapter 7, point 5(b): every DATA_ACCESS record with the outcome GRANTED carries a ConsentVerified event. A GRANTED
+    row whose proof reference names no verification transaction fails the check instead of being skipped."""
+    _mock_verifier(onchain, monkeypatch)
+    c, _ = _issued()
+    _granted(c)
+    events, consents = _ledger(c)
+    assert _run(onchain, events, consents)[0] is True
+    for strip in (lambda reference: {k: v for k, v in reference.items() if k not in ("tx_hash", "block_number")},
+                  lambda reference: {"digest": reference["digest"], "mode": "placeholder"},          # as a demo-mode release records it
+                  lambda reference: None):
+        without = copy.deepcopy(events)
+        access = [e for e in without if e["action"] == "DATA_ACCESS"][0]
+        access["metadata"]["proof_reference"] = strip(access["metadata"]["proof_reference"])
+        ok, lines = _run(onchain, without, consents)
+        assert ok is False and lines[-1] == "RESULT: SOME CHECKS FAILED"
+        (failed,) = [line for line in lines if "[XX]" in line]
+        assert failed.startswith(f"  [XX] DATA_ACCESS {access['event_id'][:8]} by {CLINICIAN}: GRANTED without a verification transaction")
+    # a refused request names no transaction and is not a granted access: it is not failed for it
+    refused = copy.deepcopy(events)
+    access = [e for e in refused if e["action"] == "DATA_ACCESS"][0]
+    access["result"], access["metadata"]["proof_reference"] = "DENIED", None
+    assert _run(onchain, refused, consents)[0] is True
+
+
+def test_event_whose_public_inputs_are_not_those_of_the_granted_row_fails(onchain, monkeypatch):
+    """The public inputs of the ConsentVerified event are those of the row: t is its decision time, the purpose its
+    purpose, the context its context and the tag the tag of its proof reference. A row changed after the verification
+    fails on the input it no longer matches. A consent that names no context permits every context, and its statement
+    carries the context 0."""
+    from datetime import datetime, timedelta
+    _mock_verifier(onchain, monkeypatch)
+    c, _ = _issued()
+    _granted(c)
+    events, consents = _ledger(c)
+    assert _run(onchain, events, consents)[0] is True
+
+    def changed(change, name):
+        rows = copy.deepcopy(events)
+        change([e for e in rows if e["action"] == "DATA_ACCESS"][0])
+        ok, lines = _run(onchain, rows, consents)
+        assert ok is False and lines[-1] == "RESULT: SOME CHECKS FAILED"
+        failed = [line for line in lines if line.startswith("  [XX]   ConsentVerified event: result True")]
+        assert len(failed) == 1 and failed[0].endswith(f"; not those of the row: {name}"), lines
+
+    later = lambda row: (datetime.fromisoformat(row["metadata"]["decision_time"]) + timedelta(seconds=60)).isoformat()
+    changed(lambda row: row["metadata"].update(decision_time=later(row)), "t")
+    changed(lambda row: row.update(purpose="Research"), "purpose")
+    changed(lambda row: row["metadata"].update(context="US"), "context")
+    changed(lambda row: row["metadata"]["proof_reference"].update(tag=str(int(row["metadata"]["proof_reference"]["tag"]) + 1)), "tag")
+    # the context the event may carry: the context of the row, and 0 as well for a consent that names no context
+    from types import SimpleNamespace
+    from services import commitment_service as cs
+    from tools import verify_poc
+    access = [e for e in events if e["action"] == "DATA_ACCESS"][0]
+    assert access["metadata"]["context"] == "AU"
+    assert verify_poc._row_inputs(access, SimpleNamespace(jurisdiction="AU"))["context"] == {cs.context_code("AU")}
+    assert verify_poc._row_inputs(access, SimpleNamespace(jurisdiction=""))["context"] == {cs.context_code("AU"), 0}
+
+
+def test_stored_request_signature_that_does_not_recover_to_the_requester_fails(onchain, monkeypatch):
+    """Chapter 7, point 5(a): the requester's signature kept in E is verified over the public inputs of the ConsentVerified
+    event and the request of the row (requester, consent, scope, nonce). A signature by another key, a signature over
+    another request, a row whose scope is not the one signed, and a missing signature all fail."""
+    from services import identity_service as ids
+    _mock_verifier(onchain, monkeypatch)
+    c, _ = _issued(scope=["Observation", "Medication"])
+    out = _granted(c)
+    events, consents = _ledger(c)
+    ok, lines = _run(onchain, events, consents)
+    signed = f"the requester's signature kept in E recovers to the key bound to {CLINICIAN}"
+    assert ok is True and any("[OK]   " + signed in line for line in lines)
+    access = [e for e in events if e["action"] == "DATA_ACCESS"][0]
+    reference = access["metadata"]["proof_reference"]
+    public = {name: out["verification"]["event"][name] for name in ids.REQUEST_PUBLIC_INPUTS}
+    typed = ids.request_typed_data(CLINICIAN, c.consent_id, ["Observation"], reference["reference"]["nonce"], public)
+    assert ids.verify_request_signature(CLINICIAN, typed, reference["reference"]["signature"]) is True     # the stored one holds
+
+    def failing(change):
+        changed = copy.deepcopy(events)
+        row = [e for e in changed if e["action"] == "DATA_ACCESS"][0]
+        change(row)
+        ok, lines = _run(onchain, changed, consents)
+        assert ok is False and lines[-1] == "RESULT: SOME CHECKS FAILED"
+        failed = [line for line in lines if "[XX]" in line]
+        assert any(line.startswith("  [XX]   " + signed) for line in failed), failed
+        return failed
+
+    def another_key(row):                                             # the registrar signed the same request
+        row["metadata"]["proof_reference"]["reference"]["signature"] = ids.sign_request("did:hospital:002", typed)[0]
+    assert len(failing(another_key)) == 1
+    def another_request(row):                                         # Dr Mitchell's signature over another nonce
+        other = dict(typed, message=dict(typed["message"], nonce=str(int(typed["message"]["nonce"]) + 1)))
+        row["metadata"]["proof_reference"]["reference"]["signature"] = ids.sign_request(CLINICIAN, other)[0]
+    assert len(failing(another_request)) == 1
+    def another_scope(row):                                           # the row says Medication, the signature covers Observation
+        row["scope"] = ["Medication"]
+    assert len(failing(another_scope)) == 1
+    def tampered(row):                                                # one byte of r changed (the last byte is the recovery id)
+        signature = row["metadata"]["proof_reference"]["reference"]["signature"]
+        row["metadata"]["proof_reference"]["reference"]["signature"] = signature[:10] + ("00" if signature[10:12] != "00" else "01") + signature[12:]
+    assert len(failing(tampered)) == 1
+    def missing(row):
+        del row["metadata"]["proof_reference"]["reference"]["signature"]
+    assert len(failing(missing)) == 1

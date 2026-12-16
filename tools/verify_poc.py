@@ -5,28 +5,50 @@ with the chain.
 With CONTRACT_V4_ADDRESS set (ConsentSBTv4, the thesis design) it needs no key: it reads the database
 file and the chain, as an auditor does.
 
-    RPC_URL=... CONTRACT_V4_ADDRESS=... VERIFIER_ADDRESS=... HALAH_DB_PATH=... python3 -m tools.verify_poc
+    RPC_URL=... CONTRACT_V4_ADDRESS=... VERIFIER_ADDRESS=... HALAH_DB_PATH=... python3 -m tools.verify_poc [--json PATH]
+
+E, the evidence the tool reads, is the database file: the audit ledger and the consent records. The opening of a
+commitment, that is the canonical specification of the consent and its blinding value, is held in the consent record
+and nowhere on chain, so the record is part of E (decision D25). The checks:
 
   1. every ledger row with a tx_hash: the receipt is found, its status is 1 and its block is the block of the row
-  2. every mint: the ConsentIssued event gives the token and its commitment. The commitment is recomputed from the
-     opening in the local record and compared with the chain, and the record must still hold the committed values
+  2. every mint: the ConsentIssued event gives the token and its commitment. The commitment c is recomputed from the
+     opening held in E and compared with the commitment on the token (an on-chain read of the token contract), the
+     record must still hold the committed values, and every approval recorded for the consent (the guardians'
+     signatures over c, Algorithm 5.2) is verified over the commitment on the token with the count of Algorithm 5.2
+     (access_service.threshold_check): the count must reach THRESHOLD-MET. The result is reported for every token
   3. the revocation state of every token (consents(token).revoked and checkValid) against the local record
   4. every revoke: the ConsentRevoked event names the token of the same consent
-  5. every granted request with a proof reference: the receipt and the ConsentVerified event of the verification,
-     the request tag opened with the requester and the nonce of the row, and the proof read back from the
-     transaction, verified again by a call to the Groth16 verifier
+  5. every DATA_ACCESS row with the outcome GRANTED: it names a verification transaction (a GRANTED row without one
+     fails), the receipt and the ConsentVerified event of that transaction, whose public inputs t, role, purpose,
+     context and tag are those of the row, the request tag opened with the requester and the nonce of the row, the
+     requester's signature kept in E (beside the nonce) recovers to the key bound to the requester identifier over
+     the seven public inputs of the event and the request of the row (requester, consent, scope, nonce), so that the
+     requester asked for this access (Chapter 7, Section 7.2.2), and the proof read back from the transaction,
+     verified again by a call to the Groth16 verifier
   6. every decision: the STATE_CHECK and DATA_ACCESS rows name the block timestamp as the source of their time.
      A row that names the server clock fails the check. The refused request of a chain that could not be read
      names no time ("unavailable") and passes
 
-A revocation deletes the opening of the commitment and the link to the token from the local record. The commitment
-of a revoked consent can therefore not be recomputed: its token is taken from the mint receipt, and the revocation
-state alone is compared. The output says so for each such consent.
+A revocation deletes the opening of the commitment and the link to the token from the local record (Algorithm 6.4).
+The commitment of a revoked consent can therefore not be recomputed at the closing: its token is taken from the mint
+receipt, its approvals are verified over the commitment on the token all the same, and the revocation state is
+compared. The closing run ends with the statement of which tokens could not be recomputed and why. So that every
+token is covered (decision D25), one token is checked right after its mint, before any revocation deletes the
+opening, with verify_token() or
+
+    ... python3 -m tools.verify_poc token <consent id> [--json PATH]
+
+Beside the text, the result is written as JSON: to --json PATH, else to VERIFY_POC_JSON, else beside the database
+file the tool reads, HALAH_DB_PATH or data/halah.db (verify_poc.json, or verify_poc_token_<first 8 characters of the
+consent id>.json for one token).
 
 Without CONTRACT_V4_ADDRESS, or with the argument v3, the older contract ConsentSBTv3 is checked as before:
 
     RPC_URL=... CONTRACT_ADDRESS=... CONTRACT_VERSION=3 HALAH_DB_PATH=... python3 -m tools.verify_poc v3
 """
+
+import json
 import os
 import sys
 from types import SimpleNamespace
@@ -108,6 +130,16 @@ class _Report:
         self.out(f"  [{'OK' if good else 'XX'}] {text}")
         return bool(good)
 
+    def result(self):
+        """The two closing lines, and whether every check passed."""
+        self.out(f"{self.checks} checks, {self.failed} failed")
+        self.out("RESULT: " + ("ALL CHECKS PASSED" if self.failed == 0 else "SOME CHECKS FAILED"))
+        return self.failed == 0
+
+    def summary(self):
+        return {"checks": self.checks, "failed": self.failed, "passed": self.failed == 0,
+                "result": "ALL CHECKS PASSED" if self.failed == 0 else "SOME CHECKS FAILED"}
+
 
 def _same(a, b):
     return isinstance(a, str) and isinstance(b, str) and a.lower() == b.lower()
@@ -119,7 +151,33 @@ def _chain_token(row):
     return int(tid[4:]) if tid.startswith("SBT-") and tid[4:].isdigit() and row.get("token_address") else None
 
 
+def _record(row):
+    """The consent record of a row of the database file, in the form the services read a stored consent
+    (database/consent_db): a Consent with every field the row does not carry at its default."""
+    from models.consent import Consent
+    try:
+        return Consent(**{k: v for k, v in row.items() if k in Consent.__dataclass_fields__})
+    except TypeError:
+        return SimpleNamespace(**row)
+
+
+def _issued_token(token, receipt):
+    """(token number, commitment) of the one ConsentIssued event of a mint receipt, or (None, None)."""
+    issued = token.contract.events.ConsentIssued().process_receipt(receipt, errors=DISCARD)
+    if len(issued) != 1:
+        return None, None
+    return int(issued[0]["args"]["tokenId"]), int(issued[0]["args"]["commitment"])
+
+
 BLOCK_TIME = "block-timestamp"
+
+# Why the commitment of a token could not be recomputed from the opening held in E, in the closing statement.
+NOT_RECOMPUTED_REVOKED = ("the opening was deleted with the revocation (Algorithm 6.4); only the check right after the "
+                          "mint (verify_token) recomputes it")
+NOT_RECOMPUTED_NO_OPENING = "the local record holds no opening although the consent is not revoked"
+NOT_RECOMPUTED_NO_RECORD = "the local record of this consent is missing"
+NOT_RECOMPUTED_UNREADABLE = "the token could not be read from the contract"
+NOT_RECOMPUTED_MISMATCH = "the opening held in E does not hash to the commitment on the token"
 
 
 def time_sources(events):
@@ -144,125 +202,341 @@ def time_sources(events):
     return named, other
 
 
-def _receipts(w3, events, report):
+def _receipts(w3, events, report, summary=None):
     """Check 1: the receipt of every ledger row that names a transaction. Returns tx_hash -> receipt."""
     found = {}
     for e in events:
+        entry = {"action": e.get("action"), "consent_id": e.get("consent_id"), "tx_hash": e["tx_hash"],
+                 "ledger_block": e.get("block_number"), "found": False, "block": None, "status": None, "ok": False}
         try:
             r = w3.eth.get_transaction_receipt(e["tx_hash"])
         except Exception as ex:
-            report.line(False, f"{e['action']:<15} {e['tx_hash']} NOT FOUND: {ex}")
+            entry["ok"] = report.line(False, f"{e['action']:<15} {e['tx_hash']} NOT FOUND: {ex}")
+            if summary is not None:
+                summary.setdefault("receipts", []).append(entry)
             continue
         found[e["tx_hash"]] = r
         same_block = e.get("block_number") is not None and int(r["blockNumber"]) == int(e["block_number"])
-        report.line(same_block and r["status"] == 1,
-                    f"{e['action']:<15} {e['tx_hash']} block {r['blockNumber']} (ledger {e.get('block_number')}) "
-                    f"{'SUCCESS' if r['status'] == 1 else 'REVERTED'} gas {r['gasUsed']} to {r['to']}")
+        entry.update(found=True, block=int(r["blockNumber"]), status=int(r["status"]))
+        entry["ok"] = report.line(same_block and r["status"] == 1,
+                                  f"{e['action']:<15} {e['tx_hash']} block {r['blockNumber']} (ledger {e.get('block_number')}) "
+                                  f"{'SUCCESS' if r['status'] == 1 else 'REVERTED'} gas {r['gasUsed']} to {r['to']}")
+        if summary is not None:
+            summary.setdefault("receipts", []).append(entry)
     return found
 
 
+def approvals_over_token(record, commitment):
+    """The count of Algorithm 5.2 over the commitment on the token (decision D25): every approval recorded for the
+    consent is verified against the key bound to its guardian over `commitment` (the commitment read from the token
+    contract), with the count of access_service.threshold_check, which also compares the current commitment of the
+    record with the one the record stores (COMMITMENT-NOT-CURRENT when a committed field was changed). The verifier
+    takes the commitment of the token and not the one of the record, so the approvals of a revoked consent, whose
+    record has lost its commitment and its opening, are verified all the same. Returns the dict of threshold_check."""
+    from services import access_service, commitment_service, identity_service
+    verify = identity_service.approval_verifier(record, commitment=commitment_service.commitment_hex(commitment))
+    return access_service.threshold_check(record, verify=verify)
+
+
 def _check_token(token, n, row, report, event_commitment=None):
-    """Checks 2 and 3 for one token: the commitment against the local record, and the revocation state."""
-    from services import commitment_service
+    """Checks 2 and 3 for one token: the commitment against the opening held in E, the approvals over the commitment
+    on the token, and the revocation state. Returns the result of the token as data."""
+    from services import access_service, commitment_service
     out = report.out
+    result = {"consent_id": (row or {}).get("consent_id"), "token": n, "commitment_on_chain": None,
+              "event_commitment_matches": None, "opening_held": None, "recomputed": None,
+              "record_holds_committed_values": None, "record_names_token": None, "not_recomputed_because": None,
+              "approvals": None, "revocation": None, "ok": False}
     try:
         stored = token.consent_of(n)
         valid = token.check_valid(n)
     except Exception as ex:
         report.line(False, f"token #{n} could not be read from {token.address}: {ex}")
-        return
+        result["not_recomputed_because"] = NOT_RECOMPUTED_UNREADABLE
+        return result
+    result["commitment_on_chain"] = commitment_service.commitment_hex(stored["commitment"])
+    good = True
     if event_commitment is not None:
-        report.line(stored["commitment"] == event_commitment,
-                    f"commitment on chain {commitment_service.commitment_hex(stored['commitment'])} == commitment of the ConsentIssued event")
+        result["event_commitment_matches"] = report.line(
+            stored["commitment"] == event_commitment,
+            f"commitment on chain {commitment_service.commitment_hex(stored['commitment'])} == commitment of the ConsentIssued event")
+        good &= result["event_commitment_matches"]
     if row is None:
-        report.line(False, "the local record of this consent is missing")
-        return
+        report.line(False, NOT_RECOMPUTED_NO_RECORD)
+        result["not_recomputed_because"] = NOT_RECOMPUTED_NO_RECORD
+        return result
+    record = _record(row)
     opening = row.get("commitment_opening")
+    result["opening_held"] = bool(opening)
     if opening:
         try:
             recomputed = commitment_service.open_commitment(opening)
         except Exception:
             recomputed = None
-        report.line(recomputed is not None and recomputed == stored["commitment"],
-                    "commitment recomputed from the opening of the local record == commitment on chain")
-        report.line(commitment_service.opening_matches_consent(SimpleNamespace(**row), opening),
-                    "the local record still holds the values that were committed")
+        result["recomputed"] = report.line(recomputed is not None and recomputed == stored["commitment"],
+                                           "commitment recomputed from the opening held in E (canonical specification and "
+                                           "blinding value of the consent record) == commitment on the token")
+        if not result["recomputed"]:
+            result["not_recomputed_because"] = NOT_RECOMPUTED_MISMATCH
+        result["record_holds_committed_values"] = report.line(commitment_service.opening_matches_consent(record, opening),
+                                                              "the local record still holds the values that were committed")
         try:
             holder = token.contract.functions.ownerOf(n).call()
         except Exception:
             holder = None
-        report.line(row.get("token_id") == f"SBT-{n}" and _same(holder, row.get("token_address")),
-                    f"the local record names token #{n} and its per-consent address {holder}")
+        result["record_names_token"] = report.line(row.get("token_id") == f"SBT-{n}" and _same(holder, row.get("token_address")),
+                                                   f"the local record names token #{n} and its per-consent address {holder}")
+        good &= result["recomputed"] and result["record_holds_committed_values"] and result["record_names_token"]
     elif row.get("revoked"):
         out("  [--] the opening and the link to the token were deleted with the revocation: the commitment cannot be "
-            "recomputed, and the revocation state alone is compared")
+            "recomputed at the closing (only the check right after the mint can), and the approvals and the revocation "
+            "state are compared")
+        result["not_recomputed_because"] = NOT_RECOMPUTED_REVOKED
     else:
-        report.line(False, "the local record holds no opening although the consent is not revoked")
+        result["recomputed"] = report.line(False, NOT_RECOMPUTED_NO_OPENING)
+        result["not_recomputed_because"] = NOT_RECOMPUTED_NO_OPENING
+        good = False
+    # Decision D25: every approval recorded for the consent, verified over the commitment on the token.
+    try:
+        count = approvals_over_token(record, stored["commitment"])
+    except Exception as ex:
+        count = {"result": "ERROR", "reason": f"the count could not be made: {str(ex)[:120]}", "threshold": None,
+                 "approvals_recorded": [], "approvals_counted": [], "approvals_not_counted": []}
+    counted, not_counted = list(count.get("approvals_counted") or []), list(count.get("approvals_not_counted") or [])
+    met = count.get("result") == access_service.APPROVAL_THRESHOLD_MET
+    result["approvals"] = {"result": count.get("result"), "reason": count.get("reason"), "threshold": count.get("threshold"),
+                           "recorded": list(count.get("approvals_recorded") or []), "counted": counted,
+                           "not_counted": not_counted, "ok": met}
+    good &= report.line(met, f"approvals over the commitment on the token: {len(counted)} of N={count.get('threshold')} recorded "
+                             f"approvals verify ({', '.join(counted) or 'none'}"
+                             + (f"; not verified: {', '.join(not_counted)}" if not_counted else "") + f") -> {count.get('result')}"
+                             + (f", {count.get('reason')}" if count.get("reason") else ""))
     local = bool(row.get("revoked"))
-    report.line(stored["revoked"] == local and valid == (not local),
-                f"revocation state: chain revoked={stored['revoked']} checkValid={valid} | local revoked={local}")
+    result["revocation"] = {"chain_revoked": stored["revoked"], "check_valid": valid, "local_revoked": local}
+    result["revocation"]["ok"] = report.line(stored["revoked"] == local and valid == (not local),
+                                             f"revocation state: chain revoked={stored['revoked']} checkValid={valid} | local revoked={local}")
+    result["ok"] = bool(good and result["revocation"]["ok"])
+    return result
 
 
-def _check_verification(verifier, e, report):
-    """Check 5 for one granted request: the verification transaction that its proof reference names."""
+def _row_inputs(e, record):
+    """The public inputs of the decision proof that a DATA_ACCESS row determines, as name -> the values the
+    ConsentVerified event may carry: t is the decision time of the row, the role is the clinician role of every request
+    (CONSENT_ROLE), the purpose is the purpose of the row, the context is the context of the row (the context claim of
+    the requester's credential), or 0 for a consent that names no context (it permits every context, and the statement
+    then carries 0), and the tag is the request tag of the proof reference. A value the row does not give is left out,
+    and the event fails on it."""
+    from services import commitment_service as cs
+    metadata = e.get("metadata") if isinstance(e.get("metadata"), dict) else {}
+    reference = metadata.get("proof_reference") if isinstance(metadata.get("proof_reference"), dict) else {}
+    expected = {}
+    for name, value in (("t", lambda: cs.unix_seconds(metadata.get("decision_time"))),
+                        ("role", lambda: cs.role_code(cs.CONSENT_ROLE)),
+                        ("purpose", lambda: cs.purpose_code(e.get("purpose"))),
+                        ("context", lambda: cs.context_code(metadata.get("context"))),
+                        ("tag", lambda: int(reference.get("tag")))):
+        try:
+            expected[name] = {value()}
+        except (TypeError, ValueError):
+            pass
+    if record is not None and not (getattr(record, "jurisdiction", None) or ""):
+        expected.setdefault("context", set()).add(0)
+    return expected
+
+
+def _requester_signed(e, reference, args):
+    """The requester's signature kept in E, rebuilt over the row (requester, consent, scope, nonce) and the seven
+    public inputs of the ConsentVerified event: (recovers to the key bound to the requester identifier, the signer)."""
+    from services import identity_service as ids
+    kept = reference.get("reference") if isinstance(reference.get("reference"), dict) else {}
+    signature, nonce = kept.get("signature"), kept.get("nonce")
+    try:
+        public = {name: int(args[name]) for name in ids.REQUEST_PUBLIC_INPUTS}
+        typed = ids.request_typed_data(e["actor_did"], e["consent_id"], e.get("scope"), nonce, public)
+    except (KeyError, TypeError, ValueError):
+        return False, None
+    if not isinstance(signature, str) or not signature:
+        return False, None
+    return bool(ids.verify_request_signature(e["actor_did"], typed, signature)), ids.recover_request_signer(typed, signature)
+
+
+def _check_verification(verifier, e, report, record=None):
+    """Check 5 for one granted request: the verification transaction that its proof reference names, the event and its
+    public inputs against the row, the tag, the requester's signature and the proof read back. `record` is the consent
+    record of the row, when there is one (whether the consent names a context). Returns the result of the row as data."""
     from services import commitment_service
-    reference = e["metadata"]["proof_reference"]
-    tx, label = reference["tx_hash"], f"DATA_ACCESS {e['event_id'][:8]} by {e['actor_did']}"
+    metadata = e.get("metadata") if isinstance(e.get("metadata"), dict) else {}
+    reference = metadata.get("proof_reference") if isinstance(metadata.get("proof_reference"), dict) else {}
+    tx, label = reference.get("tx_hash"), f"DATA_ACCESS {str(e.get('event_id'))[:8]} by {e.get('actor_did')}"
+    result = {"event_id": e.get("event_id"), "requester": e.get("actor_did"), "consent_id": e.get("consent_id"),
+              "scope": e.get("scope"), "tx_hash": tx, "verification_found": False, "receipt_ok": False,
+              "public_inputs": None, "event_ok": False, "tag_opens": False, "signature_verified": False, "signer": None,
+              "reverified": False, "ok": False}
+    if not tx:
+        report.line(False, f"{label}: GRANTED without a verification transaction (proof reference {metadata.get('proof_reference')!r})")
+        return result
     if verifier is None:
         report.line(False, f"{label}: VERIFIER_ADDRESS is not set, so the verification {tx} cannot be checked")
-        return
+        return result
     try:
         r = verifier.w3.eth.get_transaction_receipt(tx)
     except Exception as ex:
         report.line(False, f"{label}: verification {tx} NOT FOUND: {ex}")
-        return
-    report.line(r["status"] == 1 and int(r["blockNumber"]) == int(reference.get("block_number") or -1) and _same(r["to"], verifier.address),
-                f"{label}: verification {tx} block {r['blockNumber']} (ledger {reference.get('block_number')}) "
-                f"{'SUCCESS' if r['status'] == 1 else 'REVERTED'} gas {r['gasUsed']} to {r['to']}")
+        return result
+    result["verification_found"] = True
+    result["receipt_ok"] = report.line(
+        r["status"] == 1 and int(r["blockNumber"]) == int(reference.get("block_number") or -1) and _same(r["to"], verifier.address),
+        f"{label}: verification {tx} block {r['blockNumber']} (ledger {reference.get('block_number')}) "
+        f"{'SUCCESS' if r['status'] == 1 else 'REVERTED'} gas {r['gasUsed']} to {r['to']}")
     events = verifier.contract.events.ConsentVerified().process_receipt(r, errors=DISCARD)
     args = dict(events[0]["args"]) if len(events) == 1 else {}
+    result["public_inputs"] = {k: (int(v) if not isinstance(v, bool) else v) for k, v in args.items()} or None
     try:
         tag = int(reference.get("tag"))
     except (TypeError, ValueError):
         tag = None
-    report.line(args.get("result") is True and tag is not None and int(args.get("tag", -1)) == tag,
-                f"  ConsentVerified event: result {args.get('result')}, its tag is the tag of the ledger row")
-    nonce = (reference.get("reference") or {}).get("nonce")
-    report.line(tag is not None and nonce is not None and commitment_service.open_tag(tag, e["actor_did"], nonce),
-                "  the request tag opens to the requester of the row with the recorded nonce")
+    # the public inputs of the event against the row: t, role, purpose, context and tag (the two roots are checked by
+    # the verifier contract against the roots of the consent contract, and the requester's signature covers them)
+    expected = _row_inputs(e, record)
+    differ = [name for name in ("t", "role", "purpose", "context", "tag")
+              if name not in args or int(args[name]) not in expected.get(name, ())]
+    result["event_ok"] = report.line(
+        args.get("result") is True and not differ,
+        f"  ConsentVerified event: result {args.get('result')}, its t, role, purpose, context and tag are those of the "
+        f"ledger row (t {args.get('t')})" + (f"; not those of the row: {', '.join(differ)}" if differ else ""))
+    nonce = (reference.get("reference") or {}).get("nonce") if isinstance(reference.get("reference"), dict) else None
+    result["tag_opens"] = report.line(tag is not None and nonce is not None and commitment_service.open_tag(tag, e["actor_did"], nonce),
+                                      "  the request tag opens to the requester of the row with the recorded nonce")
+    # Chapter 7, Section 7.2.2: the requester's signature kept in E beside the nonce, over the public inputs of the
+    # event and the request of the row, recovers to the key bound to the requester identifier: the requester asked.
+    result["signature_verified"], result["signer"] = _requester_signed(e, reference, args)
+    report.line(result["signature_verified"],
+                f"  the requester's signature kept in E recovers to the key bound to {e.get('actor_did')} over the public inputs "
+                f"of the event and the request of the row (signer {result['signer']})")
     try:
         submitted = verifier.submitted_proof(tx)
         again = verifier.reverify(submitted["proof"], submitted["publicSignals"])
     except Exception:
         again = False
-    report.line(again, "  the proof read back from the transaction verifies again (call to the Groth16 verifier)")
+    result["reverified"] = report.line(again, "  the proof read back from the transaction verifies again (call to the Groth16 verifier)")
+    result["ok"] = all(result[k] for k in ("receipt_ok", "event_ok", "tag_opens", "signature_verified", "reverified"))
+    return result
 
 
-def verify_v4(token, events, consents, verifier=None, out=print):
-    """The check for ConsentSBTv4. `token` and `verifier` are read-only clients of blockchain/contract_v4
-    (ConsentContractV4, DecisionVerifierContract), `events` the rows of the audit ledger in order and `consents` the
-    consent records, both as the database file holds them. Prints through `out` and returns True when every check
-    passed."""
+def _header(token, verifier, report):
+    out = report.out
     w3 = token.w3
-    report = _Report(out)
     out(f"RPC {token.rpc} | chainId {w3.eth.chain_id} | head block {w3.eth.block_number}")
     out(f"ConsentSBTv4 {token.address} | code {len(w3.eth.get_code(token.address))} bytes | "
         f"owner {token.contract.functions.owner().call()} | consentCount {token.consent_count()}")
+    header = {"chain_id": int(w3.eth.chain_id), "head_block": int(w3.eth.block_number), "consent_contract": token.address,
+              "verifier_contract": None}
     if verifier is not None:
         status = verifier.status()
+        header["verifier_contract"] = verifier.address
         out(f"ConsentDecisionVerifier {verifier.address} | code {len(w3.eth.get_code(verifier.address))} bytes | "
             f"Groth16 verifier {status['proof_verifier']}")
         report.line(_same(status["consent_token"], token.address), "the decision verifier reads its roots from this consent contract")
+    out("E is the audit ledger and the consent records of the database file: the opening of a commitment (the canonical "
+        "specification and the blinding value) is held in the consent record")
+    return header
+
+
+def _not_recomputed_statement(tokens, out):
+    """The closing statement: which tokens had their commitment recomputed from the opening held in E, and which could
+    not be recomputed and why."""
+    done = [t for t in tokens if t["recomputed"] is True]
+    out(f"Commitments recomputed from the opening held in E: {len(done)} of {len(tokens)} tokens"
+        + (" (every token)" if tokens and len(done) == len(tokens) else ""))
+    missing = []
+    for t in tokens:
+        if t["recomputed"] is True:
+            continue
+        why = t["not_recomputed_because"] or "the opening could not be used"
+        out(f"  [--] token #{t['token']} of consent {t['consent_id']}: not recomputed: {why}")
+        missing.append({"consent_id": t["consent_id"], "token": t["token"], "why": why})
+    return missing
+
+
+def verify_token(token, row, n=None, mint=None, out=print, summary=None):
+    """One token right after its mint (decision D25), before any revocation deletes the opening. `token` is a
+    read-only client of blockchain/contract_v4.ConsentContractV4, `row` the consent record as the database file holds
+    it, `n` the token number (default: the one the record names) and `mint` the receipt of its mint when the caller
+    has it: the ConsentIssued event then gives the token and the commitment the mint wrote. The checks are those of
+    the closing run for one token: the commitment recomputed from the opening held in E against the commitment on the
+    token, the record, the approvals over the commitment on the token and the revocation state. Prints through `out`,
+    fills `summary` (a dict) when given, and returns True when every check passed. The final-run tool calls it after
+    each confirmed mint, so that every token of the run is recomputed, also those revoked later."""
+    report = _Report(out)
+    event_commitment, block = None, None
+    cid = (row or {}).get("consent_id")
+    if mint is not None:
+        issued, event_commitment = _issued_token(token, mint)
+        if issued is None:
+            report.line(False, f"Consent {cid}: the mint receipt it was given carries no ConsentIssued event of {token.address}")
+        n = issued if issued is not None else n
+        block = int(mint["blockNumber"])
+    if n is None:
+        n = _chain_token(row) if row else None
+    if n is None:
+        report.line(False, f"Consent {cid}: no token to check (the record names none and no mint receipt was given)")
+        result = {"consent_id": cid, "token": None, "recomputed": None, "not_recomputed_because": "the consent names no token", "ok": False}
+    else:
+        out(f"Consent {cid} -> token #{n}" + (f" (mint in block {block})" if block is not None else "") + ", checked at its mint")
+        result = _check_token(token, n, row, report, event_commitment=event_commitment)
+    passed = report.result()
+    if summary is not None:
+        summary.update(mode="token", token=result, not_recomputed=[] if result.get("recomputed") is True else
+                       [{"consent_id": cid, "token": result.get("token"), "why": result.get("not_recomputed_because")}])
+        summary.update(report.summary())
+    return passed
+
+
+def verify_token_of(token, consent_id, events, consents, out=print, summary=None):
+    """verify_token for the consent named on the command line: its record from the consent records and the receipt of
+    its confirmed mint from the ledger (the last ONCHAIN_MINT row whose transaction went to this contract and
+    succeeded), when there is one."""
+    row = next((r for r in consents if r.get("consent_id") == consent_id), None)
+    if row is None:
+        report = _Report(out)
+        report.line(False, f"Consent {consent_id}: no local record")
+        passed = report.result()
+        if summary is not None:
+            summary.update(mode="token", token={"consent_id": consent_id, "token": None, "ok": False},
+                           not_recomputed=[{"consent_id": consent_id, "token": None, "why": NOT_RECOMPUTED_NO_RECORD}])
+            summary.update(report.summary())
+        return passed
+    mint = None
+    for e in events:
+        if e.get("action") == "ONCHAIN_MINT" and e.get("consent_id") == consent_id and e.get("tx_hash"):
+            try:
+                receipt = token.w3.eth.get_transaction_receipt(e["tx_hash"])
+            except Exception:
+                continue
+            if _same(receipt["to"], token.address) and receipt["status"] == 1:
+                mint = receipt
+    return verify_token(token, row, mint=mint, out=out, summary=summary)
+
+
+def verify_v4(token, events, consents, verifier=None, out=print, summary=None):
+    """The check for ConsentSBTv4. `token` and `verifier` are read-only clients of blockchain/contract_v4
+    (ConsentContractV4, DecisionVerifierContract), `events` the rows of the audit ledger in order and `consents` the
+    consent records, both as the database file holds them. Prints through `out`, fills `summary` (a dict) with the
+    result as data when given, and returns True when every check passed."""
+    w3 = token.w3
+    report = _Report(out)
+    data = {"mode": "closing", **_header(token, verifier, report)}
     out("")
 
     onchain = [e for e in events if e.get("tx_hash")]
     out(f"Audit ledger: {len(events)} events, {len(onchain)} with a tx_hash")
-    receipts = _receipts(w3, onchain, report)
+    data["ledger"] = {"events": len(events), "with_tx_hash": len(onchain)}
+    receipts = _receipts(w3, onchain, report, summary=data)
     out("")
 
     # Checks 2 and 3: every token, from its mint receipt, against the local record.
     records = {row["consent_id"]: row for row in consents}
-    tokens = {}
+    tokens, results = {}, []
     for e in onchain:
         if e.get("action") != "ONCHAIN_MINT" or e["tx_hash"] not in receipts:
             continue
@@ -271,13 +545,15 @@ def verify_v4(token, events, consents, verifier=None, out=print):
             out(f"Consent {cid}: the mint {e['tx_hash']} went to another contract ({r['to']}) - skipped")
             tokens.setdefault(cid, None)
             continue
-        issued = token.contract.events.ConsentIssued().process_receipt(r, errors=DISCARD)
-        if len(issued) != 1:
+        n, event_commitment = _issued_token(token, r)
+        if n is None:
             report.line(False, f"Consent {cid}: the mint {e['tx_hash']} carries no ConsentIssued event")
             continue
-        n = tokens[cid] = int(issued[0]["args"]["tokenId"])
+        tokens[cid] = n
         out(f"Consent {cid} -> token #{n} (mint in block {r['blockNumber']})")
-        _check_token(token, n, records.get(cid), report, event_commitment=int(issued[0]["args"]["commitment"]))
+        result = _check_token(token, n, records.get(cid), report, event_commitment=event_commitment)
+        result.update(consent_id=cid, mint_tx=e["tx_hash"], mint_block=int(r["blockNumber"]))
+        results.append(result)
     for row in consents:
         cid = row["consent_id"]
         if cid in tokens:
@@ -286,12 +562,17 @@ def verify_v4(token, events, consents, verifier=None, out=print):
         if n is not None:                       # recorded from the chain without its mint transaction (Sync)
             out(f"Consent {cid} -> token #{n} (no mint transaction in the ledger)")
             tokens[cid] = n
-            _check_token(token, n, row, report)
+            result = _check_token(token, n, row, report)
+            result.update(mint_tx=None, mint_block=None)
+            results.append(result)
         else:
             out(f"Consent {cid}: token {row.get('token_id') or '-'} (not anchored on this contract)")
+    data["tokens"] = results
+    data["not_recomputed"] = _not_recomputed_statement(results, out)
     out("")
 
     # Check 4: every revoke names the token of its consent.
+    data["revocations"] = []
     for e in onchain:
         if e.get("action") != "ONCHAIN_REVOKE" or e["tx_hash"] not in receipts:
             continue
@@ -300,14 +581,17 @@ def verify_v4(token, events, consents, verifier=None, out=print):
             out(f"  [--] ONCHAIN_REVOKE {e['tx_hash']} went to another contract ({r['to']}) - skipped")
             continue
         revoked = [int(x["args"]["tokenId"]) for x in token.contract.events.ConsentRevoked().process_receipt(r, errors=DISCARD)]
-        report.line(len(revoked) == 1 and tokens.get(cid) is not None and revoked[0] == tokens[cid],
-                    f"ONCHAIN_REVOKE {e['tx_hash']}: ConsentRevoked names token {revoked} == token #{tokens.get(cid)} of consent {cid}")
+        ok = report.line(len(revoked) == 1 and tokens.get(cid) is not None and revoked[0] == tokens[cid],
+                         f"ONCHAIN_REVOKE {e['tx_hash']}: ConsentRevoked names token {revoked} == token #{tokens.get(cid)} of consent {cid}")
+        data["revocations"].append({"tx_hash": e["tx_hash"], "consent_id": cid, "tokens_named": revoked, "token_of_consent": tokens.get(cid), "ok": ok})
 
-    # Check 5: every granted request whose proof was verified on chain.
+    # Check 5: every granted request. Each one was verified on chain, or the row fails (Chapter 7, Section 7.8: every
+    # DATA_ACCESS record with the outcome GRANTED carries a ConsentVerified event).
+    data["accesses"] = []
     for e in events:
-        reference = (e.get("metadata") or {}).get("proof_reference") if isinstance(e.get("metadata"), dict) else None
-        if e.get("action") == "DATA_ACCESS" and e.get("result") == "GRANTED" and isinstance(reference, dict) and reference.get("tx_hash"):
-            _check_verification(verifier, e, report)
+        if e.get("action") == "DATA_ACCESS" and e.get("result") == "GRANTED":
+            row = records.get(e.get("consent_id"))
+            data["accesses"].append(_check_verification(verifier, e, report, record=_record(row) if row else None))
     out("")
 
     # Check 6: with a chain configured every decision is taken at the block timestamp, never at the server clock.
@@ -317,21 +601,72 @@ def verify_v4(token, events, consents, verifier=None, out=print):
                            f"({row['timestamp']}) names {row['time_source']}, not the block timestamp")
     if not other:
         report.line(True, f"time source: the {len(decided)} STATE_CHECK and DATA_ACCESS rows that name one name the block timestamp")
-    out(f"{report.checks} checks, {report.failed} failed")
-    out("RESULT: " + ("ALL CHECKS PASSED" if report.failed == 0 else "SOME CHECKS FAILED"))
-    return report.failed == 0
+    data["time_sources"] = {"rows": len(decided), "other": other}
+    passed = report.result()
+    data.update(report.summary())
+    if summary is not None:
+        summary.update(data)
+    return passed
+
+
+def _json_path(argv, name):
+    """Where the JSON result goes: --json PATH (taken out of argv), else VERIFY_POC_JSON, else `name` beside the database
+    file the tool reads (HALAH_DB_PATH, or data/halah.db), else nowhere (a database in memory). With `name` None only the
+    argument is looked at."""
+    if "--json" in argv:
+        at = argv.index("--json")
+        path = argv[at + 1] if at + 1 < len(argv) else ""
+        del argv[at:at + 2]
+        if path:
+            return path
+    if name is None:
+        return None
+    if os.environ.get("VERIFY_POC_JSON"):
+        return os.environ["VERIFY_POC_JSON"]
+    database = db.db_path()
+    if database and database != ":memory:":
+        return os.path.join(os.path.dirname(os.path.abspath(database)), name)
+    return None
+
+
+def write_json(path, summary):
+    """The result as data, beside the text."""
+    if not path:
+        return None
+    folder = os.path.dirname(path)
+    if folder:
+        os.makedirs(folder, exist_ok=True)
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(summary, f, indent=1, default=str)
+    return path
 
 
 def main(argv=None, token=None, verifier=None, events=None, consents=None):
-    argv = sys.argv[1:] if argv is None else argv
+    argv = list(sys.argv[1:] if argv is None else argv)
     if "v3" in argv or not (token is not None or os.environ.get("CONTRACT_V4_ADDRESS")):
         return main_v3()
+    json_argument = _json_path(argv, None)                 # --json PATH is taken out of argv first
+    one = bool(argv) and argv[0] == "token"
+    consent_id = argv[1] if one and len(argv) > 1 else ""
+    json_path = json_argument or _json_path([], f"verify_poc_token_{consent_id[:8] or 'none'}.json" if one else "verify_poc.json")
     from blockchain.contract_v4 import ConsentContractV4, DecisionVerifierContract
     token = token or ConsentContractV4(read_only=True)
     if verifier is None and os.environ.get("VERIFIER_ADDRESS"):
         verifier = DecisionVerifierContract(w3=token.w3, read_only=True)        # the same connection as the token client
-    ok = verify_v4(token, db.all_rows("audit", "ts") if events is None else events,
-                   db.all_rows("consents") if consents is None else consents, verifier)
+    events = db.all_rows("audit", "ts") if events is None else events
+    consents = db.all_rows("consents") if consents is None else consents
+    summary = {}
+    if json_path:
+        print(f"JSON result: {json_path}")             # written when the checks are done; the last line stays the RESULT
+    if one:
+        ok = verify_token_of(token, consent_id, events, consents, summary=summary)
+    else:
+        ok = verify_v4(token, events, consents, verifier, summary=summary)
+    try:
+        write_json(json_path, summary)
+    except OSError as error:                                 # the checks were made: the text says how they ended
+        print(f"the JSON result could not be written to {json_path}: {error}", file=sys.stderr)
+        return 2
     return 0 if ok else 1
 
 
