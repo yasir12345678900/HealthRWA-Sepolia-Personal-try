@@ -30,7 +30,8 @@ commitment, that is the canonical specification of the consent and its blinding 
 and nowhere on chain, so the record is part of E (decision D25). The checks:
 
   1. every ledger row with a tx_hash: the receipt is found, its status is 1 and its block is the block of the row (a
-     block number is an int or a string of the digits 0 to 9: any other value is a failed line, never a traceback)
+     block number is an int or a string of the digits 0 to 9 that Python converts to an int, at most 4300 digits by
+     default: any other value is a failed line, never a traceback)
   2. every mint: the ConsentIssued event gives the token and its commitment. The commitment c is recomputed from the
      opening held in E and compared with the commitment on the token (an on-chain read of the token contract), the
      record must still hold the committed values, and every approval recorded for the consent (the guardians'
@@ -80,7 +81,10 @@ consent contract, and only the ConsentIssued event that this contract emitted is
 contract the token was checked against, the chainId of the chain read and its head block, read before the checks (not
 the RPC URL, which can hold a key; the text of an error is printed without it). The closing run names the RPC endpoint
 by its scheme and host only (https://<host>), on its first line and in its JSON, and prints the text of an error
-without the URL.
+without the URL. An error that stops a run (the chain cannot be read at its start, where the header and the chain data
+are read, or during a check; a client cannot be made; E cannot be read) fails it, in both modes: one failed line with
+the text of the error, without the URL, then the RESULT line SOME CHECKS FAILED and the exit code 1, and the JSON holds
+the error. It is never a traceback, which would print the URL, and never the exit code 0.
 
 Times in E without a zone (the decision time of a row, the window of a record) are local times of the run, as in the
 rest of the prototype: the tool must run in the time zone of the run, which the header names. The approvals and the
@@ -226,22 +230,28 @@ def _ledger_block(value):
     """The block number that a ledger row names, or None when it names none or a value that is not a block number (the
     row then fails the comparison with its receipt, as one that names another block). A block number is an int, or a
     string of the digits 0 to 9 only: 7.9 and "7.9" are not block numbers, and are not cut down to block 7, nor is a
-    boolean, an empty string or a string with a sign or a space."""
+    boolean, an empty string or a string with a sign or a space. Nor is a string of more digits than Python converts to
+    an int (4300 by default, sys.int_info.default_max_str_digits): int() refuses it with a ValueError, which would
+    otherwise stop the run with a traceback in place of a failed line."""
     if isinstance(value, bool):
         return None
     if isinstance(value, int):
         return int(value)
     if isinstance(value, str) and value and value.isascii() and value.isdigit():
-        return int(value)
+        try:
+            return int(value)
+        except ValueError:                      # more digits than int() converts: no block number
+            return None
     return None
 
 
-def _error_text(error, rpc=None):
+def _error_text(error, *rpc):
     """The text of an error without the RPC URL: a connection error of web3 or requests can name the URL, or its host
     with its path, and the path, the query or the user part of a provider URL can hold its key. Every URL in the text
-    is reduced to its scheme and host, and the parts of `rpc` and of the RPC_URL setting that can hold a key are
-    hidden (services/safe_text.redact, the one rule of the application, its tools and the evidence)."""
-    return redact(error, rpc)
+    is reduced to its scheme and host, and the parts of each endpoint in `rpc` (the endpoints of the clients) and of the
+    RPC_URL setting that can hold a key are hidden (services/safe_text.redact, the one rule of the application, its
+    tools and the evidence)."""
+    return redact(error, *rpc)
 
 
 BLOCK_TIME = "block-timestamp"
@@ -620,7 +630,10 @@ def _not_recomputed_statement(tokens, report, count=None, unconfirmed_mints=0):
         if t["recomputed"] is True:
             continue
         why = t["not_recomputed_because"] or "the opening could not be used"
-        out(f"  [--] token #{t['token']} of consent {t['consent_id']}: not recomputed: {why}")
+        # the statement is information ([--]); a token that failed a check is said to have failed, so that the marker
+        # is not read as its result (its failed line is above, and counted there)
+        out(f"  [--] token #{t['token']} of consent {t['consent_id']}: not recomputed: {why}"
+            + ("; the token FAILED (its failed check is above)" if t.get("status") == TOKEN_FAILED else ""))
         missing.append({"consent_id": t["consent_id"], "token": t["token"], "why": why})
     for n in every:
         if n not in checked:
@@ -645,11 +658,10 @@ def verify_token(token, row, n=None, mint=None, out=print, summary=None, mint_ro
     commitment recomputed from the opening held in E against the commitment on the token, the record, the approvals
     over the commitment on the token and the revocation state. A token whose c is not recomputed from the opening held
     in E fails the check, whatever the cause (a revocation that already deleted the opening included): this check never
-    passes without the recomputation. Prints through `out`, fills `summary` (a dict) when
-    given, with the contract, the chainId and the head block it was read against (read before the checks; not the RPC
-    URL), and returns True when every check passed. The final-run tool calls it after each confirmed mint, with the
-    receipt and its ONCHAIN_MINT row, so that every token of the run is recomputed, also those revoked later, and takes
-    a False as a failed check."""
+    passes without the recomputation. Prints through `out`, fills `summary` (a dict) when given, with the contract, the
+    chainId and the head block it was read against (read before the checks; not the RPC URL), and returns True when
+    every check passed. The final-run tool calls it after each confirmed mint, with the receipt and its ONCHAIN_MINT row,
+    so that every token of the run is recomputed, also those revoked later, and takes a False as a failed check."""
     report, chain = _Report(out), _chain_data(token)          # what the token is checked against, before the checks
     result = _verify_token(token, row, report, n=n, mint=mint, mint_row=mint_row)
     passed = report.result()
@@ -950,6 +962,26 @@ def write_json(path, summary):
     return path
 
 
+def _run_stopped(error, one, token=None, verifier=None, consent_id="", out=print):
+    """A run that could not be completed: an error of the chain (at the start of the run, where the header and the
+    chain data are read, or during a check), of a client that could not be made, or of E that could not be read. The run
+    fails, never a pass: one failed line with the text of the error and the RESULT line, and no traceback, which would
+    print the RPC URL (an HTTP error of requests names it in full, "401 Client Error: ... for url: https://<host>/v3/<key>",
+    and a connection error names its path, "Max retries exceeded with url: /v3/<key>"). The text of the error is passed
+    through _error_text with the endpoints of the clients. Returns the JSON of the run: the error, the consent contract,
+    the consent in token mode, and in the closing run the endpoint by its scheme and host only (as on its first line)."""
+    text = _error_text(f"{type(error).__name__}: {error}", getattr(token, "rpc", None), getattr(verifier, "rpc", None))
+    out(f"  [XX] the run could not be completed: {text}")
+    out("RESULT: SOME CHECKS FAILED")
+    data = {"mode": "token" if one else "closing", "consent_contract": getattr(token, "address", None), "error": text,
+            "completed": False, "passed": False, "result": "SOME CHECKS FAILED"}
+    if one:
+        data["consent_id"] = consent_id
+    else:
+        data["rpc"] = endpoint(getattr(token, "rpc", None) or os.environ.get("RPC_URL"))
+    return data
+
+
 def main(argv=None, token=None, verifier=None, events=None, consents=None):
     argv = list(sys.argv[1:] if argv is None else argv)
     if "v3" in argv or not (token is not None or os.environ.get("CONTRACT_V4_ADDRESS")):
@@ -958,19 +990,24 @@ def main(argv=None, token=None, verifier=None, events=None, consents=None):
     one = bool(argv) and argv[0] == "token"
     consent_id = argv[1] if one and len(argv) > 1 else ""
     json_path = json_argument or _json_path([], f"verify_poc_token_{consent_id[:8] or 'none'}.json" if one else "verify_poc.json")
-    from blockchain.contract_v4 import ConsentContractV4, DecisionVerifierContract
-    token = token or ConsentContractV4(read_only=True)
-    if verifier is None and os.environ.get("VERIFIER_ADDRESS"):
-        verifier = DecisionVerifierContract(w3=token.w3, read_only=True)        # the same connection as the token client
-    events = db.all_rows("audit", "ts") if events is None else events
-    consents = db.all_rows("consents") if consents is None else consents
-    summary = {}
     if json_path:
         print(f"JSON result: {json_path}")             # written when the checks are done; the last line stays the RESULT
-    if one:
-        ok = verify_token_of(token, consent_id, events, consents, summary=summary)
-    else:
-        ok = verify_v4(token, events, consents, verifier, summary=summary)
+    summary = {}
+    # The clients, E and the checks: an error of any of them stops the run as a failed run (_run_stopped), with its text
+    # printed without the RPC URL, never as a traceback and never with the exit code 0.
+    try:
+        from blockchain.contract_v4 import ConsentContractV4, DecisionVerifierContract
+        token = token or ConsentContractV4(read_only=True)
+        if verifier is None and os.environ.get("VERIFIER_ADDRESS"):
+            verifier = DecisionVerifierContract(w3=token.w3, read_only=True)        # the same connection as the token client
+        events = db.all_rows("audit", "ts") if events is None else events
+        consents = db.all_rows("consents") if consents is None else consents
+        if one:
+            ok = verify_token_of(token, consent_id, events, consents, summary=summary)
+        else:
+            ok = verify_v4(token, events, consents, verifier, summary=summary)
+    except Exception as error:
+        ok, summary = False, _run_stopped(error, one, token=token, verifier=verifier, consent_id=consent_id)
     try:
         write_json(json_path, summary)
     except OSError as error:                                 # the checks were made: the text says how they ended

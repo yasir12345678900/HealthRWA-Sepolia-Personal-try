@@ -155,8 +155,8 @@ def test_stored_request_signature_that_does_not_recover_to_the_requester_fails(o
 def test_verification_whose_proof_reference_names_a_malformed_block_fails_without_a_traceback(onchain, monkeypatch, tmp_path, capsys):
     """Check 5 compares the block of the verification receipt with the block that the proof reference of the row names,
     as check 1 compares a ledger row: an int, or a string of the digits 0 to 9. A value that is not a block number (7.9,
-    "7.9", a word, none, a boolean) is a failed line, and the run ends with its RESULT line and exit code 1, never a
-    traceback. 7.9 is not cut down to block 7."""
+    "7.9", a word, none, a boolean, a string of more digits than Python converts to an int) is a failed line, and the
+    run ends with its RESULT line and exit code 1, never a traceback. 7.9 is not cut down to block 7."""
     import json
     from services import blockchain_service as bc
     from tools import verify_poc
@@ -171,7 +171,7 @@ def test_verification_whose_proof_reference_names_a_malformed_block_fails_withou
     as_text = copy.deepcopy(events)                                   # the same block as a string of digits
     [e for e in as_text if e["action"] == "DATA_ACCESS"][0]["metadata"]["proof_reference"]["block_number"] = str(block)
     assert _run(onchain, as_text, consents)[0] is True
-    for value in (float(block) + 0.9, f"{block}.9", "not a block", None, True):
+    for value in (float(block) + 0.9, f"{block}.9", "not a block", None, True, "9" * 5000):
         rows = copy.deepcopy(events)
         access = [e for e in rows if e["action"] == "DATA_ACCESS"][0]
         access["metadata"]["proof_reference"]["block_number"] = value

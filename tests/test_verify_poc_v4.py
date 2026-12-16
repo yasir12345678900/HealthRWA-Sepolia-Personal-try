@@ -229,7 +229,7 @@ def test_changed_opening_or_a_changed_record_fails_the_commitment_check(onchain)
     assert ok is False and lines[-1] == "RESULT: SOME CHECKS FAILED"
     assert any("[XX] commitment recomputed from the opening held in E" in line and "== commitment on the token" in line for line in lines)
     assert any(line.startswith(f"  [--] token #{token} of consent {c.consent_id}: not recomputed: the opening held in E does not hash")
-               for line in lines)
+               and line.endswith("; the token FAILED (its failed check is above)") for line in lines)
     assert any("[XX] approvals over the commitment on the token" in line and "REJECTED, COMMITMENT-NOT-CURRENT" in line for line in lines)
     changed = copy.deepcopy(consents)
     changed[0]["scope"] = ["Observation", "Procedure"]                # the record was widened after the guardians approved
@@ -711,7 +711,7 @@ def test_mint_receipt_in_another_block_than_its_ledger_row_fails_the_token(oncha
                                         "block": mint["blockNumber"], "status": 1, "ledger_block": mint_row["block_number"], "ok": True}
     assert (summary["token"]["status"], summary["passed"]) == ("PASSED", True)
     for ledger_block in (mint_row["block_number"] + 1, None, "not a block", float(mint_row["block_number"]) + 0.9,
-                         f"{mint_row['block_number']}.9", True):              # a value that is no block fails, no traceback
+                         f"{mint_row['block_number']}.9", True, "9" * 5000):  # a value that is no block fails, no traceback
         lines, summary = [], {}
         assert verify_poc.verify_token(reader, consents[0], mint=mint, mint_row=dict(mint_row, block_number=ledger_block),
                                        out=lines.append, summary=summary) is False
@@ -907,12 +907,64 @@ def test_error_of_the_chain_is_printed_without_the_rpc_url_in_token_mode(onchain
 
 def test_block_number_of_a_ledger_row_is_an_int_or_a_string_of_digits_only():
     """A ledger row names its block as an int, or as a string of the digits 0 to 9. Any other value is not a block
-    number and fails the comparison with the receipt: 7.9 and "7.9" are not cut down to block 7."""
+    number and fails the comparison with the receipt: 7.9 and "7.9" are not cut down to block 7. A string of more
+    digits than Python converts to an int (4300 by default) is no block either: int() refuses it with a ValueError,
+    and the row fails its comparison instead of stopping the run."""
     from tools import verify_poc
     assert [verify_poc._ledger_block(value) for value in (7, "7", 0, "0", 12345678)] == [7, 7, 0, 0, 12345678]
     for value in (7.9, "7.9", 7.0, "7.0", True, False, None, "", " 7", "7 ", "-7", "+7", "0x7", "seven",
-                  "٧", "²", [7], {"block": 7}):
-        assert verify_poc._ledger_block(value) is None, value
+                  "٧", "²", [7], {"block": 7}, "9" * 5000):
+        assert verify_poc._ledger_block(value) is None, value[:20] if isinstance(value, str) else value
+
+
+def test_block_number_of_more_digits_than_python_converts_fails_its_row_in_the_closing_run_and_in_token_mode(onchain, tmp_path, capsys):
+    """A ledger row whose block_number is a quoted string of 5000 digits is valid JSON in the row body, so the server can
+    write it, and int() refuses it (Python converts at most 4300 digits to an int by default). It is no block number:
+    in the closing run (check 1), and in token mode for the mint the token is checked with and for another mint row of
+    the consent, the row is a failed line and the run ends with its RESULT line and exit code 1, never a traceback."""
+    from services import blockchain_service as bc
+    from tools import verify_poc
+    long = "9" * 5000
+    c, token = _issued()
+    events, consents = _ledger(c)
+    reader, verifier = bc.token_client(read_only=True), bc.verifier_client(read_only=True)
+    (own,) = [e for e in events if e["action"] == "ONCHAIN_MINT"]
+    tx, block = own["tx_hash"], own["block_number"]
+    rows = copy.deepcopy(events)
+    [e for e in rows if e["action"] == "ONCHAIN_MINT"][0]["block_number"] = long
+    # the closing run: check 1 fails the row; the token is checked from its mint receipt all the same, and passes
+    path = tmp_path / "closing.json"
+    assert verify_poc.main(["--json", str(path)], token=reader, verifier=verifier, events=rows, consents=consents) == 1
+    out = capsys.readouterr().out.splitlines()
+    assert out[-1] == "RESULT: SOME CHECKS FAILED" and out[-2].endswith(" checks, 1 failed")
+    assert [line for line in out if "[XX]" in line] == [
+        f"  [XX] ONCHAIN_MINT    {tx} block {block} (ledger {long}) SUCCESS gas {onchain.w3.eth.get_transaction_receipt(tx)['gasUsed']} "
+        f"to {reader.address}"]
+    written = json.loads(path.read_text())
+    assert written["passed"] is False and [(r["tx_hash"], r["ok"]) for r in written["receipts"]] == [(tx, False)]
+    assert [(t["token"], t["status"]) for t in written["tokens"]] == [(token, "PASSED")]
+    # token mode: the only mint row of the consent, the one the token is checked with
+    path = tmp_path / "token.json"
+    assert verify_poc.main(["token", c.consent_id, "--json", str(path)], token=reader, events=rows, consents=consents) == 1
+    out = capsys.readouterr().out.splitlines()
+    assert out[-1] == "RESULT: SOME CHECKS FAILED"
+    assert [line for line in out if "[XX]" in line] == [f"  [XX] Consent {c.consent_id}: mint {tx} block {block} (ledger {long}) SUCCESS"]
+    written = json.loads(path.read_text())
+    assert (written["token"]["status"], written["token"]["recomputed"], written["token"]["mint"]["ok"]) == ("FAILED", True, False)
+    # token mode: another mint row of the consent (the same mint written twice, the first time with that block): the
+    # token is checked with the second, and the first fails its comparison with its receipt
+    twice = copy.deepcopy(events)
+    at = [i for i, e in enumerate(twice) if e["action"] == "ONCHAIN_MINT"][0]
+    twice.insert(at, dict(copy.deepcopy(own), event_id="same-mint-long-block", block_number=long))
+    path = tmp_path / "twice.json"
+    assert verify_poc.main(["token", c.consent_id, "--json", str(path)], token=reader, events=twice, consents=consents) == 1
+    out = capsys.readouterr().out.splitlines()
+    assert out[-1] == "RESULT: SOME CHECKS FAILED"
+    assert [line for line in out if "[XX]" in line] == [
+        f"  [XX] Consent {c.consent_id}: ONCHAIN_MINT {tx} block {block} (ledger {long}) SUCCESS to {reader.address}"]
+    written = json.loads(path.read_text())
+    assert [(m["ledger_block"], m["ok"]) for m in written["token"]["mint_rows"]] == [(long, False), (block, True)]
+    assert (written["token"]["status"], written["passed"]) == ("FAILED", False)
 
 
 def test_extra_mint_row_that_names_the_token_of_another_consent_fails_the_check_of_one_token(onchain, tmp_path, capsys):
@@ -1035,6 +1087,10 @@ def test_token_named_only_by_a_record_without_a_mint_row_that_cannot_be_recomput
         f"  [XX] token #{tb} of consent {b.consent_id}: not recomputed: {why}, so no consent the guardians signed can be "
         "compared with it"]
     assert any(line.endswith("revocation state: chain revoked=True checkValid=False | local revoked=True") for line in lines)
+    # the closing statement names it as well, as information, and says that the token failed: the [--] marker is not
+    # its result
+    assert (f"  [--] token #{tb} of consent {b.consent_id}: not recomputed: {why}; the token FAILED (its failed check is "
+            "above)") in lines
     (result,) = [t for t in summary["tokens"] if t["token"] == tb]
     assert (result["consent_id"], result["recomputed"], result["ok"], result["status"]) == (b.consent_id, None, False, "FAILED")
     assert result["not_recomputed_because"] == why
@@ -1081,3 +1137,80 @@ def test_error_of_the_chain_in_the_closing_run_is_printed_without_the_rpc_url(on
     assert any(line.startswith("  [XX] DATA_ACCESS ") and "NOT FOUND: HTTPSConnectionPool(host='sepolia.provider.invalid', "
                "port=443)" in line for line in failed)
     assert out.rstrip().endswith("RESULT: SOME CHECKS FAILED")
+
+
+def test_error_of_the_chain_that_stops_a_run_fails_it_without_the_rpc_url_and_without_a_traceback(onchain, monkeypatch, tmp_path, capsys):
+    """The closing run reads the chain before its checks (the chainId, the head block, consentCount, the code and the
+    owner of the contracts), and token mode reads the chainId and the head block. An error of the chain there, or in a
+    later call, stops the run: it must fail the run, never pass it, and print no traceback, since the text of a requests
+    error names the RPC URL ("Max retries exceeded with url: /v3/<key>", or "401 Client Error: ... for url:
+    https://<host>/v3/<key>" for a wrong or expired key). The run prints one failed line with the text of the error
+    without the URL and then the RESULT line, ends with exit code 1, and its JSON holds the error and, in the closing
+    run, the endpoint by its scheme and host only. E that cannot be read (a row body whose integer has more digits than
+    Python converts) stops the run in the same way. The URL here is a made-up one with a key in its path and in its
+    query, known to the clients alone (RPC_URL removed after they are made)."""
+    import sqlite3
+    import requests
+    from database import db
+    from services import blockchain_service as bc
+    from tools import verify_poc
+    keyed = "https://sepolia.provider.invalid/v3/made-up-key-of-this-test?apikey=made-up-query-key"
+    monkeypatch.setenv("RPC_URL", keyed)                              # read by the clients when they are made; nothing connects to it
+    c, _ = _issued()
+    events, consents = _ledger(c)
+    reader, verifier = bc.token_client(read_only=True), bc.verifier_client(read_only=True)
+    assert reader.rpc == verifier.rpc == keyed
+    monkeypatch.delenv("RPC_URL")                                     # the clients alone hold the URL now
+    stopped_by = "  [XX] the run could not be completed: "
+
+    def stopped(argv, name, **given):
+        path = tmp_path / f"{name}.json"
+        given = dict({"events": events, "consents": consents}, **given)
+        assert verify_poc.main(argv + ["--json", str(path)], token=reader, verifier=verifier, **given) == 1
+        captured = capsys.readouterr()
+        text = path.read_text()
+        for written in (captured.out, captured.err, text):
+            assert "made-up" not in written and "/v3/" not in written and "Traceback" not in written
+        out = captured.out.splitlines()
+        assert out[-1] == "RESULT: SOME CHECKS FAILED"
+        (failed,) = [line for line in out if "[XX]" in line]
+        assert failed == out[-2] and failed.startswith(stopped_by)
+        result = json.loads(text)
+        assert (result["passed"], result["result"], result["completed"]) == (False, "SOME CHECKS FAILED", False)
+        assert result["error"] == failed[len(stopped_by):] and result["consent_contract"] == reader.address
+        return failed, result
+
+    errors = (requests.exceptions.ConnectionError("HTTPSConnectionPool(host='sepolia.provider.invalid', port=443): Max "
+                                                  "retries exceeded with url: /v3/made-up-key-of-this-test?apikey=made-up-query-key"),
+              requests.exceptions.HTTPError(f"401 Client Error: Unauthorized for url: {keyed}"))
+    for error in errors:
+        kind = type(error).__name__
+
+        def fail(*args, **kwargs):
+            raise error
+        # the closing run: consentCount, read for its header
+        with monkeypatch.context() as m:
+            m.setattr(reader, "consent_count", fail)
+            failed, result = stopped([], f"count_{kind}")
+        assert failed.startswith(f"{stopped_by}{kind}: ") and "sepolia.provider.invalid" in failed
+        assert (result["mode"], result["rpc"]) == ("closing", "https://sepolia.provider.invalid")
+        # the chainId of the chain read, the first read of both modes
+        for argv, mode in (([], "closing"), (["token", c.consent_id], "token")):
+            with monkeypatch.context() as m:
+                m.setattr(type(reader.w3.eth), "chain_id", property(fail))
+                failed, result = stopped(argv, f"chain_id_{kind}_{mode}")
+            assert failed.startswith(f"{stopped_by}{kind}: ") and result["mode"] == mode
+            if mode == "token":                                       # the JSON of token mode never names the endpoint
+                assert result["consent_id"] == c.consent_id and "rpc" not in result
+    # E that cannot be read: json.loads refuses an integer of more digits than Python converts, before any check
+    database = tmp_path / "unreadable.db"
+    monkeypatch.setenv("HALAH_DB_PATH", str(database))
+    assert db.all_rows("audit") == []                                 # the tables are made
+    with sqlite3.connect(database) as conn:
+        conn.execute("INSERT INTO audit (event_id, ts, body) VALUES (?, ?, ?)", ("long", "", '{"block_number": ' + "9" * 5000 + "}"))
+    conn.close()
+    failed, result = stopped([], "unreadable", events=None, consents=None)
+    assert failed.startswith(f"{stopped_by}ValueError: ") and result["mode"] == "closing"
+    # the same E read without the chain error passes: what stopped the runs above was the error alone
+    assert verify_poc.main(["--json", str(tmp_path / "read.json")], token=reader, verifier=verifier, events=events,
+                           consents=consents) == 0
