@@ -57,16 +57,18 @@ and nowhere on chain, so the record is part of E (decision D25). The checks:
      A row that names the server clock fails the check. The refused request of a chain that could not be read
      names no time ("unavailable") and passes
 
-A revocation deletes the opening of the commitment and the link to the token from the local record (Algorithm 6.4).
-The commitment of a revoked consent can therefore not be recomputed at the closing: its token is taken from the mint
-receipt and its revocation state is compared. Its approvals are still counted over the commitment on the token, but
-the count is printed as information ([--]) and is not a check: without the opening, G and N are those of the record,
-which the server can rewrite, and nothing binds them to c. The result of such a token is "not recomputed" (ok null),
-never a pass. The tokens of the contract are numbered 1 to consentCount (ConsentSBTv4.mintConsent: index + 1), and the
-closing run ends with the statement of which of them could not be recomputed and why. A token that E names no consent
-for is stated there as a failed check ([XX]), with the status FAILED in the JSON, and the run ends with SOME CHECKS
-FAILED (exit code 1). So that every token is covered (decision D25), one token is checked right after its mint, before
-any revocation deletes the opening, with verify_token() or
+A revocation deletes the opening of the commitment and the link to the token from the local record, the signatures of
+the approvals over c included (Algorithm 6.4, decision D16). The commitment of a revoked consent can therefore not be
+recomputed at the closing: its token is taken from the mint receipt and its revocation state is compared. Its approvals
+are still counted over the commitment on the token, but the count is printed as information ([--]) and is not a check:
+without the opening, G and N are those of the record, which the server can rewrite, and nothing binds them to c. With
+their signatures deleted no approval verifies, and the line says so: the ledger keeps the signatures in its SIGN_CONSENT
+rows. The result of such a token is "not recomputed" (ok null), never a pass. The tokens of the contract are numbered
+1 to consentCount (ConsentSBTv4.mintConsent: index + 1), and the closing run ends with the statement of which of them
+could not be recomputed and why. A token that E names no consent for is stated there as a failed check ([XX]), with the
+status FAILED in the JSON, and the run ends with SOME CHECKS FAILED (exit code 1). So that every token is covered
+(decision D25), one token is checked right after its mint, before any revocation deletes the opening, with
+verify_token() or
 
     ... python3 -m tools.verify_poc token <consent id> [--json PATH]
 
@@ -348,7 +350,8 @@ def approvals_over_token(record, commitment):
     guardians digest): the count verifies the approvals only while the opening is held and the record still holds the
     committed values. The approvals of a revoked consent, whose record has lost its commitment and its opening, are
     counted over the commitment on the token all the same, but against a G and an N that the server can rewrite: that
-    count is information, not verification (_check_token does not count it as a check). Returns the dict of
+    count is information, not verification (_check_token does not count it as a check). The revocation deleted their
+    signatures with the link to the token (decision D16), so none of them verifies. Returns the dict of
     threshold_check."""
     from services import access_service, commitment_service, identity_service
     verify = identity_service.approval_verifier(record, commitment=commitment_service.commitment_hex(commitment))
@@ -451,6 +454,11 @@ def _check_token(token, n, row, report, event_commitment=None, at_mint=False):
                            "not_counted": not_counted, "bound_to_commitment": bound, "checked": bool(opening), "ok": None}
     if opening:
         result["approvals"]["ok"] = report.line(met, text)
+    elif row.get("revoked") and not any(isinstance(e, dict) and e.get("signature")
+                                        for e in (getattr(record, "signature_data", None) or {}).values()):
+        # decision D16: the revocation deleted the signatures of the approvals over c with the link to the token
+        out(f"  [--] not a check: {text}; the revocation deleted the signatures of the approvals over c with the link to "
+            "the token (Algorithm 6.4, decision D16), and the ledger keeps them in its SIGN_CONSENT rows")
     else:
         out(f"  [--] not a check: {text}; G and N are those of the record and are not bound to c without the opening")
     local = bool(row.get("revoked"))

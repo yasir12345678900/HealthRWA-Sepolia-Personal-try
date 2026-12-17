@@ -228,14 +228,17 @@ def _revoke(_c, _did, _t, _sig):
     checks the authority of the revoker, deletes the consent-bound copy and destroys its keys, submits the on-chain
     revoke, deletes the link to the token and notifies every requester who received data, and retries the on-chain
     revoke until it confirms (decision D13). A request that is not signed by that key is refused and recorded. `_t` is
-    the trusted time."""
+    the trusted time. The link to the token deleted with the record includes the receipt of the mint that the anchoring
+    job keeps (decision D16, anchor_service.forget_receipt)."""
+    from services import anchor_service
     request_service.lifecycle_check(_c, _t, target="REVOKED", requested_by=_did)
     _how = _onchain_revoke(_c)
     if _how == revocation_service.NO_CHAIN:
-        return revocation_service.revoke(_c, _did, signature=_sig, now=_t["time"], time_label=_t["source"], onchain_revoke=_how)
+        return revocation_service.revoke(_c, _did, signature=_sig, now=_t["time"], time_label=_t["source"], onchain_revoke=_how,
+                                         delete_link=anchor_service.forget_receipt)
     with st.spinner(f"Revoking on {onchain_ui.network_label()} - waiting for block confirmation..."):
         return revocation_service.revoke(_c, _did, signature=_sig, now=_t["time"], time_label=_t["source"], onchain_revoke=_how,
-                                         onchain_read=bc.revocation_on_chain)
+                                         delete_link=anchor_service.forget_receipt, onchain_read=bc.revocation_on_chain)
 
 
 def _revocation_notes(_r):
@@ -557,9 +560,11 @@ if role == "Patient":
             elif not _replaced and revocation_service.pending_steps(_c.consent_id):
                 # a step of Algorithm 6.4 failed (for example the on-chain revoke): it is finished here
                 if _cols[3].button("Complete Revocation", key=f"cr_{_c.consent_id}"):
+                    from services import anchor_service
                     with st.spinner(f"Completing the revocation on {onchain_ui.network_label()}..."):
                         _r = revocation_service.complete_revocation(_c, onchain_revoke=_onchain_revoke(_c),
                                                                     now=_pt["time"], time_label=_pt["source"],
+                                                                    delete_link=anchor_service.forget_receipt,
                                                                     onchain_read=bc.revocation_on_chain)
                     st.session_state["consent_notes"] = ([("success", "Revocation completed.")] if _r["complete"] else []) \
                         + _revocation_notes(_r)

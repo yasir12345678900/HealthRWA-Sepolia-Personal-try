@@ -179,12 +179,15 @@ def test_ledger_of_a_mint_a_verified_request_and_a_revocation_passes_without_a_k
     assert lines[at + 6].endswith("revocation state: chain revoked=False checkValid=True | local revoked=False")
     # the revoked one: its opening is deleted, so the commitment cannot be recomputed at the closing. Its approvals are
     # counted over the commitment on the token, but against the G and the N of the record, which nothing binds to c
-    # without the opening: the count is information, not a check. The revocation state is compared
+    # without the opening: the count is information, not a check. The revocation deleted the signatures of the
+    # approvals with the link to the token (decision D16), so none verifies, and the line says why. The revocation
+    # state is compared
     at = [i for i, line in enumerate(lines) if line.startswith(f"Consent {gone.consent_id} -> token #{gone_token} ")][0]
     assert "cannot be recomputed at the closing" in lines[at + 2] and "[--]" in lines[at + 2]
-    assert lines[at + 3] == (f"  [--] not a check: approvals over the commitment on the token: 2 of N=2 recorded approvals verify "
-                             f"({', '.join(G)}) -> THRESHOLD-MET; G and N are those of the record and are not bound to c without "
-                             "the opening")
+    assert lines[at + 3] == (f"  [--] not a check: approvals over the commitment on the token: 0 of N=2 recorded approvals verify "
+                             f"(none; not verified: {', '.join(G)}) -> REJECTED, APPROVAL-NOT-VERIFIED; the revocation deleted the "
+                             "signatures of the approvals over c with the link to the token (Algorithm 6.4, decision D16), and the "
+                             "ledger keeps them in its SIGN_CONSENT rows")
     assert lines[at + 4].endswith("revocation state: chain revoked=True checkValid=False | local revoked=True")
     # the closing statement names the token that was not recomputed, and why
     at = lines.index("Commitments recomputed from the opening held in E: 1 of the 2 tokens on the contract")
@@ -432,7 +435,8 @@ def test_token_is_checked_right_after_its_mint_and_a_changed_opening_fails_it_at
     assert verify_poc.verify_token(reader, dict(consents[0], token_id=None, token_address=None), out=lines.append) is False
     assert lines[0].startswith(f"  [XX] Consent {c.consent_id}: no token to check")
     # after a revocation the opening is gone: the closing run can no longer recompute this token and says so; the
-    # approvals are counted over the commitment on the token as information only
+    # approvals are counted over the commitment on the token as information only, and their signatures were deleted with
+    # the link to the token (decision D16)
     _revoked(c)
     events, consents = _ledger(c)
     assert consents[0]["commitment_opening"] is None and consents[0]["commitment"] is None
@@ -441,8 +445,9 @@ def test_token_is_checked_right_after_its_mint_and_a_changed_opening_fails_it_at
     at = lines.index("Commitments recomputed from the opening held in E: 0 of the 1 tokens on the contract")
     assert lines[at + 1] == (f"  [--] token #{token} of consent {c.consent_id}: not recomputed: the opening was deleted with the "
                              "revocation (Algorithm 6.4); only the check right after the mint (verify_token) recomputes it")
-    assert any(line.startswith(f"  [--] not a check: approvals over the commitment on the token: 2 of N=2 recorded approvals verify "
-                               f"({', '.join(G)}) -> THRESHOLD-MET;") for line in lines)
+    assert any(line.startswith(f"  [--] not a check: approvals over the commitment on the token: 0 of N=2 recorded approvals verify "
+                               f"(none; not verified: {', '.join(G)}) -> REJECTED, APPROVAL-NOT-VERIFIED; the revocation deleted "
+                               "the signatures") for line in lines)
     assert not any("[OK] approvals" in line for line in lines)
     assert [r for r in db.all_rows("consents") if r["consent_id"] == c.consent_id][0]["revoked"] is True
 
@@ -606,7 +611,8 @@ def test_revoked_record_whose_guardians_threshold_and_approvals_were_replaced_is
     """After a revocation the opening is gone, and with it what binds the G and the N of the record to c. A record
     rewritten after the revocation (one new guardian, N = 1, that guardian's signature over the c of the token) is
     counted as information only: no approval line is a check, the approvals are not bound to the commitment, and the
-    token is "not recomputed", never passed, in the text and in the JSON."""
+    token is "not recomputed", never passed, in the text and in the JSON. The record as the revocation leaves it holds no
+    signature of an approval over c (decision D16), so its count finds none, and the line says why."""
     from services import blockchain_service as bc, commitment_service as cs, identity_service as ids
     from tools import verify_poc
     c, token = _issued()
@@ -618,14 +624,17 @@ def test_revoked_record_whose_guardians_threshold_and_approvals_were_replaced_is
     signature, address = ids.sign_consent_v2(fake, c.consent_id, on_token)
     forged[0].update(guardian_dids=[fake], threshold=1, signatures=[fake],
                      signature_data={fake: {"scheme": "EIP-712", "version": 2, "signer": address, "signature": signature}})
-    for rows, approvers, n in ((consents, G, 2), (forged, [fake], 1)):
+    deleted = ("the revocation deleted the signatures of the approvals over c with the link to the token (Algorithm 6.4, "
+               "decision D16), and the ledger keeps them in its SIGN_CONSENT rows")
+    unbound = "G and N are those of the record and are not bound to c without the opening"
+    for rows, approvers, count in ((consents, [], f"0 of N=2 recorded approvals verify (none; not verified: {', '.join(G)}) -> "
+                                                 f"REJECTED, APPROVAL-NOT-VERIFIED; {deleted}"),
+                                   (forged, [fake], f"1 of N=1 recorded approvals verify ({fake}) -> THRESHOLD-MET; {unbound}")):
         lines, summary = [], {}
         ok = verify_poc.verify_v4(bc.token_client(read_only=True), events, rows, bc.verifier_client(read_only=True),
                                   out=lines.append, summary=summary)
         assert ok is True and not any("[OK] approvals" in line or "[XX] approvals" in line for line in lines)
-        assert (f"  [--] not a check: approvals over the commitment on the token: {len(approvers)} of N={n} recorded approvals "
-                f"verify ({', '.join(approvers)}) -> THRESHOLD-MET; G and N are those of the record and are not bound to c "
-                "without the opening") in lines
+        assert f"  [--] not a check: approvals over the commitment on the token: {count}" in lines
         (result,) = summary["tokens"]
         assert result["approvals"]["bound_to_commitment"] is False and result["approvals"]["checked"] is False
         assert result["approvals"]["ok"] is None and result["approvals"]["counted"] == list(approvers)

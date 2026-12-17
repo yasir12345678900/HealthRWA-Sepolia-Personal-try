@@ -10,6 +10,8 @@ B6 at majority the patient takes the consent over: the re-issued consent is comm
    commitment and, with ConsentSBTv4 configured, minted on chain, and the old token is revoked on chain.
 Before a revocation and before the old consent is retired, the requested transition to REVOKED is checked against the
 transition policy and recorded (Algorithm 6.2, lines 16 to 20).
+D16 after a revocation the audit ledger keeps the rows and the fields that Section 6.2.4 lists, and no store outside the
+   ledger joins a token to the patient: line 4 of Algorithm 6.4 deletes the link held outside the ledger (option B).
 
 The chain is an in-memory EVM with the real bytecode of blockchain/abi (no network, no Sepolia). The key of the owner is
 derived from a label in this file: it is a test key and holds nothing. The tests that need a proof replace the Groth16
@@ -1069,3 +1071,189 @@ def test_failed_revoke_of_the_old_token_is_submitted_again_by_the_same_click(app
     assert len(_rows(new.consent_id, "ONCHAIN_MINT")) == 1            # nothing is minted a second time
     assert f"tr_{c.consent_id}" not in [b.key for b in at.button]
     assert any(x.value.startswith("Old token revoked in block ") for x in at.caption)
+
+
+# ---- Decision D16 (Chapter 6 point 19): what is kept after a revocation ------------------------------------------------
+# Option B of the decision: line 4 of Algorithm 6.4 deletes the link between the token and the patient that is held
+# outside the audit ledger, and Section 6.2.4 lists what the ledger keeps after a revocation. The test follows Layan's
+# case on the in-memory chain: a consent made in the patient form for a minor, approved by her two guardians and minted,
+# used by the clinician, re-issued to the patient at her majority and minted again, used again, and revoked by the
+# patient. The ground for keeping the ledger under Article 17(3) of the GDPR is stated in the text, not here.
+
+# The fields of every row of the ledger (database/audit_db.log).
+LEDGER_FIELDS = {"event_id", "timestamp", "actor_did", "actor_role", "action", "patient_did", "consent_id", "scope", "purpose",
+                 "result", "metadata", "event_digest", "onchain", "tx_hash", "block_number"}
+# What the ledger keeps of the two consents after the revocation, as Section 6.2.4 lists it: every row, in its order,
+# with the fields of the row that name a token. A field names a token when it holds its number, its per-consent
+# address, its commitment c, the transaction of its mint or of its revoke, or a signature over its c (an approval). A row
+# that names a transaction keeps its block beside it. Every row also names the patient and the consent.
+KEPT_OF_THE_REPLACED_CONSENT = [
+    ("CREATE_CONSENT", []), ("SCHEDULE_TRANSITION", []),
+    ("IDENTITY_VERIFICATION", []), ("SIGN_CONSENT", ["metadata.signature"]),         # Mr Faisal's approval over c
+    ("IDENTITY_VERIFICATION", []), ("SIGN_CONSENT", ["metadata.signature"]),         # Mrs Huda's approval over c
+    ("MINT_SBT", []), ("ONCHAIN_MINT", ["metadata.explorer_tx", "metadata.token_id", "tx_hash"]),
+    ("IDENTITY_VERIFICATION", []), ("STATE_CHECK", []), ("DATA_ACCESS", []),         # the request of the clinician
+    ("STATE_CHECK", []), ("ONCHAIN_REVOKE", ["metadata.token_id", "tx_hash"]),       # the transition at majority
+    ("CAPACITY_TRANSITION", ["metadata.mint_tx", "metadata.new_token_id", "metadata.old_token_id", "metadata.revoke_tx"])]
+KEPT_OF_THE_REVOKED_CONSENT = [
+    ("SIGN_CONSENT", ["metadata.signature"]),                                        # the patient's signature over the new c
+    ("ONCHAIN_MINT", ["metadata.token_id", "tx_hash"]),
+    ("IDENTITY_VERIFICATION", []), ("STATE_CHECK", []), ("DATA_ACCESS", []),         # the request of the clinician
+    ("STATE_CHECK", []), ("ONCHAIN_REVOKE", ["tx_hash"]), ("WITHDRAWAL_NOTIFICATION", []),   # the revocation
+    ("REVOKE_CONSENT", ["metadata.onchain.tx_hash"])]
+# Keys under which a store gives the number of a token (or its leaf, the number less one).
+TOKEN_NUMBER_KEYS = {"token_id", "old_token_id", "new_token_id", "token", "tokenId"}
+
+
+def _tokens_on_chain(chain):
+    """Every token of the contract with what names it: its number (SBT-n in a record), its per-consent address, its
+    commitment c and the transactions of its mint and of its revoke, read from the chain."""
+    from services import commitment_service as cs
+    found = []
+    for n in range(1, chain.token.consent_count() + 1):
+        issued = chain.token.contract.events.ConsentIssued().get_logs(from_block=0, argument_filters={"tokenId": n})
+        revoked = chain.token.contract.events.ConsentRevoked().get_logs(from_block=0, argument_filters={"tokenId": n})
+        c = chain.token.consent_of(n)["commitment"]
+        found.append({"n": n, "address": chain.token.contract.functions.ownerOf(n).call().lower(),
+                      "c": c, "c_hex": cs.commitment_hex(c),
+                      "transactions": [chain.Web3.to_hex(e["transactionHash"]).lower() for e in issued + revoked]})
+    return found
+
+
+def _names_a_token(path, value, tokens, parties, consent_ids):
+    """True when one value that a store holds names a token: its number under a key of a token number (or its leaf
+    index), its label SBT-n, its per-consent address, its commitment c (as hex or as a number), a transaction of its
+    mint or of its revoke, or a signature that verifies as an approval over its c of one of the parties of the consents,
+    which is how anyone who reads the chain would find the token from a stored approval (Algorithm 5.2)."""
+    import re
+    from services import identity_service as ids
+    key = path.rsplit(".", 1)[-1]
+    if isinstance(value, bool) or value is None:
+        return False
+    if isinstance(value, int):
+        return any(value == t["c"] or (key in TOKEN_NUMBER_KEYS and value == t["n"]) or (key == "leaf_index" and value == t["n"] - 1)
+                   for t in tokens)
+    if not isinstance(value, str):
+        return False
+    text = value.lower()
+    for t in tokens:
+        if re.search(rf"\bsbt-{t['n']}\b", text) or t["address"][2:] in text or t["c_hex"][2:].lower() in text \
+                or value.strip() == str(t["c"]) or any(tx[2:] in text for tx in t["transactions"]):
+            return True
+        if key == "signature" and re.fullmatch(r"0x[0-9a-fA-F]{130}", value) and any(
+                ids.verify_signature_v2(did, cid, t["c_hex"], value, allow_demo_key=True) for did in parties for cid in consent_ids):
+            return True
+    return False
+
+
+def _fields_naming_a_token(value, tokens, parties, consent_ids, path=""):
+    """The paths of the fields of a stored value (a row, a record, a job, a notice, a file read as JSON) that name a
+    token, sorted."""
+    found = []
+    if isinstance(value, dict):
+        for name, inner in value.items():
+            found += _fields_naming_a_token(inner, tokens, parties, consent_ids, f"{path}.{name}" if path else str(name))
+    elif isinstance(value, (list, tuple)):
+        for inner in value:
+            found += _fields_naming_a_token(inner, tokens, parties, consent_ids, path)
+    elif _names_a_token(path, value, tokens, parties, consent_ids):
+        found.append(path)
+    return sorted(set(found))
+
+
+def test_after_a_revocation_the_ledger_keeps_what_section_6_2_4_lists_and_no_store_outside_it_joins_a_token_to_the_patient(
+        app_test, onchain, monkeypatch, patients, guardian_of, caplog):
+    import copy, dataclasses, json, logging
+    from database import audit_db, consent_db
+    from services import anchor_service, credential_status, data_vault, identity_service as ids, notification_service
+    from services import revocation_service
+    caplog.set_level(logging.DEBUG, logger="halah")                    # the loggers of the application
+    patient = patients[29]
+    guardian_of(patient, born=_born(1).isoformat())                   # her guardians name her, and she is 18 tomorrow
+    _mock_verifier(onchain, monkeypatch)
+
+    # the patient form: a consent of a minor, so her transition at majority is scheduled
+    before = set(consent_db.CONSENTS)
+    at = app_test.from_file(os.path.join(ROOT, "app.py"), default_timeout=120).run()
+    [s for s in at.selectbox if s.label == "Patient DID (Identity Pointer)"][0].set_value(patient).run()
+    [m for m in at.multiselect if m.label.startswith("Data Access Scope")][0].set_value(["Observation"]).run()
+    [t for t in at.text_input if t.label == "Start Time (YYYY-MM-DD HH:MM:SS)"][0].set_value(
+        (datetime.now() - timedelta(days=1)).strftime("%Y-%m-%d %H:%M:%S")).run()
+    [t for t in at.text_input if t.label == "Expiry Time (YYYY-MM-DD HH:MM:SS)"][0].set_value(
+        (datetime.now() + timedelta(days=30)).strftime("%Y-%m-%d %H:%M:%S")).run()
+    at = _click(at, "Initial Consent")
+    assert not at.error
+    (first,) = set(consent_db.CONSENTS) - before
+    # her two guardians approve over c on the Guardian screen, and the anchoring job mints the token
+    for guardian in G:
+        at = _click(_guardian_screen(app_test, first, guardian), "Sign Consent via VC")
+        assert not at.error
+    _wait_for_anchor(first)
+    assert consent_db.get(first).token_id == "SBT-1" and anchor_service.job_status(first)["status"] == "done"
+    assert _ask(consent_db.get(first), source=_source)["outcome"] == "GRANTED"
+    # her majority: the chain is two days ahead, and she takes the consent over on the Patient screen
+    onchain.tester.time_travel(onchain.w3.eth.get_block("latest").timestamp + 2 * 86400)
+    _click(_patient_screen(app_test, patient), key=f"tr_{first}")
+    second = consent_db.get(first).successor_id
+    assert consent_db.get(second).token_id == "SBT-2"
+    assert _ask(consent_db.get(second), source=_source)["outcome"] == "GRANTED"
+    kept_before = {e["event_id"]: copy.deepcopy(e) for e in audit_db.get() if e["consent_id"] in (first, second)}
+
+    # the patient revokes the re-issued consent on the Patient screen
+    at = _click(_patient_screen(app_test, patient), key=f"rv_{second}")
+    assert any(s.value.startswith("Revoked on-chain. Tx: 0x") for s in at.success)
+    tokens = _tokens_on_chain(onchain)
+    assert [t["n"] for t in tokens] == [1, 2] and all(len(t["transactions"]) == 2 for t in tokens)   # minted, then revoked
+    assert onchain.token.check_valid(1) is False and onchain.token.check_valid(2) is False
+    parties = [patient] + G
+    ids_ = [first, second]
+
+    # ---- the ledger: every row is kept unchanged, and it keeps exactly what Section 6.2.4 lists ----
+    rows = {cid: [e for e in audit_db.get() if e["consent_id"] == cid] for cid in ids_}
+    assert all(kept_before[e["event_id"]] == e for cid in ids_ for e in rows[cid] if e["event_id"] in kept_before)
+    assert set(kept_before) <= {e["event_id"] for cid in ids_ for e in rows[cid]}                 # nothing removed
+    assert all(audit_db.event_digest(e) == e["event_digest"] for cid in ids_ for e in rows[cid])
+    assert all(set(e) == LEDGER_FIELDS and e["patient_did"] == patient for cid in ids_ for e in rows[cid])
+    assert all(e["block_number"] is not None for cid in ids_ for e in rows[cid] if e["tx_hash"])
+    assert [(e["action"], _fields_naming_a_token(e, tokens, parties, ids_)) for e in rows[first]] == KEPT_OF_THE_REPLACED_CONSENT
+    assert [(e["action"], _fields_naming_a_token(e, tokens, parties, ids_)) for e in rows[second]] == KEPT_OF_THE_REVOKED_CONSENT
+    # so anyone who holds the ledger can join each token to the patient: the ledger is what Section 6.2.4 says it keeps
+    for t, cid in zip(tokens, ids_):
+        assert any(_fields_naming_a_token(e, [t], parties, ids_) for e in rows[cid])
+
+    # ---- every store outside the ledger: none of them joins a token to the patient ----
+    retained = {}
+    for cid in ids_:
+        record = consent_db.get(cid)
+        assert record.revoked and record.state == "REVOKED"
+        # the link held outside the ledger (unlink_consent): the per-consent address, the token, c and its opening
+        assert all(getattr(record, name) in (None, "", {}, []) for name in revocation_service.LINK_FIELDS)
+        retained[f"consent record {cid} (in memory)"] = dataclasses.asdict(record)
+        retained[f"consent record {cid} (database file)"] = _stored(cid)
+        retained[f"anchoring job of {cid}"] = anchor_service.job_status(cid)
+        vault = data_vault.default_vault()
+        assert vault.modules(cid) == [] and vault.key_store.key_ids(cid) == {} and vault.key_store.is_destroyed(cid)
+        retained[f"vault copy of {cid}"] = vault.export_copy(cid)
+        retained[f"destruction record of {cid}"] = vault.key_store.destruction_record(cid)
+    assert revocation_service.revocation_evidence(consent_db.get(second))["link_deleted"] is True
+    retained["notices sent"] = [n for n in notification_service.OUTBOX if n.get("consent_id") in ids_ or n.get("patient_did") == patient]
+    assert retained["notices sent"]
+    with open(ids.CREDENTIALS_PATH, encoding="utf-8") as f:
+        retained["credential store"] = json.load(f)
+    if os.path.exists(credential_status.status_list_path()):
+        with open(credential_status.status_list_path(), encoding="utf-8") as f:
+            retained["status lists"] = json.load(f)
+    retained["log records"] = [r.getMessage() for r in caplog.records if r.name.startswith("halah")]
+    named = {store: _fields_naming_a_token(value, tokens, parties, ids_) for store, value in retained.items()}
+    assert {store: fields for store, fields in named.items() if fields} == {}
+    # what the records keep of the approvals: who approved, and the signer and the form of each approval, without its
+    # signature. A request that follows is refused for the revocation, and a second revocation changes nothing
+    for cid, approvers in ((first, G), (second, [patient])):
+        stored = _stored(cid)
+        assert stored["signatures"] == approvers
+        assert all((stored["signature_data"][d]["signature"], stored["signature_data"][d]["version"]) == (None, 2) for d in approvers)
+    refused = _ask(consent_db.get(second))
+    assert refused["outcome"] == "DENIED" and refused["deny_code"] == "REVOKED" and refused["failed_checks"] == ["VL"]
+    again = revocation_service.revoke(consent_db.get(second), patient, revocation_service.sign_revocation(patient, second)[0],
+                                      onchain_revoke=revocation_service.NO_CHAIN)
+    assert again["result"] == "ALREADY_REVOKED" and again["complete"] is True

@@ -5,7 +5,10 @@ anchor_again(): a mint submitted again ("Anchor now"), after a lookup of the com
 (state_service.token_confirmed). A raised, reverted or missing receipt is recorded FAILED with its reason, the
 job is marked failed, and the record keeps the local identifier, so the consent stays PENDING_TOKEN.
 2026-12-17 (decision D13): the token of a consent revoked while its mint was under way is revoked by the job, retried
-until it confirms, with the chain read before each retry."""
+until it confirms, with the chain read before each retry.
+2026-12-17 (decision D16): the receipt of the mint that a job keeps names the token, its per-consent address and the
+commitment c beside the consent. It is a link held outside the audit ledger, so a revocation deletes it with the link in
+the consent record once the token is revoked on chain (forget_receipt)."""
 import logging, os, threading
 from services import blockchain_service as bc
 from services.safe_text import redact      # the text of an error of the chain is kept and logged without the RPC endpoint
@@ -18,6 +21,16 @@ def _is_real(token_id):
 
 def job_status(consent_id):
     return _JOBS.get(consent_id)
+
+def forget_receipt(consent):
+    """Algorithm 6.4, step 4 (decision D16): the job of the consent and the receipt of its mint are dropped, as the
+    link to the token that is held outside the consent record. revocation_service calls it as delete_link once the
+    token is revoked on chain. A job that is still running is kept, so its mint is not submitted twice: it records the
+    mint and completes the revocation itself (_revoke_if_withdrawn), which calls this again."""
+    with _LOCK:
+        j = _JOBS.get(consent.consent_id)
+        if j is not None and j.get("status") != "running":
+            del _JOBS[consent.consent_id]
 
 def receipt_failure(r):
     """Why the result of a mint does not confirm a token, or None for a confirmed mint: a missing receipt, a
@@ -77,6 +90,7 @@ def _revoke_if_withdrawn(consent):
         from services import revocation_service
         t = bc.chain_time()
         revocation_service.complete_revocation(consent, onchain_revoke=bc.revoke_onchain, now=t["time"], time_label=t["source"],
+                                               delete_link=forget_receipt,
                                                onchain_read=bc.revocation_on_chain)
     except Exception as e:
         log.warning("the revocation of %s could not be completed after its mint: %s", consent.consent_id, redact(e))

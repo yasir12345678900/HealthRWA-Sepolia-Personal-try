@@ -614,12 +614,17 @@ def test_one_guardian_alone_revokes_before_majority(vault):
     assert not vault.has_copy(c.consent_id) and not vault.key_store.has_key(c.consent_id) and vault.key_store.is_destroyed(c.consent_id)
     assert out["shredded"]["modules_deleted"] == ["Medication", "Observation"] and out["shredded"]["keys_destroyed"] == 2
     assert out["shredded"]["copies_remaining"] == 0 and out["shredded"]["keys_remaining"] == 0 and out["shredded"]["shredded"] is True
-    # the link between the token and the patient and the opening of the commitment are deleted, also in the stored record
+    # the link between the token and the patient and the opening of the commitment are deleted, also in the stored record,
+    # and so are the signatures of the approvals over c, which find the token as c does (decision D16): the record keeps
+    # who approved and the signer and the form of each approval
     assert out["link"]["status"] == "DELETED"
-    assert set(out["link"]["deleted"]) == {"commitment_opening", "zk_secret", "token_address", "token_id", "commitment"}
+    assert set(out["link"]["deleted"]) == {"commitment_opening", "zk_secret", "token_address", "token_id", "commitment", "signature_data"}
     persisted = [r for r in db.all_rows("consents") if r["consent_id"] == c.consent_id][0]
     for field in revocation_service.LINK_FIELDS:
         assert getattr(stored, field) is None and persisted[field] is None
+    assert persisted["signatures"] == G and all(persisted["signature_data"][g]["signature"] is None for g in G)
+    assert all((persisted["signature_data"][g]["version"], persisted["signature_data"][g]["signer"]) == (2, stored.signature_data[g]["signer"])
+               and stored.signature_data[g]["signer"] for g in G)
     assert persisted["revoked"] is True and persisted["patient_did"] == PATIENT
     # the next request is refused with REVOKED
     r = ask(c, vault, scope=c.scope)
@@ -1069,8 +1074,8 @@ def test_revoking_a_reissued_consent_covers_the_consent_it_replaced(vault):
         assert not vault.has_copy(consent_id) and vault.key_store.is_destroyed(consent_id)
     # the openings and the links to the tokens of both consents are deleted, in the records and in the store
     five = {"commitment_opening", "zk_secret", "token_address", "token_id", "commitment"}
-    assert out["link"]["status"] == "DELETED" and set(out["link"]["deleted"]) == five
-    assert set(out["link"]["deleted_in_replaced"][old.consent_id]) == five
+    assert out["link"]["status"] == "DELETED" and set(out["link"]["deleted"]) == five | {"signature_data"}       # decision D16
+    assert set(out["link"]["deleted_in_replaced"][old.consent_id]) == five | {"signature_data"}
     for consent in (new, old):
         assert all(getattr(consent_db.get(consent.consent_id), field) is None for field in revocation_service.LINK_FIELDS)
     assert old.successor_id == new.consent_id and new.predecessor_id == old.consent_id      # the two stay linked to each other
@@ -1445,7 +1450,7 @@ def test_completion_sends_the_failed_notices_before_it_waits_for_the_chain(vault
     assert [(n["status"], n["new"]) for n in done["notifications"]] == [("SENT", True)]
     # once the revoke confirmed the link to the token was deleted, before the one completion record was written
     assert done["link"]["status"] == "DELETED" and done["link"]["kept_for_onchain_revoke"] == []
-    assert set(done["link"]["deleted"]) == {"token_address", "token_id", "commitment"} and c.token_id is None
+    assert set(done["link"]["deleted"]) == {"token_address", "token_id", "commitment", "signature_data"} and c.token_id is None
     assert consent_db.get(c.consent_id).token_id is None
     (record,) = rows(c.consent_id, "REVOCATION_COMPLETION")
     assert record["result"] == "SUCCESS" and record["metadata"]["link"] == done["link"] and record["metadata"]["pending"] == []

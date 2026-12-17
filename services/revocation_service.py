@@ -9,8 +9,8 @@ Algorithm 6.4 (thesis Sections 6.2.4, 6.3.5 and 6.4.2). Revocation in HALAH is c
   permits deletion, so that any copy that remains, in a backup or a replica, is unintelligible to every party, the
   operator included
 - the on-chain revoke, retried until it confirms
-- the deletion of the off-chain link between the token's per-consent address and the patient, so that nothing on
-  chain identifies the patient
+- the deletion of the off-chain link between the token's per-consent address and the patient that is held outside the
+  audit ledger, so that no record outside the ledger joins the token to the patient (decision D16)
 - the notification of every requester who received data under the consent, identified from the audit ledger
 The audit record of the revocation is preserved.
 The keys are destroyed first, so that access ends even if the transaction is delayed (Chapter 6 point 10, decision
@@ -61,7 +61,8 @@ The three limits of the claim, in the words of Section 6.2.4:
 #      chain. The keys go first: a store of the copies that fails does not keep a key alive
 #   3. submits the on-chain revoke through the callable the caller gives, and records the attempt in E with the time
 #      the attempt was made
-#   4. deletes the off-chain link between the token and the patient, and the opening of the commitment
+#   4. deletes the off-chain link between the token and the patient that is held outside the audit ledger, and the
+#      opening of the commitment
 #   5. reads from E every requester who received data under the consent and sends each a notice
 #   6. records the revoking party, the time and the notifications in E. No record of E is changed or removed.
 #   7. while the on-chain revoke has not confirmed, retries it until it confirms, with no limit on the number of
@@ -88,8 +89,13 @@ The three limits of the claim, in the words of Section 6.2.4:
 # consent is REVOKED in the store, so the decision and the release refuse it, the copy is deleted when its store
 # answers, and crypto_shredding stays pending until complete_revocation() destroys the keys.
 #
-# What is deleted in step 4 is the link in the consent record. The audit ledger keeps its records, as the chapter
-# requires, and its ONCHAIN_MINT and ONCHAIN_REVOKE records name the transactions of the token beside the consent.
+# What is deleted in step 4 is the link held outside the audit ledger (decision D16, Chapter 6 point 19): in the consent
+# record the per-consent address, the token, the commitment c and its opening, and the signatures of the approvals over
+# c, which find the token as c does; and a link the caller holds (delete_link: the application passes the receipt of
+# the mint that the anchoring job keeps, anchor_service.forget_receipt). The audit ledger keeps its records, as the
+# chapter requires, and Section 6.2.4 lists what they keep of the token after a revocation: its ONCHAIN_MINT,
+# ONCHAIN_REVOKE and CAPACITY_TRANSITION records name the token or its transactions beside the consent, the REVOKE_CONSENT
+# record names the transaction of the revoke, and the SIGN_CONSENT records hold the approvals over c.
 import copy
 import functools
 import time
@@ -199,6 +205,12 @@ def wait_before_retry(attempt):
 OPENING_FIELDS = ("commitment_opening", "zk_secret")
 TOKEN_FIELDS = ("token_address", "token_id", "commitment", "zk_commitment")
 LINK_FIELDS = OPENING_FIELDS + TOKEN_FIELDS
+# An approval is a signature over the commitment c (Algorithm 5.2), and c is the only consent data the token carries:
+# whoever reads the chain finds the token of a stored approval by verifying it over the c of each token, as from c
+# itself. The signatures of the approvals are therefore deleted with the link to the token (decision D16). The record
+# keeps who approved (signatures) and the signer and the form of each approval (signer, version), and the audit ledger
+# keeps the SIGN_CONSENT records that hold the signatures (Section 6.2.4).
+APPROVAL_SIGNATURES = "signature_data"
 
 
 def revocation_typed_data(did, consent_id, chain_id=None):
@@ -364,10 +376,22 @@ def _held(consent, fields):
     return [name for name in fields if getattr(consent, name, None) not in (None, "", {}, [])]
 
 
+def _signatures_over_c(consent):
+    """The approvals of the record that still hold a signature over c: every approval of a record that holds c (the
+    count verifies them over it, identity_service.approval_check), and, once c is deleted, an approval recorded in the
+    form over c (version 2). An approval over the consent identifier of a record made before the commitment existed
+    names no c and stays."""
+    entries = getattr(consent, APPROVAL_SIGNATURES, None)
+    if not isinstance(entries, dict):
+        return []
+    over_c = bool(getattr(consent, "commitment", None))
+    return [e for e in entries.values() if isinstance(e, dict) and e.get("signature") and (over_c or e.get("version") == 2)]
+
+
 def unlink_consent(consent, fields=LINK_FIELDS):
     """Algorithm 6.4, step 4: delete from the consent record the opening of the commitment and the off-chain link
-    between the token and the patient (the per-consent address, the token identifier and the commitment).
-    Returns the names of the fields that held a value."""
+    between the token and the patient (the per-consent address, the token identifier and the commitment), the link
+    held outside the audit ledger (decision D16). Returns the names of the fields that held a value."""
     cleared = _held(consent, fields)
     for name in fields:
         if hasattr(consent, name):
@@ -376,12 +400,17 @@ def unlink_consent(consent, fields=LINK_FIELDS):
 
 
 def _delete_token_link(consent, delete_link):
-    """Delete the link between the token and the patient: first the link that is held outside the consent record,
-    through the callable of the caller, which still sees the token, and then the fields of the record. A consent
-    whose record holds no token any more has no link left, so the callable is not called for it a second time."""
+    """Delete the link between the token and the patient that is held outside the audit ledger: first the link that is
+    held outside the consent record, through the callable of the caller, which still sees the token, and then the
+    fields of the record and the signatures of its approvals over c (decision D16). The record keeps who approved and
+    the form of each approval, so the count of a revoked consent reads as before (identity_service.approval_check). A
+    consent whose record holds no token any more has no link left, so the callable is not called for it a second time."""
     if delete_link is not None and _held(consent, TOKEN_FIELDS):
         delete_link(consent)
-    return unlink_consent(consent, TOKEN_FIELDS)
+    signed = _signatures_over_c(consent)          # read while the record still holds c
+    for entry in signed:
+        entry["signature"] = None
+    return unlink_consent(consent, TOKEN_FIELDS) + ([APPROVAL_SIGNATURES] if signed else [])
 
 
 def _onchain_confirmed(ledger, consent_id):
@@ -625,8 +654,9 @@ def revoke(consent, revoker_did, signature=None, now=None, time_label=None, auth
                     called all the same and crypto_shredding stays pending). A callable that cannot submit the
                     revoke now raises CannotSubmit: the step stays pending and is not retried by this call
     vault           the data vault (default: the vault of the Controller). Its key store holds the keys
-    delete_link     callable (consent) that deletes a link to the token that is held outside the consent record.
-                    It is called once the token is revoked on chain and before the token fields of the record
+    delete_link     callable (consent) that deletes a link to the token that is held outside the consent record (the
+                    application passes anchor_service.forget_receipt, the receipt of the mint that the anchoring job
+                    keeps). It is called once the token is revoked on chain and before the token fields of the record
                     are cleared, for the consent and for each consent it replaced
     send            the transport of the notices (default: the inbox inside the Controller)
     audit           the audit ledger (default: database.audit_db)
@@ -796,7 +826,8 @@ def revocation_evidence(consent, vault=None, audit=None, retained_copy=None, con
     deletion: the consent-bound copy is gone from the vault. unintelligibility: no key survives in the key store,
     the keys are recorded as destroyed, and no blob of `retained_copy` (a copy of the ciphertext kept before the
     revocation, as export_copy() gives it) opens. notification: every recipient recorded in E was notified.
-    link_deleted: no consent record holds the opening of a commitment or a link to a token any more."""
+    link_deleted: no consent record holds the opening of a commitment or a link to a token any more, the signature of
+    an approval over c included (decision D16)."""
     vault = vault if vault is not None else data_vault.default_vault()
     keys = vault.key_store
     opened = []
@@ -813,7 +844,7 @@ def revocation_evidence(consent, vault=None, audit=None, retained_copy=None, con
             "deletion": not any(vault.has_copy(c) for c in lineage),
             "unintelligibility": (not any(keys.has_key(c) for c in lineage) and all(keys.is_destroyed(c) for c in lineage)
                                   and not opened),
-            "link_deleted": not any(_held(c, LINK_FIELDS) for c in [consent] + replaced),
+            "link_deleted": not any(_held(c, LINK_FIELDS) or _signatures_over_c(c) for c in [consent] + replaced),
             "retained_blobs_tested": len(retained_copy or {}), "retained_blobs_opened": opened,
             "notification": notice["complete"], "recipients": notice["recipients"], "missing_notifications": notice["missing"]}
 
