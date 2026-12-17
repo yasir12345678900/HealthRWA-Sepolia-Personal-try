@@ -352,7 +352,10 @@ def test_attester_key_held_in_a_wallet():
     derived = trg.sign_attestation(CLINICIAN, c, EVENT, signed_at=NOW)
     assert trg.verify_attestation_signature(derived, c) is True
     assert trg.verify_attestation_signature(derived, c, allow_demo_key=False) is False
-    assert trg.verify_attestation_signature(a, c, address=wallet.address, allow_demo_key=False) is True
+    # wherever the derived keys are refused an attester is bound by a did:key alone (decision D3): the address of a
+    # wallet binds an identifier of another method only where the derived keys are accepted
+    assert trg.verify_attestation_signature(a, c, address=wallet.address, allow_demo_key=False) is False
+    assert trg.verify_attestation_signature(a, c, address=wallet.address, allow_demo_key=True) is True
     did_key = "did:key:zQ3shokFTS3brHcDQrn82RUDfCZESWL1ZdCEJwekUDPQiYBme"
     with pytest.raises(ValueError):
         trg.sign_attestation(did_key, c, EVENT, signed_at=NOW)

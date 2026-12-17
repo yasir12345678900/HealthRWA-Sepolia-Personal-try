@@ -749,3 +749,56 @@ def test_credentials_are_issued_to_the_did_key_of_each_party_wallet(tmp_path, mo
     for bad in ("did:parent:B", "did:key:z6MkiTBz1ymuepAQ4HEHYSF1H8quG5GLVVQR3djdX3mDooWp", None):
         with pytest.raises(ValueError):                                         # not a wallet's did:key (Ed25519 cannot sign)
             tool.wallet_credentials({"did:parent:A": bad})
+
+
+# ---------------------------------------------------------------------------
+# The three signatures of Chapter 6 point 13 on the application path
+# ---------------------------------------------------------------------------
+def test_each_of_the_three_actions_is_refused_without_a_wallet_signature_and_with_the_derived_key(application,
+                                                                                                    wallet_credentials):
+    """Chapter 6 point 13: the revocation request (Algorithm 6.4, line 1), the clinician's attestation and the patient's
+    signature of the consent re-issued at majority (Algorithm 6.3) are each signed in the party's wallet. With a chain
+    configured each is refused when it is not signed (no signature, or the empty field a screen passes when nothing was
+    signed) and when it is signed with the key derived from the identifier; each refusal changes nothing and is
+    recorded. The server signs none of them in the party's place."""
+    vault = DataVault(KeyStore())
+    for revoker in (FATHER, PATIENT):
+        c = consent()
+        derived = signed(ids.guardian_account(revoker), rev.revocation_typed_data(revoker, c.consent_id))
+        for signature in (None, "", derived):
+            r = rev.revoke(c, revoker, signature=signature, now=NOW, onchain_revoke=rev.NO_CHAIN, vault=vault)
+            assert (r["result"], r["reason"]) == ("DENIED", rev.REFUSED_SIGNATURE_INVALID) and not c.revoked
+            row = rows(c.consent_id, "REVOKE_CONSENT")[-1]
+            assert (row["result"], row["actor_did"], row["metadata"]["reason"]) == ("DENIED", revoker, "SIGNATURE-INVALID")
+        assert consent_db.get(c.consent_id).revoked is False and c.commitment_opening is not None
+
+    c = consent()
+    trigger = trg.add_trigger(c, EVENT, attester_role="doctor", now=NOW)
+    prepared = trg.prepare_attestation(DOCTOR, c, EVENT, signed_at=NOW)
+    typed = trg.attestation_typed_data(prepared, c.patient_did)
+    for presented, reason in ((prepared, trg.ATTESTATION_MALFORMED),
+                              (dict(prepared, signature=""), trg.ATTESTATION_MALFORMED),
+                              (dict(prepared, signature=signed(ids.guardian_account(DOCTOR), typed)),
+                               trg.ATTESTATION_SIGNATURE_INVALID),
+                              (trg.sign_attestation("did:hospital:001", c, EVENT, signed_at=NOW),
+                               trg.ATTESTATION_SIGNATURE_INVALID)):
+        r = trg.present_attestation(c, presented, now=NOW)
+        assert (r["VALID"], r["reason"]) == (False, reason) and trigger["satisfied"] is False and not c.attestations
+        row = rows(c.consent_id, "PRESENT_ATTESTATION")[-1]
+        assert (row["result"], row["metadata"]["reason"]) == ("REJECTED", reason)
+
+    calls = []
+    mint, revoke = _onchain_stubs(calls)
+    for signature in (None, "", "derived"):
+        old = _minor()
+        new = cap.prepare_successor(old, NOW)
+        commitment_service.commit_consent(new)
+        if signature == "derived":
+            signature = signed(ids.guardian_account(PATIENT), ids.approval_typed_data(PATIENT, new.consent_id, new.commitment))
+        # with no signature the service asks the default signer, the derived key, which the check of the wallet refuses
+        r = cap.execute_transition(old, mint, revoke, now=NOW, successor=new, signature=signature,
+                                   verify_sig=ids.approval_verifier(new))
+        assert (r["status"], r["reason"]) == (cap.REFUSED, cap.PATIENT_SIGNATURE_INVALID)
+        assert calls == [] and not old.revoked and old.successor_id is None and new.signatures == []
+        row = rows(old.consent_id, "CAPACITY_TRANSITION")[-1]
+        assert (row["result"], row["metadata"]["reason"]) == ("REJECTED", cap.PATIENT_SIGNATURE_INVALID)
