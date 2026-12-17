@@ -1,12 +1,16 @@
 """Commitment, the two trees and the decision proof (Chapter 7, Algorithms 7.1 and 7.2).
 The tests of the commitment, the trees and the predicate set need Python only. The tests that compare with
 circomlibjs need zk/node_modules, and the tests that prove need the built circuit (bash zk/build_decision.sh):
-they are skipped when these are absent, as tests/test_zk.py does. No test uses the network or the clock."""
+they are skipped when these are absent, as tests/test_zk.py does. No test uses the network. Only the timing tests at
+the end read the clock, to time the stages of a proof (zk/time_proof.js and tools/measure_proof_timing.py, decision D27);
+they assert no time beyond its being one, since the times are what the machine that runs them measures."""
 import copy
 import json
 import os
+import re
 import shutil
 import subprocess
+import sys
 from datetime import datetime
 
 import pytest
@@ -838,3 +842,120 @@ def test_tree_of_another_depth_uses_the_circuit_built_for_that_depth():
     proof = zd.generate_decision_proof(consent, tree, revocations, **_request())
     assert proof["circuit"] == "halah_decision_d8" and zd.verify_decision_proof(proof) is True
     assert zd.verify_decision_proof(dict(proof, circuit="halah_decision")) is False      # not a proof of the depth-16 circuit
+
+
+# ---- proof timing in one process and per process (Chapter 7, point 12; decision D27) ------------------------------------
+
+ONCE = ("node_start_ms", "load_snarkjs_ms", "load_keys_ms")
+EACH_RUN = ("witness_ms", "prove_ms", "verify_ms")
+
+
+def _time_proof(*args):
+    return subprocess.run(["node", os.path.join(ZK, "time_proof.js"), *args], capture_output=True, text=True, cwd=ZK,
+                          timeout=600)
+
+
+def _valid_inputs(zd):
+    """The circuit inputs of the valid request of these tests, every predicate held."""
+    consent, tree, revocations = _issued()
+    inputs, predicates = zd.assemble_witness(zd.build_statement(consent, zd.tree_roots(tree, revocations), **_request()),
+                                             tree, revocations)
+    assert all(predicates.values())
+    return inputs
+
+
+def test_one_process_timing_with_two_runs_prints_every_stage_and_the_first_run_apart():
+    """zk/time_proof.js with N = 2: Node start, loading snarkjs and loading the keys once, then the witness generation,
+    the proving and the verification of each run, the first run apart from the second."""
+    zd = _need_circuit()
+    done = _time_proof("halah_decision", "2", json.dumps(_valid_inputs(zd)))
+    assert done.returncode == 0, done.stderr
+    out = json.loads(done.stdout)
+    assert (out["circuit"], out["runs"]) == ("halah_decision", 2)
+    for stage in ONCE:
+        assert isinstance(out[stage], (int, float)) and out[stage] > 0, stage
+    assert set(out["first_run"]) == set(out["later_runs"]) == set(EACH_RUN)
+    for stage in EACH_RUN:
+        assert out["first_run"][stage] > 0 and len(out["later_runs"][stage]) == 1 and out["later_runs"][stage][0] > 0, stage
+
+
+def test_one_process_timing_gives_no_time_for_a_witness_outside_the_circuit_or_a_circuit_it_does_not_know():
+    zd = _need_circuit()
+    late = dict(_valid_inputs(zd), t=str(T0 + 31 * DAY))                 # after the end of the window
+    for args in (("halah_decision", "2", json.dumps(late)), ("../build/halah_decision", "2", "{}"),
+                 ("halah_decision", "0", "{}")):
+        done = _time_proof(*args)
+        assert done.returncode == 1 and done.stdout == "", args
+        assert done.stderr.strip().splitlines()[-1].startswith("TIMING_FAILED"), args     # the witness calculator logs first
+
+
+def _proof_timing_tool():
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("measure_proof_timing", os.path.join(ROOT, "tools", "measure_proof_timing.py"))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)                    # nothing is measured on import
+    return module
+
+
+def test_proof_timing_tool_times_every_circuit_per_process_and_in_one_process_with_the_machine(tmp_path):
+    """tools/measure_proof_timing.py with two runs: every circuit of Table 7.5 per process and in one process, with its
+    constraints as snarkjs reads them from its r1cs, the size of a proof as passed to the verifier contract and the
+    machine, snarkjs among it."""
+    from services import zk_service
+    zd = _need_circuit()
+    if not (zd.decision_available(8) and zk_service.zk_available()):
+        pytest.skip("run DEPTH=8 bash zk/build_decision.sh and bash zk/build_zk.sh")
+    out = tmp_path / "proof_timing.json"
+    done = subprocess.run([sys.executable, os.path.join(ROOT, "tools", "measure_proof_timing.py"), "--runs", "2",
+                           "--out", str(out)], cwd=ROOT, capture_output=True, text=True, timeout=900)
+    assert done.returncode == 0, done.stderr
+    r = json.loads(out.read_text())
+    assert r["n_runs"] == 2
+    env = r["environment"]
+    for field in ("processor", "cores", "memory_gib", "operating_system", "python", "node", "snarkjs", "git_commit",
+                  "date"):
+        assert env.get(field) is not None, field
+    assert f"snarkjs {env['snarkjs']}" in env["statement"] and f"Node.js {env['node']}" in env["statement"]
+
+    circuits = {c["key"]: c for c in r["circuits"]}
+    assert list(circuits) == ["one_predicate", "decision_depth_16", "decision_depth_8"]
+    for c in circuits.values():
+        info = subprocess.run(["node", os.path.join(ZK, "node_modules", "snarkjs", "build", "cli.cjs"), "r1cs", "info",
+                               os.path.join(ZK, "build", c["circuit"] + ".r1cs")], capture_output=True, text=True,
+                              timeout=300)
+        text = re.sub(r"\x1b\[[0-9;]*m", "", info.stdout)
+        for label, field in (("Constraints", "constraints"), ("Wires", "wires"), ("Public Inputs", "public_inputs"),
+                             ("Private Inputs", "private_inputs"), ("Outputs", "outputs"), ("Labels", "labels")):
+            assert f"# of {label}: {c[field]}" in text, (c["key"], label)
+        assert c["public_signals"] == c["public_inputs"] + c["outputs"]
+        assert c["proof_bytes"] == 256 and c["public_signals_bytes"] == 32 * c["public_signals"]
+        assert re.fullmatch(r"[0-9a-f]{64}", c["zkey_sha256"]) and re.fullmatch(r"[0-9a-f]{64}", c["verification_key_sha256"])
+    assert circuits["decision_depth_16"]["public_signals"] == circuits["decision_depth_8"]["public_signals"] == 7
+    assert circuits["decision_depth_16"]["constraints"] > circuits["decision_depth_8"]["constraints"]
+
+    rows = {row["key"]: row for row in r["table_7_5"]}
+    assert len(rows) == len(r["table_7_5"]) == 3 * 12
+    for key in circuits:
+        for stage in ("prove", "verify"):                                 # per process, over the two runs
+            row = rows[f"{key}_{stage}_per_process"]
+            assert row["n"] == 2 and 0 < row["min_ms"] <= row["median_ms"] <= row["max_ms"] and row["includes"]
+            assert len(r["timing"][f"{key}_{stage}_per_process_s"]) == 2
+        for stage in ("node_start", "load_snarkjs", "load_keys", "first_witness", "first_prove", "first_verify",
+                      "witness", "prove", "verify", "process"):               # in one process: once, the first run, run 2
+            row = rows[f"{key}_{stage}_one_process"]
+            assert row["n"] == 1 and row["median_ms"] > 0 and row["includes"], (key, stage)
+        assert r["timing"][f"{key}_one_process_ms"]["runs"] == 2
+
+
+def test_proof_timing_tool_stops_and_writes_nothing_without_a_build_or_with_fewer_than_two_runs(tmp_path, monkeypatch,
+                                                                                                  capsys):
+    tool = _proof_timing_tool()
+    monkeypatch.chdir(ROOT)                            # main works from the repository root
+    monkeypatch.setattr(tool, "BUILD", str(tmp_path / "no_build"))
+    out = tmp_path / "proof_timing.json"
+    assert tool.main(["--runs", "2", "--out", str(out)]) == 1
+    assert "The measurement stopped:" in capsys.readouterr().err and not out.exists()
+    for argv in (["--runs", "1", "--out", str(out)], ["--runs", "2"]):      # the first run apart needs two; --out is required
+        with pytest.raises(SystemExit):
+            tool.main(argv)
+    assert not out.exists()
