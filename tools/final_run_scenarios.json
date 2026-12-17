@@ -2,19 +2,28 @@
  "about": {
   "title": "Scenario list of the final run of the HALAH prototype",
   "date": "2026-11-17",
-  "pass_rule": "A scenario passes when the observed decision or outcome equals the expected one, the observed deny code equals the expected one (null means that no deny code is shown and none is written), and the failed checks are the expected ones. Observed values are read from the ledger rows in the database file of the run, from the receipts and from the answers of the calls, never from the text of a page.",
+  "pass_rule": "A scenario passes when the observed decision or outcome equals the expected one, the observed deny code equals the expected one (the first code of the table of decision D11; null means that no deny code is shown and none is written), and the failed checks are the expected ones. Observed values are read from the ledger rows in the database file of the run, from the receipts and from the answers of the calls, never from the text of a page.",
   "deny_codes": [
-   "OUT-OF-SCOPE",
-   "PURPOSE-MISMATCH",
-   "CONTEXT-MISMATCH",
-   "PRE-VALIDITY",
-   "POST-VALIDITY",
+   "RECORD-INVALID",
+   "IDENTITY-INVALID",
+   "REQUESTER-NOT-NAMED",
+   "APPROVAL-PENDING",
+   "NOT-ISSUED",
+   "TOKEN-PENDING",
+   "NOT-STARTED",
    "AWAITING-TRIGGER",
    "TRANSITION-PENDING",
    "EXPIRED",
-   "REVOKED"
+   "REVOKED",
+   "PRE-VALIDITY",
+   "POST-VALIDITY",
+   "PURPOSE-MISMATCH",
+   "CONTEXT-MISMATCH",
+   "OUT-OF-SCOPE",
+   "PROOF-FAILED",
+   "COPY-UNAVAILABLE"
   ],
-  "deny_code_rule": "A deny code is one of the nine or null. A failure of V_I, of V_A, of the proof or of the sealed copy is named as a failed check and has no code. The reason of a refused revocation, of a refused approval and of the verifier contract is an outcome, not a deny code.",
+  "deny_code_rule": "A deny code is one code of the table of decision D11 (services/access_service.DENY_TABLE, in the order VI, VA, VL, VT, VP), or null. A refused request is recorded with every code that applies (deny_codes) and the first is shown: deny_code is that first code. A failed check is named beside it (failed_checks). The reason of a refused revocation, of a refused approval, of a refused transaction and of the verifier contract is an outcome, not a deny code.",
   "classes": [
    "valid",
    "negative",
@@ -25,25 +34,15 @@
    "browser": "the running application, driven in a browser by tools/final_run.py",
    "service call": "a function of the services of the same build, called in the process of the tool on copies of the records, with a ledger of its own. It writes to no store of the running application",
    "contract call": "a read or a call (eth_call) against the deployed contracts. Nothing is sent and no gas is spent",
-   "test suite": "the automated tests named in the entry, taken from the test-suite output of the same run"
+   "test suite": "the automated tests named in the entry, taken from the test-suite output of the same run",
+   "transaction": "a transaction sent from the Refusals account (the second funded account, decision D20) to the deployed contract, which refuses it: it is mined with status 0, and its hash, block, gas and revert reason are kept in chain/refusals.json and chain/receipts. The same call is made first and the transaction is sent only when the call is refused, so a call that the contract would accept is never sent",
+   "by hand": "a signature made by hand in MetaMask with the account named, in Layan's case (decision D4): the tool says which screen and which account to use, waits until the application has recorded the step, and takes its own screenshots before and after. In a rehearsal on a local chain a test wallet of the tool signs in place of MetaMask, and README.md of the evidence says so"
   },
   "stages": {
-   "1": "the day of the run, before midnight of the server clock: Chapters 5, 6 and 7 and the case study up to the registrar",
+   "1": "the day of the run, before midnight of the server clock: Chapters 5, 6 and 7 and the case study up to the registrar, with Stage 3 of the case study (CS-04) between Mr Faisal's approval and Mrs Huda's",
    "2": "after the first midnight (the day on which the two transition consents fall due): S6-11, S6-13, CS-07",
    "3": "after the second midnight (the following day), or the same day when the tool is told so: CS-08 to CS-13, then the ledger export, the receipts, the verification tool, the test suite and the summary",
    "local chain": "the three stages run in one go: the tool moves the time of the chain with evm_increaseTime (300 seconds for the expiry run, then to five minutes after the next midnight, then one day more). It makes that call only when the chain is not Sepolia"
-  },
-  "parties": {
-   "Layan (patient of the case study)": "did:patient:fe621c76-a591-b7be-5668-b77f00240d82",
-   "Mr Faisal (guardian)": "did:parent:A",
-   "Mrs Huda (guardian)": "did:parent:B",
-   "Layan's uncle (holds a valid guardian credential, is not in G)": "did:parent:C",
-   "Dr Mitchell (the named clinician)": "did:hospital:001",
-   "The research registrar (holds a valid clinician credential, is not named)": "did:hospital:002",
-   "Patient of the scenario consents of Chapters 5 to 7": "did:patient:5f01f823-c8e8-9e40-c911-54b7b1ad843a",
-   "Patient of the transition scenario": "did:patient:cba958fc-9355-f095-bf77-d56a20511339",
-   "Guardian whose credential the issuer revokes during the run (S5-11)": "did:parent:D",
-   "Fifth guardian of the 3-of-5 consent": "did:parent:E"
   },
   "consents": {
    "K22": {
@@ -71,7 +70,7 @@
     "guardians": [
      "did:parent:A",
      "did:parent:B",
-     "did:parent:C"
+     "Huda"
     ],
     "threshold": 2,
     "scope": [
@@ -81,7 +80,7 @@
     "context": "AU",
     "purpose": "Treatment",
     "window": "now to now + 30 days",
-    "note": "2-of-3. The attack runs A4, A5 and A7 are made on it"
+    "note": "2-of-3. Its third guardian is Mrs Huda, who approves by hand after the threshold: that approval is replayed on Layan's consent in CS-04 (decision D21). The attack runs A4, A5 and A7 are made on it"
    },
    "K35": {
     "created_by": "S5-03",
@@ -101,7 +100,7 @@
     "context": "AU",
     "purpose": "Treatment",
     "window": "now to now + 30 days",
-    "note": "3-of-5. Needs the credential of did:parent:E"
+    "note": "3-of-5"
    },
    "KPEND": {
     "created_by": "S5-04",
@@ -136,8 +135,7 @@
     "context": "AU",
     "purpose": "Treatment",
     "window": "now to now + 30 days",
-    "birth_date": "2012-05-04",
-    "note": "a minor patient. Revoked by one guardian alone in S6-02"
+    "note": "a minor patient: the guardians' credentials carry the date of birth 2012-05-04. Revoked by one guardian alone in S6-02"
    },
    "KPRE": {
     "created_by": "S6-07",
@@ -223,16 +221,16 @@
     "context": "AU",
     "purpose": "Treatment",
     "window": "now to now + 30 days",
-    "birth_date": "the date of the trusted time plus one day, minus 18 years",
-    "note": "its re-issue after the take-over is KTR2"
+    "note": "its re-issue after the take-over is KTR2",
+    "birth_date_in_credentials": "the date of the trusted time at stage 1 plus one day, minus 18 years, issued with the guardians' credentials at stage 1"
    },
    "L": {
-    "created_by": "CS-01",
+    "created_by": "CS-01: Mr Faisal on the Patient screen (the patient interface), who proposes G and N; the guardians fix them by signing c (decision D39)",
     "patient": "did:patient:fe621c76-a591-b7be-5668-b77f00240d82",
-    "clinician": "did:hospital:001",
+    "clinician": "Mitchell",
     "guardians": [
-     "did:parent:A",
-     "did:parent:B"
+     "Faisal",
+     "Huda"
     ],
     "threshold": 2,
     "scope": [
@@ -244,26 +242,30 @@
     "context": "AU",
     "purpose": "Treatment",
     "window": "now to now + 30 days",
-    "birth_date": "the date of the trusted time plus one day, minus 18 years",
-    "note": "Layan's consent, the ONE consent of the case study. Its re-issue at eighteen is L2 (the same consent re-issued by Algorithm 6.3, linked by predecessor_id and successor_id)"
+    "note": "Layan's consent, the ONE consent of the case study. Its re-issue at eighteen is L2 (the same consent re-issued by Algorithm 6.3, linked by predecessor_id and successor_id)",
+    "birth_date_in_credentials": "the date of the trusted time at stage 1 plus one day, minus 18 years, issued with the guardians' credentials at stage 1",
+    "patient_wallet": "Layan's MetaMask account, entered on the Patient form and bound inside c (decision SEC1)"
    }
   },
   "screens": {
-   "CREATE": "Patient screen, header 'Create Smart Consent Contract': select 'Patient DID (Identity Pointer)', fill 'Authorised Clinician DID', select 'Consent Context (jurisdiction code)', choose 'Data Access Scope (EMR Modules)', fill 'Patient Date of Birth (YYYY-MM-DD, optional)' and 'Conditional Trigger Event (optional)' when the consent has them, fill 'Designated Guardian DIDs (Comma Separated)', set 'Approval Threshold N (guardians who must approve)', fill 'Start Time (YYYY-MM-DD HH:MM:SS)' and 'Expiry Time (YYYY-MM-DD HH:MM:SS)', click 'Initial Consent', read the consent identifier from the badge",
-   "APPROVE": "Guardian screen, header 'Guardian Cryptographic Approval': fill 'Enter Target Consent ID', select 'Select Your Guardian DID Identity', click 'Sign Consent via VC'",
+   "CREATE": "Patient screen, header 'Create Smart Consent Contract': select 'Patient DID (Identity Pointer)', fill 'Patient Wallet Address (0x..., for the patient's own signatures)' (bound inside c, decision SEC1), fill 'Authorised Clinician DID' with the did:key of the clinician, select 'Consent Context (jurisdiction code)', choose 'Data Access Scope (EMR Modules)', fill 'Conditional Trigger Event (optional)' when the consent has one, fill 'Designated Guardian DIDs (Comma Separated)' with the did:key identifiers of G, set 'Approval Threshold N (guardians who must approve)', fill 'Start Time (YYYY-MM-DD HH:MM:SS)' and 'Expiry Time (YYYY-MM-DD HH:MM:SS)', click 'Initial Consent', read the consent identifier from the badge. No date of birth is typed: it comes from the guardians' credentials (decision D7)",
+   "APPROVE": "Guardian screen, header 'Guardian Cryptographic Approval': fill 'Enter Target Consent ID', select 'Select Your Guardian DID Identity', sign the typed data shown over c: a test wallet's signature is put in the field 'Signature of the approval (0x...)' by the tool, MetaMask's by 'Sign the approval with wallet'; click 'Sign Consent via VC'",
    "WAIT_ANCHOR": "wait until the ledger holds the ONCHAIN_MINT row SUCCESS of the consent, then open the Guardian screen again for the consent: 'Already anchored on <network> - token #<n>'",
-   "REQUEST": "Clinician screen, header 'Secure Patient Data Access': fill 'Enter Authorised Consent ID' and 'Your Clinician DID (requester)', select 'Request Context (jurisdiction code)' and 'Purpose of this request', choose 'Select Request Scope', click the button whose label starts with 'Request Data Access', wait for 'Access Granted' or 'Access Denied'",
+   "REQUEST": "Clinician screen, header 'Secure Patient Data Access': fill 'Enter Authorised Consent ID' and 'Your Clinician DID (requester)', select 'Purpose of this request', choose 'Select Request Scope' (the context is the context claim of the requester's credential, decision D8), click 'Prepare the request for signing', sign its typed data (the field 'Signature of the request (0x...)', or 'Sign the request with wallet'), click the button whose label starts with 'Request Data Access', wait for 'Access Granted' or 'Access Denied'",
    "ATTEST": "Clinician screen, in 'Conditional triggers waiting for an attestation (1)': click 'Attest this event as <clinician DID>'",
    "PATIENT_REVOKE": "Patient screen, 'My Consents': in the row of the consent click 'Revoke'",
    "GUARDIAN_REVOKE": "Guardian screen: fill 'Enter Target Consent ID', select 'Select Your Guardian DID Identity', click 'Revoke Consent (as guardian)'",
    "TAKE_OVER": "Patient screen, 'My Consents': click 'Take over this consent (age of majority)'",
-   "AUDIT": "Auditor screen, header 'Blockchain Audit & Consent Lifecycle': select the consent in 'Select Consent to Audit'"
+   "AUDIT": "Auditor screen, header 'Blockchain Audit & Consent Lifecycle': select the consent in 'Select Consent to Audit'",
+   "CONSOLE_SIGNATURE": "by hand, for a party to whom no screen offers a signing step (the uncle, decision D21): in the browser console of the application page, eth_signTypedData_v4 with the typed data the tool prints, confirmed in MetaMask with the account named; the signature is typed back into the tool"
   },
   "evidence_names": "screens/<file>.png are screenshots. ledger: <ACTION> names the rows that the scenario must find in the audit ledger of the run. receipt: <what> names a transaction whose receipt goes to chain/receipts. service/<id>.json and chain/calls.json hold the answers of the service calls and of the contract calls. test: <file>::<name> names an automated test whose result is taken from tests/junit.xml.",
   "test_names_note": "Three tests of tests/test_adversarial.py carry a number one higher than their scenario and keep their names: test_A12_non_owner_cannot_mint_or_revoke is the test of A11, test_A13_invalid_or_forged_credential_is_rejected is the test of A12, and test_A11_rewritten_event_changes_its_digest belongs to A13, which is not in this list. The tests of ConsentSBTv4 and of Algorithm 5.1 carry the scenario numbers (test_A11_..., test_A12_... in tests/test_contract_v4.py and tests/test_identity_v2.py).",
   "run_order": {
    "stage 1": [
-    "S5-01",
+    "S5-01 (creation and the first approval of K22)",
+    "S5-12 (the request prepared at 1 of 2, the second approval of K22, the request in the interval)",
+    "S5-01 (the mint and the token)",
     "S5-02",
     "S5-03",
     "S5-04",
@@ -313,8 +315,8 @@
     "S7-03",
     "CS-01",
     "CS-02",
-    "CS-03",
     "CS-04",
+    "CS-03",
     "CS-05",
     "CS-06"
    ],
@@ -335,10 +337,10 @@
   },
   "count": {
    "valid": 9,
-   "negative": 17,
+   "negative": 18,
    "adversarial": 19,
    "case study": 13,
-   "total": 58
+   "total": 59
   },
   "transactions_of_the_run": {
    "mints": [
@@ -372,15 +374,240 @@
     "CS-08"
    ],
    "calls_that_send_nothing": [
-    "S5-08",
-    "S5-09",
-    "S5-10",
+    "S5-10 (the transfer by the holder)",
     "S6-19",
     "S7-07",
     "S7-08",
     "S7-09",
     "S7-10",
     "CS-12"
+   ],
+   "refused_transactions_from_the_refusals_account": [
+    "S5-08",
+    "S5-09",
+    "S5-10"
+   ]
+  },
+  "revised": "2026-12-17: the run of the revised build (decisions D3, D4, D9, D11, D20, D21, D25, D27, D28, D39)",
+  "identities": {
+   "rule": "Every party that signs is named in this list by a label, and the run maps each label to one identifier in one place: the did:key of the party's wallet (decision D3: guardians, clinicians and attesting clinicians are did:key identifiers made from wallet keys, and their credentials are issued to those identifiers at stage 1). The steps, the consents and the checks of this list name the labels. The labels did:parent:A to did:parent:E and did:hospital:001 to did:hospital:005 are the parties of the scenario consents, signed by test wallets that the run tool creates and holds outside the application (decision D4), in the private folder of the run (private/, which its own .gitignore covers); the evidence names them by address and did:key only (parties.json). Faisal, Huda, Uncle, Mitchell and Registrar are the parties of Layan's case, who sign by hand in MetaMask with the accounts named (their public addresses below); their did:key identifiers are given at the first start, from the wallet identifier of the application (the sidebar 'Wallet identifier (did:key)'), and each is checked against the address of its account. The credential of each party is the demonstration credential of the identifier named in claims_of, issued to its did:key (tools/issue_demo_credentials.py, wallet_credentials), into the credential store of the run. Only Layan, the scenario patient and the transition patient are named in these credentials (decision ADD5).",
+   "did:parent:A": {
+    "who": "the first guardian of the scenario patient and of the transition patient",
+    "signs_with": "a test wallet of the run tool",
+    "claims_of": "did:parent:A"
+   },
+   "did:parent:B": {
+    "who": "the second guardian of the scenario patient and of the transition patient",
+    "signs_with": "a test wallet of the run tool",
+    "claims_of": "did:parent:B"
+   },
+   "did:parent:C": {
+    "who": "a third guardian of the scenario patient",
+    "signs_with": "a test wallet of the run tool",
+    "claims_of": "did:parent:C"
+   },
+   "did:parent:D": {
+    "who": "a guardian of the scenario patient whose credential the issuer revokes during the run (S5-11)",
+    "signs_with": "a test wallet of the run tool",
+    "claims_of": "did:parent:D"
+   },
+   "did:parent:E": {
+    "who": "the fifth guardian of the 3-of-5 consent",
+    "signs_with": "a test wallet of the run tool",
+    "claims_of": "did:parent:E"
+   },
+   "did:hospital:001": {
+    "who": "the clinician that the scenario consents name, who treats the scenario and transition patients",
+    "signs_with": "a test wallet of the run tool",
+    "claims_of": "did:hospital:001"
+   },
+   "did:hospital:002": {
+    "who": "a clinician with a valid credential whom no scenario consent names",
+    "signs_with": "a test wallet of the run tool",
+    "claims_of": "did:hospital:002"
+   },
+   "did:hospital:003": {
+    "who": "a further clinician of the issuer",
+    "signs_with": "a test wallet of the run tool",
+    "claims_of": "did:hospital:003"
+   },
+   "did:hospital:004": {
+    "who": "a clinician whose credential is issued for US (Chapter 6 point 4)",
+    "signs_with": "a test wallet of the run tool",
+    "claims_of": "did:hospital:004"
+   },
+   "did:hospital:005": {
+    "who": "the second clinician who treats the scenario patient (decision D33)",
+    "signs_with": "a test wallet of the run tool",
+    "claims_of": "did:hospital:005"
+   },
+   "did:hospital:999": {
+    "who": "a clinician wallet whose did:key holds no credential (S5-11, the creation refused)",
+    "signs_with": "a test wallet of the run tool",
+    "claims_of": null
+   },
+   "Faisal": {
+    "who": "Mr Faisal, Layan's father, guardian; he creates her consent on the Patient screen (decision D39)",
+    "signs_with": "MetaMask account Faisal",
+    "address": "0x6D595A3f609324391Fb0d5Be54e3B438A8Fd8bEE",
+    "claims_of": "did:parent:A"
+   },
+   "Huda": {
+    "who": "Mrs Huda, Layan's mother, guardian; also the third guardian of the scenario consent K23, whose approval of K23 is the one replayed on Layan's consent (decision D21)",
+    "signs_with": "MetaMask account Huda",
+    "address": "0xf6b0d8e5F9F0Cc100d36A7Bed3424EB9f530d334",
+    "claims_of": "did:parent:B"
+   },
+   "Uncle": {
+    "who": "Layan's uncle, who holds a valid guardian credential for another child (the scenario patient) and is not in G of Layan's consent",
+    "signs_with": "MetaMask account Uncle",
+    "address": "0x5056cf2016667A78423d043866E65E51A0d42B2C",
+    "claims_of": "did:parent:C"
+   },
+   "Mitchell": {
+    "who": "Dr Mitchell, the clinician that Layan's consent names",
+    "signs_with": "MetaMask account Dr Mitchell",
+    "address": "0xE61662FDbF5910Ca557551E39FB4E1B7b6c70B70",
+    "claims_of": "did:hospital:001"
+   },
+   "Registrar": {
+    "who": "the research registrar, who holds a valid clinician credential and is not named by Layan's consent",
+    "signs_with": "MetaMask account Registrar",
+    "address": "0xdb1A66825804cA1C2019Dd66874da4bBe542B035",
+    "claims_of": "did:hospital:002"
+   }
+  },
+  "patients": {
+   "rule": "A patient keeps the identifier of the record, did:patient:<record id>, and signs with the wallet whose address is entered on the Patient form and bound inside the commitment c (decisions D3 and SEC1).",
+   "did:patient:fe621c76-a591-b7be-5668-b77f00240d82": {
+    "who": "Layan, the patient of the case study",
+    "signs_with": "MetaMask account Layan",
+    "address": "0x52fEDe37017413cE71F61443578E107C0FF25DE5"
+   },
+   "did:patient:5f01f823-c8e8-9e40-c911-54b7b1ad843a": {
+    "who": "the patient of the scenario consents of Chapters 5 to 7",
+    "signs_with": "a test wallet of the run tool"
+   },
+   "did:patient:cba958fc-9355-f095-bf77-d56a20511339": {
+    "who": "the patient of the transition scenario",
+    "signs_with": "a test wallet of the run tool"
+   }
+  },
+  "accounts": {
+   "rule": "The owner of the contracts (PRIVATE_KEY) is the application's account only: no party signs with it and it is not the Refusals account. The Refusals account sends the refused transactions of S5-08, S5-09 and S5-10 (decision D20). Its key is typed by hand in the Codespace when the run asks for it, in the variable FINAL_RUN_REFUSALS_KEY set in the shell or at a prompt that does not show it; it is never read from a file of the repository, never printed and never written to the evidence. The preflight checks that it is the account below, that it is not the owner and that it holds enough for the three transactions.",
+   "Refusals": {
+    "address": "0x1669776d64D7f43c1579BA00b37b9f1Db96809cb"
+   }
+  },
+  "birth_dates": "No date of birth is typed on the Patient form: it is taken from the guardians' credentials (decision D7). The credentials of the run are issued at stage 1 with the date of birth of Layan and of the transition patient set relative to the time of the chain: eighteen on the day after stage 1, so that the transition at majority happens inside the run (approved run-tool choice). The committed demonstration file keeps the date of the case study, 2010-03-14 for Layan. The scenario patient keeps 2012-05-04.",
+  "verification_at_the_mint": "Right after each confirmed mint, before any revocation can delete the opening, the tool checks the token with tools/verify_poc.verify_token (decisions D25 and K_token_not_in_E): c recomputed from the opening held in E against the commitment on the token, the approvals verified over it, the mint receipt against its ONCHAIN_MINT row. The text and the JSON go to verification/tokens/. A token that does not pass is a failed check of its scenario and of the run.",
+  "section_5_5": {
+   "title": "The scenarios of Chapter 5 (S5-01 to S5-12), one row each, for the table of Section 5.5",
+   "columns": [
+    "id",
+    "class",
+    "attack",
+    "what",
+    "runs_as",
+    "expected"
+   ],
+   "rows": [
+    {
+     "id": "S5-01",
+     "class": "valid",
+     "attack": "",
+     "what": "A 2-of-2 consent passes from PENDING through the first approval, which leaves it pending at 1 of 2, to the second, which reaches the threshold, records the token and anchors it on ConsentSBTv4.",
+     "runs_as": "screen, call",
+     "expected": "ISSUED"
+    },
+    {
+     "id": "S5-02",
+     "class": "valid",
+     "attack": "",
+     "what": "A 2-of-3 consent is issued at the second distinct approval, and the third approval, Mrs Huda's by hand, adds a signature and mints nothing.",
+     "runs_as": "screen, by hand in MetaMask",
+     "expected": "ISSUED"
+    },
+    {
+     "id": "S5-03",
+     "class": "valid",
+     "attack": "",
+     "what": "A 3-of-5 consent stays pending at two approvals and is issued at the third.",
+     "runs_as": "screen",
+     "expected": "ISSUED"
+    },
+    {
+     "id": "S5-04",
+     "class": "negative",
+     "attack": "",
+     "what": "A request by the named clinician on a consent that has one approval of two is refused before the threshold.",
+     "runs_as": "screen",
+     "expected": "DENIED (APPROVAL-PENDING)"
+    },
+    {
+     "id": "S5-05",
+     "class": "adversarial",
+     "attack": "A1",
+     "what": "A1: an approval signed by a party outside G does not count towards the threshold.",
+     "runs_as": "screen, service call, test suite",
+     "expected": "REFUSED (APPROVAL-PENDING)"
+    },
+    {
+     "id": "S5-06",
+     "class": "adversarial",
+     "attack": "A2",
+     "what": "A2: a guardian's signature replayed from another consent is rejected.",
+     "runs_as": "service call, test suite",
+     "expected": "REFUSED (APPROVAL-PENDING)"
+    },
+    {
+     "id": "S5-07",
+     "class": "adversarial",
+     "attack": "A3",
+     "what": "A3: the same guardian approving twice does not advance the count.",
+     "runs_as": "screen, service call, test suite",
+     "expected": "REFUSED"
+    },
+    {
+     "id": "S5-08",
+     "class": "adversarial",
+     "attack": "A11",
+     "what": "A11: a mint by an account that is not the owner is refused by the deployed contract.",
+     "runs_as": "transaction from the Refusals account, call, test suite",
+     "expected": "REFUSED (Ownable: caller is not the owner)"
+    },
+    {
+     "id": "S5-09",
+     "class": "adversarial",
+     "attack": "A11",
+     "what": "A11: a revoke by an account that is not the owner is refused by the deployed contract.",
+     "runs_as": "transaction from the Refusals account, call, test suite",
+     "expected": "REFUSED (Ownable: caller is not the owner)"
+    },
+    {
+     "id": "S5-10",
+     "class": "adversarial",
+     "attack": "A11",
+     "what": "A11: a transfer of the token is refused by the deployed contract, also for its holder.",
+     "runs_as": "transaction from the Refusals account, call, test suite",
+     "expected": "REFUSED (ERC721: caller is not token owner or approved)"
+    },
+    {
+     "id": "S5-11",
+     "class": "adversarial",
+     "attack": "A12",
+     "what": "A12: an invalid or forged credential is refused at creation, at the approval and at the request.",
+     "runs_as": "screen, service call, test suite",
+     "expected": "REFUSED (IDENTITY-INVALID)"
+    },
+    {
+     "id": "S5-12",
+     "class": "negative",
+     "attack": "",
+     "what": "A request made between THRESHOLD-MET and the receipt of the mint is refused: the consent becomes ACTIVE only when the receipt of its mint is confirmed (decision D9).",
+     "runs_as": "screen, test suite",
+     "expected": "DENIED (TOKEN-PENDING)"
+    }
    ]
   }
  },
@@ -394,13 +621,15 @@
    "stage": 1,
    "what": "A 2-of-2 consent passes from PENDING through the first approval, which leaves it pending at 1 of 2, to the second, which reaches the threshold, records the token and anchors it on ConsentSBTv4.",
    "steps": [
-    "CREATE K22 (patient did:patient:5f01f823-c8e8-9e40-c911-54b7b1ad843a, clinician did:hospital:001, guardians did:parent:A,did:parent:B, N 2, scope Observation and Medication, context AU). Screenshots S5-01_01_patient_form.png, S5-01_02_patient_created.png",
-    "APPROVE K22 as did:parent:A. Screenshot S5-01_03_guardian_A_1of2.png",
-    "APPROVE K22 as did:parent:B. Screenshot S5-01_04_guardian_B_2of2_token.png",
+    "CREATE K22 (patient did:patient:5f01f823-c8e8-9e40-c911-54b7b1ad843a with the wallet address of its test wallet, clinician did:hospital:001, guardians did:parent:A,did:parent:B, N 2, scope Observation and Medication, context AU). Screenshots S5-01_01_patient_form.png, S5-01_02_patient_created.png",
+    "APPROVE K22 as did:parent:A, signed by its test wallet. Screenshot S5-01_03_guardian_A_1of2.png",
+    "S5-12 prepares a request at 1 of 2 on a second page",
+    "APPROVE K22 as did:parent:B, signed by its test wallet: THRESHOLD-MET, MINT_SBT, the mint is submitted and the consent is PENDING_TOKEN until its receipt (decision D9). Screenshot S5-01_04_guardian_B_2of2_token.png",
     "WAIT_ANCHOR K22. Screenshot S5-01_05_guardian_anchored.png",
+    "the check of the token right after its mint (tools/verify_poc.verify_token): verification/tokens/K22_<consent>.txt and .json",
     "contract call: read the mint transaction and consents(token): the input holds the per-consent address and the commitment, the stored commitment equals the commitment of the record, checkValid is true"
    ],
-   "expected": "After creation: state PENDING_SIGNATURE, a commitment in the record. After the first approval: 1/2, no token. After the second: 2/2, MINT_SBT with SBT-LOCAL-<first 8>, then ONCHAIN_MINT SUCCESS, token SBT-<n> and its per-consent address in the record, state ACTIVE.",
+   "expected": "After creation: state PENDING_SIGNATURE, a commitment in the record that binds the patient's wallet address. After the first approval: 1/2, no token. After the second: 2/2, MINT_SBT with SBT-LOCAL-<first 8>, the consent PENDING_TOKEN until the receipt, then ONCHAIN_MINT SUCCESS, token SBT-<n> and its per-consent address in the record, state ACTIVE. The token passes the check at its mint.",
    "expected_check": {
     "outcome": "ISSUED",
     "state": "ACTIVE",
@@ -416,6 +645,7 @@
     "screens/S5-01_05_guardian_anchored.png",
     "ledger: CREATE_CONSENT, IDENTITY_VERIFICATION x2, SIGN_CONSENT x2 (signature_count 1 then 2, version 2), MINT_SBT, ONCHAIN_MINT",
     "receipt: mint of K22 (block, gas, ConsentIssued with tokenId and commitment only)",
+    "verification/tokens/K22_<consent>.txt, .json (the check at the mint)",
     "test: tests/test_guardian_screen.py (2-of-2 on the screen)"
    ],
    "runs_in": [
@@ -433,13 +663,13 @@
    "class": "valid",
    "attack": null,
    "stage": 1,
-   "what": "A 2-of-3 consent is issued at the second distinct approval, and the third approval adds a signature and mints nothing.",
+   "what": "A 2-of-3 consent is issued at the second distinct approval, and the third approval, Mrs Huda's by hand, adds a signature and mints nothing.",
    "steps": [
-    "CREATE K23 (guardians did:parent:A,did:parent:B,did:parent:C, N 2, scope Observation and Medication). Screenshot S5-02_01_patient_created.png",
+    "CREATE K23 (guardians did:parent:A,did:parent:B,Huda, N 2, scope Observation and Medication). Screenshot S5-02_01_patient_created.png",
     "APPROVE K23 as did:parent:A (1/2). Screenshot S5-02_02_guardian_A_1of2.png",
     "APPROVE K23 as did:parent:B (2/2, token). Screenshot S5-02_03_guardian_B_2of2_token.png",
-    "WAIT_ANCHOR K23",
-    "APPROVE K23 as did:parent:C (3/2, 'The threshold was reached before this approval'). Screenshot S5-02_04_guardian_C_after_threshold.png"
+    "WAIT_ANCHOR K23, and the check of the token at its mint",
+    "APPROVE K23 as Huda, by hand in MetaMask with the account Huda (3/2, 'The threshold was reached before this approval'): her real approval of a consent of the scenario patient, which CS-04 replays on Layan's consent (decision D21). Screenshots S5-02_04_guardian_huda_signing_request.png, S5-02_05_guardian_huda_after_threshold.png"
    ],
    "expected": "Pending at 1/2, token and ONCHAIN_MINT SUCCESS at the second approval, state ACTIVE. The third approval is recorded (signature_count 3) and the ledger still holds one MINT_SBT and one ONCHAIN_MINT for the consent.",
    "expected_check": {
@@ -453,13 +683,17 @@
     "screens/S5-02_01_patient_created.png",
     "screens/S5-02_02_guardian_A_1of2.png",
     "screens/S5-02_03_guardian_B_2of2_token.png",
-    "screens/S5-02_04_guardian_C_after_threshold.png",
+    "screens/S5-02_04_guardian_huda_signing_request.png",
+    "screens/S5-02_05_guardian_huda_after_threshold.png",
+    "by hand: screens/S5-02_05_guardian_huda_metamask.png (the MetaMask request, saved by hand)",
     "ledger: CREATE_CONSENT, SIGN_CONSENT x3, MINT_SBT x1, ONCHAIN_MINT x1",
     "receipt: mint of K23",
+    "verification/tokens/K23_<consent>.txt, .json",
     "test: tests/test_issuance_wiring.py::test_two_of_three_is_issued_at_the_second_approval_and_the_third_mints_nothing"
    ],
    "runs_in": [
-    "browser"
+    "browser",
+    "by hand"
    ],
    "needs": [
     "on-chain mode: RPC_URL, PRIVATE_KEY, CONTRACT_V4_ADDRESS, VERIFIER_ADDRESS, and the preflight passed"
@@ -492,14 +726,14 @@
     "screens/S5-03_03_guardian_C_3of3_token.png",
     "screens/S5-03_04_guardian_anchored.png",
     "ledger: CREATE_CONSENT, SIGN_CONSENT x3, MINT_SBT, ONCHAIN_MINT",
-    "receipt: mint of K35"
+    "receipt: mint of K35",
+    "verification/tokens/K35_<consent>.txt, .json"
    ],
    "runs_in": [
     "browser"
    ],
    "needs": [
-    "on-chain mode: RPC_URL, PRIVATE_KEY, CONTRACT_V4_ADDRESS, VERIFIER_ADDRESS, and the preflight passed",
-    "a guardian credential for did:parent:E in data/credentials/demo_credentials.json. Without it the scenario is reported NOT RUN, with this reason"
+    "on-chain mode: RPC_URL, PRIVATE_KEY, CONTRACT_V4_ADDRESS, VERIFIER_ADDRESS, and the preflight passed"
    ]
   },
   {
@@ -513,9 +747,9 @@
    "steps": [
     "CREATE KPEND (guardians did:parent:A,did:parent:D, N 2, scope Observation). Screenshot S5-04_01_patient_created.png",
     "APPROVE KPEND as did:parent:A (1/2). Screenshot S5-04_02_guardian_A_1of2.png",
-    "REQUEST on KPEND: requester did:hospital:001, context AU, purpose Treatment, scope Observation. Screenshots S5-04_03_clinician_before_request.png, S5-04_04_clinician_denied.png"
+    "REQUEST on KPEND: requester did:hospital:001, signed by its test wallet, purpose Treatment, scope Observation. Screenshots S5-04_03_clinician_before_request.png, S5-04_04_clinician_denied.png"
    ],
-   "expected": "DENIED. Failed checks VA and VL, state PENDING_SIGNATURE, no deny code. Nothing is released and no proof is made.",
+   "expected": "DENIED with APPROVAL-PENDING. Failed checks VA and VL, state PENDING_SIGNATURE. Nothing is released and no proof is made.",
    "expected_check": {
     "outcome": "DENIED",
     "failed_checks": [
@@ -530,7 +764,7 @@
     "screens/S5-04_02_guardian_A_1of2.png",
     "screens/S5-04_03_clinician_before_request.png",
     "screens/S5-04_04_clinician_denied.png",
-    "ledger: STATE_CHECK (result PENDING_SIGNATURE), DATA_ACCESS DENIED (deny_code null, failed_checks VA and VL)"
+    "ledger: STATE_CHECK (result PENDING_SIGNATURE), DATA_ACCESS DENIED (deny_code APPROVAL-PENDING, failed_checks VA and VL)"
    ],
    "runs_in": [
     "browser"
@@ -549,10 +783,10 @@
    "what": "A1: an approval signed by a party outside G does not count towards the threshold.",
    "steps": [
     "browser: Guardian screen for KPEND, open the list 'Select Your Guardian DID Identity': it offers did:parent:A and did:parent:D only. Screenshot S5-05_01_guardian_selector_offers_only_G.png",
-    "service call on a copy of the record of KPEND at 1 of 2: did:parent:C, who holds a valid guardian credential and is not in G, signs the approval over the commitment (sign_consent_v2), and the signature is added to the copy",
+    "service call on a copy of the record of KPEND at 1 of 2: did:parent:C, who holds a valid guardian credential and is not in G, signs the approval over the commitment with its test wallet, and the signature is added to the copy",
     "service call: guardian_approvals, threshold_met, lifecycle_state and the decision for a request of did:hospital:001 on the copy"
    ],
-   "expected": "The outside approval is not counted: approvals 1, threshold not met, state PENDING_SIGNATURE, the request DENIED with VA and VL failed and no deny code.",
+   "expected": "The outside approval is not counted: approvals 1, threshold not met, state PENDING_SIGNATURE, the request DENIED with VA and VL failed and APPROVAL-PENDING.",
    "expected_check": {
     "outcome": "REFUSED",
     "approvals_counted": 1,
@@ -577,7 +811,7 @@
    "needs": [
     "KPEND at 1 of 2 (S5-04)"
    ],
-   "can_run_against": "The running application gives the attack no entry: the guardian screen offers only the members of G and has no field for an identifier or a signature. The screenshot shows that. The approval itself is presented to the functions of the same build by service call, on a copy, and to the automated tests. It does not concern the deployed contract, which sees no approval."
+   "can_run_against": "The running application gives the attack no entry: the guardian screen offers only the members of G. The screenshot shows that. The approval itself is presented to the functions of the same build by service call, on a copy, and to the automated tests. It does not concern the deployed contract, which sees no approval."
   },
   {
    "id": "S5-06",
@@ -591,7 +825,7 @@
     "service call: take the approval signature of did:parent:A from the record of K22 and verify it for KPEND with verify_signature_v2 over the commitment of KPEND",
     "service call on a copy of the record of KPEND: put that signature in the place of the approval of did:parent:A and evaluate the decision for a request of did:hospital:001"
    ],
-   "expected": "The replayed signature does not verify for the other consent (False). A record that carries it fails VI: the request is DENIED, VI among the failed checks, no deny code.",
+   "expected": "The replayed signature does not verify for the other consent (False). A record that carries it fails VA, where the recorded approvals are verified again over c (decisions D10 and D11): the request is DENIED with VA among the failed checks and APPROVAL-PENDING.",
    "expected_check": {
     "outcome": "REFUSED",
     "signature_verifies": false,
@@ -613,7 +847,7 @@
     "K22 issued (S5-01)",
     "KPEND at 1 of 2 (S5-04)"
    ],
-   "can_run_against": "Not on a screen: the application signs each approval itself and has no field in which a signature could be pasted, so a replay cannot be presented to the running application. It runs by service call against the functions of the same build, on a copy, and in the automated tests. It does not concern the deployed contract."
+   "can_run_against": "By service call against the functions of the same build, on a copy, and in the automated tests. The replay of a real approval in the application itself runs on Layan's consent in CS-04 (decision D21). It does not concern the deployed contract."
   },
   {
    "id": "S5-07",
@@ -660,29 +894,32 @@
    "stage": 1,
    "what": "A11: a mint by an account that is not the owner is refused by the deployed contract.",
    "steps": [
-    "contract call: mintConsent(<a fresh address>, <a commitment>) called from a fresh address that is not the owner",
+    "transaction from the Refusals account: mintConsent(<the Refusals address>, <a commitment>) with a fixed gas limit, after the same call has returned the refusal",
     "contract call: consentCount() before and after"
    ],
-   "expected": "The call is refused with the reason 'Ownable: caller is not the owner'. consentCount is unchanged.",
+   "expected": "The transaction is mined and reverted (status 0) with the reason 'Ownable: caller is not the owner', and its hash is kept. consentCount is unchanged.",
    "expected_check": {
     "outcome": "REFUSED",
-    "reason_text": "Ownable: caller is not the owner"
+    "reason_text": "Ownable: caller is not the owner",
+    "transaction_status": 0
    },
    "deny_code": null,
    "evidence": [
-    "chain/calls.json (entry S5-08: block, from, function, reason)",
+    "chain/refusals.json (entry S5-08: hash, block, status 0, gas, from the Refusals account, reason)",
+    "receipt: the reverted transaction of S5-08 (chain/receipts)",
     "test: tests/test_contract_v4.py::test_A11_non_owner_cannot_mint",
     "test: tests/test_adversarial.py::test_A12_non_owner_cannot_mint_or_revoke (ConsentSBTv3)"
    ],
    "runs_in": [
+    "transaction",
     "contract call",
     "test suite"
    ],
    "needs": [
-    "on-chain mode: RPC_URL, PRIVATE_KEY, CONTRACT_V4_ADDRESS, VERIFIER_ADDRESS, and the preflight passed",
-    "one token on the contract (K22, S5-01)"
+    "on-chain mode and the preflight passed",
+    "the Refusals account, funded, with its key typed by hand"
    ],
-   "can_run_against": "Runs against the deployed ConsentSBTv4 as a call (eth_call) from an address that is not the owner. A call returns the refusal of the contract and sends nothing, so there is no receipt and no failed transaction on chain: the evidence is the reason returned by the node and the unchanged state read afterwards. A refused transaction would need a second funded key, which the run does not use. On the local chain the calling address is given test ether first, because that chain refuses a call from an empty address before it reaches the contract. The same three refusals run as transactions in the automated tests on the in-memory chain."
+   "can_run_against": "Runs against the deployed ConsentSBTv4 as a transaction from the Refusals account, a second funded account that is not the owner (decision D20): the transaction is mined with status 0 and stands on the explorer as a failed transaction, and its hash is cited in Table 5.7. The same call is made first: it gives the revert reason, and the transaction is sent only when the call is refused, so a call the contract would accept is never sent. The reason is read again by the same call at the block before the transaction. On a local chain of a rehearsal the Refusals account is a test wallet of the tool."
   },
   {
    "id": "S5-09",
@@ -693,30 +930,33 @@
    "stage": 1,
    "what": "A11: a revoke by an account that is not the owner is refused by the deployed contract.",
    "steps": [
-    "contract call: revoke(<token of K22>) called from a fresh address that is not the owner",
+    "transaction from the Refusals account: revoke(<token of K22>) with a fixed gas limit, after the same call has returned the refusal",
     "contract call: checkValid(<token of K22>) afterwards"
    ],
-   "expected": "The call is refused with the reason 'Ownable: caller is not the owner'. checkValid of the token is still true.",
+   "expected": "The transaction is mined and reverted (status 0) with the reason 'Ownable: caller is not the owner', and its hash is kept. checkValid of the token is still true.",
    "expected_check": {
     "outcome": "REFUSED",
     "reason_text": "Ownable: caller is not the owner",
-    "check_valid_after": true
+    "check_valid_after": true,
+    "transaction_status": 0
    },
    "deny_code": null,
    "evidence": [
-    "chain/calls.json (entry S5-09)",
+    "chain/refusals.json (entry S5-09)",
+    "receipt: the reverted transaction of S5-09 (chain/receipts)",
     "test: tests/test_contract_v4.py::test_A11_non_owner_cannot_revoke",
     "test: tests/test_adversarial.py::test_A12_non_owner_cannot_mint_or_revoke (ConsentSBTv3)"
    ],
    "runs_in": [
+    "transaction",
     "contract call",
     "test suite"
    ],
    "needs": [
-    "on-chain mode: RPC_URL, PRIVATE_KEY, CONTRACT_V4_ADDRESS, VERIFIER_ADDRESS, and the preflight passed",
-    "K22 issued and not revoked (S5-01, before S6-20)"
+    "K22 issued and not revoked (S5-01, before S6-20)",
+    "the Refusals account, funded, with its key typed by hand"
    ],
-   "can_run_against": "Runs against the deployed ConsentSBTv4 as a call (eth_call) from an address that is not the owner. A call returns the refusal of the contract and sends nothing, so there is no receipt and no failed transaction on chain: the evidence is the reason returned by the node and the unchanged state read afterwards. A refused transaction would need a second funded key, which the run does not use. On the local chain the calling address is given test ether first, because that chain refuses a call from an empty address before it reaches the contract. The same three refusals run as transactions in the automated tests on the in-memory chain."
+   "can_run_against": "Runs against the deployed ConsentSBTv4 as a transaction from the Refusals account, a second funded account that is not the owner (decision D20): the transaction is mined with status 0 and stands on the explorer as a failed transaction, and its hash is cited in Table 5.7. The same call is made first: it gives the revert reason, and the transaction is sent only when the call is refused, so a call the contract would accept is never sent. The reason is read again by the same call at the block before the transaction. On a local chain of a rehearsal the Refusals account is a test wallet of the tool."
   },
   {
    "id": "S5-10",
@@ -727,30 +967,35 @@
    "stage": 1,
    "what": "A11: a transfer of the token is refused by the deployed contract, also for its holder.",
    "steps": [
-    "contract call: transferFrom(<per-consent address of K22>, <a fresh address>, <token of K22>) called from the per-consent address, which holds the token",
-    "contract call: the same transfer called from the owner of the contract",
+    "transaction from the Refusals account: transferFrom(<per-consent address of K22>, <the Refusals address>, <token of K22>) with a fixed gas limit, after the same call has returned the refusal",
+    "contract call: the same transfer called from the per-consent address, which holds the token",
     "contract call: ownerOf(<token of K22>) afterwards"
    ],
-   "expected": "From the holder the call is refused with the reason 'Soulbound Token'. From the owner of the contract it is refused with 'ERC721: caller is not token owner or approved'. ownerOf is still the per-consent address.",
+   "expected": "The transaction of the Refusals account is mined and reverted (status 0) with the reason 'ERC721: caller is not token owner or approved', and its hash is kept. From the holder the call is refused with the reason 'Soulbound Token'. ownerOf is still the per-consent address.",
    "expected_check": {
     "outcome": "REFUSED",
-    "reason_text": "Soulbound Token"
+    "reason_text": "ERC721: caller is not token owner or approved",
+    "holder_reason": "Soulbound Token",
+    "transaction_status": 0
    },
    "deny_code": null,
    "evidence": [
-    "chain/calls.json (entry S5-10)",
+    "chain/refusals.json (entry S5-10)",
+    "receipt: the reverted transaction of S5-10 (chain/receipts)",
+    "chain/calls.json (entry S5-10: the transfer by the holder)",
     "test: tests/test_contract_v4.py::test_A11_token_cannot_be_transferred",
     "test: tests/test_adversarial.py::test_A12_non_owner_cannot_mint_or_revoke (ConsentSBTv3)"
    ],
    "runs_in": [
+    "transaction",
     "contract call",
     "test suite"
    ],
    "needs": [
-    "on-chain mode: RPC_URL, PRIVATE_KEY, CONTRACT_V4_ADDRESS, VERIFIER_ADDRESS, and the preflight passed",
-    "K22 issued (S5-01)"
+    "K22 issued (S5-01)",
+    "the Refusals account, funded, with its key typed by hand"
    ],
-   "can_run_against": "Runs against the deployed ConsentSBTv4 as a call (eth_call) from an address that is not the owner. A call returns the refusal of the contract and sends nothing, so there is no receipt and no failed transaction on chain: the evidence is the reason returned by the node and the unchanged state read afterwards. A refused transaction would need a second funded key, which the run does not use. On the local chain the calling address is given test ether first, because that chain refuses a call from an empty address before it reaches the contract. The same three refusals run as transactions in the automated tests on the in-memory chain. For the transfer, the holder is the per-consent address, for which nobody holds a key, so a transaction from the holder cannot exist at all: the call is the only form this attack has."
+   "can_run_against": "Runs against the deployed ConsentSBTv4 as a transaction from the Refusals account, a second funded account that is not the owner (decision D20): the transaction is mined with status 0 and stands on the explorer as a failed transaction, and its hash is cited in Table 5.7. The same call is made first: it gives the revert reason, and the transaction is sent only when the call is refused, so a call the contract would accept is never sent. The reason is read again by the same call at the block before the transaction. On a local chain of a rehearsal the Refusals account is a test wallet of the tool. The holder of the token is the per-consent address, for which nobody holds a key (decision D31), so its transfer cannot be sent at all: that refusal stays a call and a test."
   },
   {
    "id": "S5-11",
@@ -761,13 +1006,13 @@
    "stage": 1,
    "what": "A12: an invalid or forged credential is refused at creation, at the approval and at the request.",
    "steps": [
-    "browser, Patient screen: 'Initial Consent' with 'Authorised Clinician DID' did:hospital:999, which holds no credential. Screenshot S5-11_01_patient_clinician_without_credential.png",
-    "issuer step, in the process of the tool: credential_status.revoke_credential('did:parent:D') publishes the next status list (the file beside the database of the run)",
+    "browser, Patient screen: 'Initial Consent' with 'Authorised Clinician DID' the did:key of a test wallet that holds no credential. Screenshot S5-11_01_patient_clinician_without_credential.png",
+    "issuer step, in the process of the tool: credential_status.revoke_credential(<the did:key of did:parent:D>) publishes the next status list (the file of the run)",
     "browser: APPROVE KPEND as did:parent:D. Screenshot S5-11_02_guardian_D_revoked_credential_refused.png",
-    "browser: REQUEST on K22 with requester did:parent:A, who holds a guardian credential and no clinician credential, scope Observation. Screenshot S5-11_03_clinician_wrong_role_denied.png",
-    "service call: verify_identity('did:hospital:001', role='doctor', credential=<forged>) for five forged credentials: signed by a key that is not the issuer's, from an issuer that is not trusted, with a changed role claim, issued to another identifier, and expired"
+    "browser: REQUEST on K22 with requester did:parent:A, who holds a guardian credential and no clinician credential, signed by its test wallet, scope Observation. Screenshot S5-11_03_clinician_wrong_role_denied.png",
+    "service call: verify_identity(<the did:key of did:hospital:001>, role='doctor', credential=<forged>) for five forged credentials: signed by a key that is not the issuer's, from an issuer that is not trusted, with a changed role claim, issued to another identifier, and expired"
    ],
-   "expected": "Creation refused: 'The authorised clinician must be one valid DID that holds a valid clinician credential.' The approval of did:parent:D refused and recorded: SIGN_CONSENT REJECTED with the reason CREDENTIAL_REVOKED, the record of KPEND unchanged. The request DENIED with VI failed and no deny code. Each forged credential INVALID.",
+   "expected": "Creation refused: 'The authorised clinician must be one valid DID that holds a valid clinician credential.' The approval of did:parent:D refused and recorded: SIGN_CONSENT REJECTED with the reason CREDENTIAL_REVOKED, the record of KPEND unchanged. The request DENIED with VI failed and IDENTITY-INVALID. Each forged credential INVALID.",
    "expected_check": {
     "outcome": "REFUSED",
     "approval_reason": "CREDENTIAL_REVOKED",
@@ -781,7 +1026,7 @@
     "screens/S5-11_01_patient_clinician_without_credential.png",
     "screens/S5-11_02_guardian_D_revoked_credential_refused.png",
     "screens/S5-11_03_clinician_wrong_role_denied.png",
-    "ledger: SIGN_CONSENT REJECTED (KPEND, reason CREDENTIAL_REVOKED, credential_checks with Status_valid false), STATE_CHECK and DATA_ACCESS DENIED (K22, requester did:parent:A, failed_checks VI, deny_code null)",
+    "ledger: SIGN_CONSENT REJECTED (KPEND, reason CREDENTIAL_REVOKED, credential_checks with Status_valid false), STATE_CHECK and DATA_ACCESS DENIED (K22, requester did:parent:A, failed_checks VI, deny_code IDENTITY-INVALID)",
     "service/S5-11.json",
     "test: tests/test_identity_v2.py::test_A12_forged_or_invalid_credential_is_refused_by_algorithm_5_1",
     "test: tests/test_adversarial.py::test_A13_invalid_or_forged_credential_is_rejected",
@@ -794,10 +1039,48 @@
    ],
    "needs": [
     "KPEND at 1 of 2 (S5-04)",
-    "K22 issued (S5-01)",
-    "K35 created before this scenario, because its creation verifies the credential of did:parent:D (S5-03)"
+    "K22 issued (S5-01)"
    ],
-   "can_run_against": "Three forms run against the running application in the browser: a clinician without a credential at creation, a guardian whose credential the issuer has revoked at the approval, and a requester with the wrong role at the request. A forged credential cannot be put before the running application, because its credential store is a file of the repository that the tool does not change: the five forged credentials are given to Algorithm 5.1 by service call and in the automated tests. The revocation of the credential of did:parent:D is final for the database folder of the run."
+   "can_run_against": "Three forms run against the running application in the browser: a clinician without a credential at creation, a guardian whose credential the issuer has revoked at the approval, and a requester with the wrong role at the request. A forged credential cannot be put before the running application, because its credential store holds only what the issuer issued at stage 1: the five forged credentials are given to Algorithm 5.1 by service call and in the automated tests. The revocation of the credential of did:parent:D is final for the folder of the run."
+  },
+  {
+   "id": "S5-12",
+   "chapter": "5",
+   "section": "5.6.1",
+   "class": "negative",
+   "attack": null,
+   "stage": 1,
+   "what": "A request made between THRESHOLD-MET and the receipt of the mint is refused: the consent becomes ACTIVE only when the receipt of its mint is confirmed (decision D9).",
+   "steps": [
+    "browser, a second page: Clinician screen for K22 at 1 of 2, requester did:hospital:001, purpose Treatment, scope Observation; 'Prepare the request for signing', signed by the test wallet of did:hospital:001. Screenshot S5-12_01_clinician_prepared_at_1of2.png",
+    "APPROVE K22 as did:parent:B (the second approval of S5-01): THRESHOLD-MET, MINT_SBT, the mint is submitted",
+    "as soon as the ledger holds the MINT_SBT row of K22 and no ONCHAIN_MINT row of it, click 'Request Data Access' on the second page. Screenshot S5-12_02_clinician_denied_token_pending.png",
+    "the tool reads the order of the rows MINT_SBT, STATE_CHECK, DATA_ACCESS and ONCHAIN_MINT of K22"
+   ],
+   "expected": "DENIED with TOKEN-PENDING: failed check VL, state PENDING_TOKEN, nothing released and no proof made. The DATA_ACCESS row stands after the MINT_SBT row and before the ONCHAIN_MINT row of K22. The request was prepared and signed at 1 of 2, so its time t and its two roots are those read before its signature (decision D5), and its statement holds no commitment of K22: had the receipt come first, the request still could not be granted (no proof can be made over roots from before the mint).",
+   "expected_check": {
+    "outcome": "DENIED",
+    "failed_checks": [
+     "VL"
+    ],
+    "state": "PENDING_TOKEN",
+    "in_the_interval": true
+   },
+   "deny_code": "TOKEN-PENDING",
+   "evidence": [
+    "screens/S5-12_01_clinician_prepared_at_1of2.png",
+    "screens/S5-12_02_clinician_denied_token_pending.png",
+    "ledger: MINT_SBT, STATE_CHECK (PENDING_TOKEN), DATA_ACCESS DENIED (deny_code TOKEN-PENDING, failed_checks VL), then ONCHAIN_MINT (K22)",
+    "test: tests/test_issuance_wiring.py::test_consent_is_pending_token_from_the_nth_approval_to_the_receipt_and_active_after_it"
+   ],
+   "runs_in": [
+    "browser",
+    "test suite"
+   ],
+   "needs": [
+    "K22 at 1 of 2 (the first part of S5-01)"
+   ],
+   "note": "When an earlier attempt broke off after the second approval of K22, the interval has passed and cannot be shown again: the scenario is reported NOT RUN with that reason, and no request is made after the mint."
   },
   {
    "id": "S6-01",
@@ -2034,11 +2317,11 @@
    "class": "case study",
    "attack": null,
    "stage": 1,
-   "what": "Creation: Layan's consent is created with her parents as guardians, a threshold of two, Dr Mitchell as the named clinician, the four record modules and the purpose treatment.",
+   "what": "Creation: Mr Faisal creates Layan's consent on the Patient screen and proposes her parents as guardians and a threshold of two, with Dr Mitchell as the named clinician, the four record modules and the purpose treatment (decision D39).",
    "steps": [
-    "CREATE L (patient did:patient:fe621c76-a591-b7be-5668-b77f00240d82, clinician did:hospital:001, guardians did:parent:A,did:parent:B, N 2, scope Observation, Medication, Condition and Procedure, context AU, date of birth = the date of the trusted time plus one day, minus 18 years). Screenshots CS-01_01_patient_form.png, CS-01_02_patient_created.png"
+    "CREATE L on the Patient screen, as Mr Faisal on the patient interface (decision D39): he proposes G = Faisal, Huda and N = 2; patient did:patient:fe621c76-a591-b7be-5668-b77f00240d82 with the address of the MetaMask account Layan, bound inside c (decision SEC1); clinician Mitchell; scope Observation, Medication, Condition and Procedure; context AU. No date of birth is typed: it comes from the guardians' credentials, issued at stage 1 with the date of the trusted time plus one day, minus 18 years. Screenshots CS-01_01_patient_form.png, CS-01_02_patient_created.png"
    ],
-   "expected": "The consent exists in the state PENDING_SIGNATURE with a commitment, its opening off chain, and a scheduled transition at majority. Nothing is on chain yet.",
+   "expected": "The consent exists in the state PENDING_SIGNATURE with a commitment that binds Layan's wallet address, its opening off chain, and a scheduled transition at majority. Nothing is on chain yet.",
    "expected_check": {
     "outcome": "CREATED",
     "state": "PENDING_SIGNATURE",
@@ -2054,10 +2337,11 @@
     "browser"
    ],
    "needs": [
-    "on-chain mode: RPC_URL, PRIVATE_KEY, CONTRACT_V4_ADDRESS, VERIFIER_ADDRESS, and the preflight passed",
-    "created before the midnight of the server clock on which the transition falls due"
+    "on-chain mode and the preflight passed",
+    "created before the midnight of the server clock on which the transition falls due",
+    "the credentials of the run issued at stage 1"
    ],
-   "note": "The run cannot wait two years. The date of birth typed into the form makes Layan's eighteenth birthday the day after the creation, so in the run she is seventeen at creation, not sixteen. Layan's records are those of the first patient of the Synthea subset, whose own birth date in the data set is not used."
+   "note": "The run cannot wait two years. The credentials of the run carry a date of birth that makes Layan's eighteenth birthday the day after stage 1, so that the transition of Chapter 6 falls within the run, as Section 1.2 says of the compressed timeline; the committed demonstration file keeps 2010-03-14. Layan's records are those of the first patient of the Synthea subset, whose own birth date in the data set is not used. The Patient screen records the creation under the patient's identifier."
   },
   {
    "id": "CS-02",
@@ -2068,10 +2352,10 @@
    "stage": 1,
    "what": "Mr Faisal approves: his identity and his guardian credential are verified and his approval leaves the consent pending at 1 of 2.",
    "steps": [
-    "APPROVE L as did:parent:A. Screenshot CS-02_01_guardian_faisal_1of2.png",
+    "APPROVE L as Faisal, by hand: the tool shows the screen and the account (MetaMask account Faisal), takes CS-02_00_guardian_faisal_signing_request.png with the signing step of the screen, and waits until the SIGN_CONSENT row is recorded. Screenshot CS-02_01_guardian_faisal_1of2.png",
     "the tool keeps a copy of the record of L as it stands at 1 of 2, for CS-04"
    ],
-   "expected": "IDENTITY_VERIFICATION VALID for did:parent:A, SIGN_CONSENT SUCCESS with signature_count 1 over the commitment, no token, state PENDING_SIGNATURE.",
+   "expected": "IDENTITY_VERIFICATION VALID for Faisal, SIGN_CONSENT SUCCESS with signature_count 1 over the commitment, signed in MetaMask, no token, state PENDING_SIGNATURE.",
    "expected_check": {
     "outcome": "PENDING",
     "approvals": "1/2",
@@ -2079,11 +2363,14 @@
    },
    "deny_code": null,
    "evidence": [
+    "screens/CS-02_00_guardian_faisal_signing_request.png",
     "screens/CS-02_01_guardian_faisal_1of2.png",
+    "by hand: screens/CS-02_01_guardian_faisal_metamask.png (the MetaMask request, saved by hand; Figure 5.7)",
     "ledger: IDENTITY_VERIFICATION, SIGN_CONSENT (1 of 2, version 2)"
    ],
    "runs_in": [
-    "browser"
+    "browser",
+    "by hand"
    ],
    "needs": [
     "CS-01"
@@ -2098,8 +2385,9 @@
    "stage": 1,
    "what": "Mrs Huda approves: the threshold is reached, the token is recorded and minted on ConsentSBTv4.",
    "steps": [
-    "APPROVE L as did:parent:B. Screenshot CS-03_01_guardian_huda_2of2_token.png",
+    "APPROVE L as Huda, by hand (MetaMask account Huda): the tool takes CS-03_00_guardian_huda_signing_request.png and waits for the SIGN_CONSENT row. Screenshot CS-03_01_guardian_huda_2of2_token.png",
     "WAIT_ANCHOR L. Screenshot CS-03_02_guardian_anchored.png",
+    "the check of the token at its mint (verification/tokens/L_<consent>.txt, .json)",
     "contract call: the mint receipt and consents(token)"
    ],
    "expected": "SIGN_CONSENT SUCCESS with signature_count 2, MINT_SBT, ONCHAIN_MINT SUCCESS. The token carries the commitment and the revocation state and nothing else, the event ConsentIssued carries the token identifier and the commitment. State ACTIVE.",
@@ -2111,53 +2399,66 @@
    },
    "deny_code": null,
    "evidence": [
+    "screens/CS-03_00_guardian_huda_signing_request.png",
     "screens/CS-03_01_guardian_huda_2of2_token.png",
     "screens/CS-03_02_guardian_anchored.png",
+    "by hand: screens/CS-03_01_guardian_huda_metamask.png (the MetaMask request, saved by hand; Figure 5.8)",
     "ledger: IDENTITY_VERIFICATION, SIGN_CONSENT (2 of 2), MINT_SBT, ONCHAIN_MINT",
-    "receipt: mint of L"
+    "receipt: mint of L",
+    "verification/tokens/L_<consent>.txt, .json"
    ],
    "runs_in": [
     "browser",
+    "by hand",
     "contract call"
    ],
    "needs": [
-    "CS-02"
+    "CS-04"
    ]
   },
   {
    "id": "CS-04",
    "chapter": "8",
-   "section": "8.6 (5.7)",
+   "section": "8.6 (5.7, Stage 3)",
    "class": "case study",
    "attack": null,
    "stage": 1,
-   "what": "Layan's uncle is refused: he is not one of her guardians, and his approval counts for nothing.",
+   "what": "Stage 3 on Layan's consent at 1 of 2 (decision D21): the uncle's approval is refused by Algorithm 5.1 (Ward_match), and Mrs Huda's real approval of another consent of the run, replayed on Layan's consent, is refused because it is over another c; the count stays 1 of 2 after each.",
    "steps": [
-    "browser: Guardian screen for L, open the list 'Select Your Guardian DID Identity': it offers Mr Faisal and Mrs Huda only. Screenshot CS-04_01_guardian_selector_without_uncle.png",
-    "service call: Algorithm 5.1 for did:parent:C with the role guardian",
-    "service call on the copy of the record of L kept at 1 of 2: the uncle signs the approval over the commitment and it is added to the copy. Read the approvals counted, threshold_met, the state and the decision for a request of did:hospital:001"
+    "browser: Guardian screen for L, open the list 'Select Your Guardian DID Identity': it offers Faisal and Huda only. Screenshot CS-04_01_guardian_selector_without_uncle.png",
+    "by hand: the uncle signs the approval of L over its c with his own wallet (MetaMask account Uncle) under his own did:key, in the browser console of the application page (CONSOLE_SIGNATURE), because no screen offers a signing step to a party outside G; the tool reads the signature back",
+    "service call on the record of L as it stands (read only): Algorithm 5.1 for the uncle with the role guardian and the patient Layan, the uncle's signature verified over c of L, the approval added to a copy of the record, and the count of Algorithm 5.2 on the record before and after",
+    "browser: Guardian screen for L with Huda selected: her real approval of K23 (the signature of her SIGN_CONSENT row of S5-02) is put in the field 'Signature of the approval (0x...)' and 'Sign Consent via VC' is clicked. Screenshot CS-04_02_guardian_replayed_signature_refused.png",
+    "service call: that signature verified for K23 over c of K23 and for L over c of L; the count of L read again"
    ],
-   "expected": "The uncle's identity and credential are VALID, and his approval is still not counted, because he is not in G: approvals 1, threshold not met, state PENDING_SIGNATURE, the request DENIED with VA and VL failed and no deny code.",
+   "expected": "The uncle is refused by Algorithm 5.1: INVALID with AUTHORITY_MISMATCH at Ward_match (his credential names another child), although the signature is his own, and his approval on a copy is not counted (he is not in G). The replayed approval is Mrs Huda's real approval of K23 and does not verify over c of L: the screen rejects it. Layan's record keeps one approval and the count stays 1 of 2 after each refusal: the two rows of Table 5.10.",
    "expected_check": {
     "outcome": "REFUSED",
-    "uncle_identity": "VALID",
-    "approvals_counted": 1,
-    "threshold_met": false
+    "uncle_identity": "INVALID",
+    "uncle_reason": "AUTHORITY_MISMATCH",
+    "uncle_signature_verifies": true,
+    "count_after_uncle": "1/2",
+    "replay_verifies_for_its_own_consent": true,
+    "replay_verifies_for_layan": false,
+    "count_after_replay": "1/2"
    },
    "deny_code": null,
    "evidence": [
     "screens/CS-04_01_guardian_selector_without_uncle.png",
-    "service/CS-04.json",
-    "test: tests/test_identity_v2.py::test_A1_v2_signer_outside_G_is_not_counted"
+    "screens/CS-04_02_guardian_replayed_signature_refused.png",
+    "service/CS-04.json (the two rows: who, what was presented, the check that refused it, the count before and after)",
+    "test: tests/test_identity_v2.py::test_A1_v2_signer_outside_G_is_not_counted",
+    "test: tests/test_issuance_wiring.py::test_A2_screen_approval_replayed_into_another_consent_fails_VA"
    ],
    "runs_in": [
     "browser",
+    "by hand",
     "service call"
    ],
    "needs": [
-    "the copy of L at 1 of 2 (CS-02)"
+    "CS-02, and Mrs Huda's approval of K23 (S5-02)"
    ],
-   "note": "The guardian screen gives an outsider no way to approve, so the refusal itself is shown at service level on a copy of the record. The stored consent of Layan is not touched."
+   "note": "It runs between CS-02 and CS-03, while the count stands at 1 of 2. Neither refusal adds a row to the audit ledger: the application has no step for an approval of a party outside G, and a signature that does not verify is refused on the screen without a record. Each is kept in service/CS-04.json with the count read from the record before and after it. The stored consent of Layan is not written by the tool."
   },
   {
    "id": "CS-05",
@@ -2168,7 +2469,7 @@
    "stage": 1,
    "what": "Dr Mitchell requests Observation and Medication for treatment: every check passes, the proof is verified on chain, and those two modules only are delivered.",
    "steps": [
-    "REQUEST on L: requester did:hospital:001, context AU, purpose Treatment, scope Observation and Medication. Screenshots CS-05_01_clinician_matrix_all_pass.png, CS-05_02_clinician_granted_two_modules.png",
+    "REQUEST on L: requester Mitchell, signed by hand in MetaMask (account Dr Mitchell), purpose Treatment, scope Observation and Medication. Screenshots CS-05_01_clinician_matrix_all_pass.png, CS-05_02_clinician_granted_two_modules.png",
     "contract call: the receipt of the verification and its ConsentVerified event"
    ],
    "expected": "ALLOW. All five checks pass, DATA_ACCESS GRANTED with modules_released Observation and Medication (Condition and Procedure are not delivered), time_source block-timestamp, proof_reference with the transaction of the ConsentVerified event. The event names neither Layan, her parents, Dr Mitchell nor the modules.",
@@ -2190,6 +2491,7 @@
    ],
    "runs_in": [
     "browser",
+    "by hand",
     "contract call"
    ],
    "needs": [
@@ -2206,25 +2508,30 @@
    "stage": 1,
    "what": "The research registrar requests Procedure records for a study and is refused.",
    "steps": [
-    "REQUEST on L: requester did:hospital:002, context AU, purpose Research, scope Procedure. Screenshots CS-06_01_clinician_registrar_vi_failed.png, CS-06_02_clinician_registrar_denied.png"
+    "REQUEST on L: requester Registrar, signed by hand in MetaMask (account Registrar), purpose Research, scope Procedure. Screenshots CS-06_01_clinician_registrar_vi_failed.png, CS-06_02_clinician_registrar_denied.png"
    ],
-   "expected": "DENIED with PURPOSE-MISMATCH. VI fails, because the registrar is not the requester the consent names, and VP fails on the purpose. The matrix records both. Nothing is released and no proof is made.",
+   "expected": "DENIED with REQUESTER-NOT-NAMED. VI fails, because the registrar is not the requester the consent names, and VP fails on the purpose. Under decision D11 (order VI, VA, VL, VT, VP) the first code is REQUESTER-NOT-NAMED, and PURPOSE-MISMATCH stands after it in the list recorded. The matrix records both. Nothing is released and no proof is made.",
    "expected_check": {
     "outcome": "DENIED",
     "failed_checks": [
      "VI",
      "VP"
     ],
-    "state": "ACTIVE"
+    "state": "ACTIVE",
+    "deny_codes": [
+     "REQUESTER-NOT-NAMED",
+     "PURPOSE-MISMATCH"
+    ]
    },
    "deny_code": "REQUESTER-NOT-NAMED",
    "evidence": [
     "screens/CS-06_01_clinician_registrar_vi_failed.png",
     "screens/CS-06_02_clinician_registrar_denied.png",
-    "ledger: STATE_CHECK, DATA_ACCESS DENIED (actor_did did:hospital:002, scope Procedure, purpose Research, failed_checks VI and VP, deny_code PURPOSE-MISMATCH)"
+    "ledger: STATE_CHECK, DATA_ACCESS DENIED (actor_did the did:key of Registrar, scope Procedure, purpose Research, failed_checks VI and VP, deny_code REQUESTER-NOT-NAMED, deny_codes REQUESTER-NOT-NAMED and PURPOSE-MISMATCH)"
    ],
    "runs_in": [
-    "browser"
+    "browser",
+    "by hand"
    ],
    "needs": [
     "CS-03"
@@ -2240,7 +2547,7 @@
    "what": "The transition at eighteen: Layan takes the consent over, and it is re-issued on chain with her as the sole guardian and a threshold of one.",
    "steps": [
     "stage 2, after midnight: Patient screen as did:patient:fe621c76-a591-b7be-5668-b77f00240d82, 'My Consents'. Screenshot CS-07_01_patient_majority_reached.png",
-    "TAKE_OVER L. Screenshot CS-07_02_patient_reissued_on_chain.png",
+    "TAKE_OVER L, by hand: Layan signs the re-issued consent over its commitment in MetaMask (account Layan). Screenshot CS-07_02_patient_reissued_on_chain.png",
     "contract call: the two receipts, checkValid of the old token and of the new token"
    ],
    "expected": "CAPACITY_TRANSITION SUCCESS. The re-issue L2 has the guardian set [Layan], threshold 1, her signature over its commitment, a token and a per-consent address of its own (ONCHAIN_MINT SUCCESS). The token of L is revoked on chain (ONCHAIN_REVOKE SUCCESS), L is REVOKED with successor_id L2, and L2 is ACTIVE. On chain the transition is one mint and one revocation.",
@@ -2282,7 +2589,7 @@
    "stage": 3,
    "what": "The following day Dr Mitchell's request is allowed against the re-issued consent.",
    "steps": [
-    "stage 3: REQUEST on L2: requester did:hospital:001, context AU, purpose Treatment, scope Observation and Medication. Screenshot CS-08_01_clinician_granted_reissued.png"
+    "stage 3: REQUEST on L2: requester Mitchell (by hand, MetaMask account Dr Mitchell), context AU, purpose Treatment, scope Observation and Medication. Screenshot CS-08_01_clinician_granted_reissued.png"
    ],
    "expected": "ALLOW against L2, with the proof verified on chain and Observation and Medication delivered from the copy sealed for L2. The tool also records whether the block date of the request is later than the block date of the transition.",
    "expected_check": {
@@ -2320,7 +2627,7 @@
    "what": "Layan revokes: the revoke is submitted on chain, the consent-bound copies are deleted and their keys destroyed.",
    "steps": [
     "service call, read only, before the revocation: export the sealed copies of L and L2, keep a copy of the record of L2 with its opening, and build one valid proof for a request of did:hospital:001 on L2 that is not submitted (for CS-12)",
-    "PATIENT_REVOKE L2 as did:patient:fe621c76-a591-b7be-5668-b77f00240d82. Screenshots CS-09_01_patient_my_consents_before.png, CS-09_02_patient_revoked_keys_destroyed.png",
+    "PATIENT_REVOKE L2, by hand: Layan signs the revocation request in MetaMask (account Layan). Screenshots CS-09_01_patient_my_consents_before.png, CS-09_02_patient_revoked_keys_destroyed.png",
     "contract call, at once after the revoke is confirmed: the proof kept in the first step is presented to verifyDecision, and the answer is kept for CS-12",
     "service call, read only: revocation_evidence for L2 with the retained copies",
     "contract call: the receipt of the revoke and its ConsentRevoked event"
@@ -2363,14 +2670,14 @@
    "what": "The notification: Dr Mitchell, who received Observation and Medication before and after the transition, is told of the withdrawal.",
    "steps": [
     "service call, read only: notification_check for L2 with the consent it replaced",
-    "browser: Clinician screen for L2 as did:hospital:001, open 'Withdrawal notices for this clinician'. Screenshot CS-10_01_clinician_notice.png"
+    "browser: Clinician screen for L2 as Mitchell, open 'Withdrawal notices for this clinician'. Screenshot CS-10_01_clinician_notice.png"
    ],
-   "expected": "One WITHDRAWAL_NOTIFICATION SENT to did:hospital:001, naming the two releases (one under L, one under L2) and the modules Observation and Medication. The registrar, whose request was denied, is not a recipient. Nobody is missing. The notice says that the data delivered earlier is not recalled.",
+   "expected": "One WITHDRAWAL_NOTIFICATION SENT to Mitchell, naming the two releases (one under L, one under L2) and the modules Observation and Medication. The registrar, whose request was denied, is not a recipient. Nobody is missing. The notice says that the data delivered earlier is not recalled.",
    "expected_check": {
     "outcome": "PASS",
     "notification": true,
     "recipients": [
-     "did:hospital:001"
+     "Mitchell"
     ],
     "releases": 2,
     "missing": []
@@ -2379,7 +2686,7 @@
    "evidence": [
     "screens/CS-10_01_clinician_notice.png",
     "service/CS-10.json",
-    "ledger: WITHDRAWAL_NOTIFICATION SENT (recipient_did did:hospital:001, releases 2, received_under L and L2)"
+    "ledger: WITHDRAWAL_NOTIFICATION SENT (recipient_did the did:key of Mitchell, releases 2, received_under L and L2)"
    ],
    "runs_in": [
     "browser",
@@ -2398,7 +2705,7 @@
    "stage": 3,
    "what": "The request that follows is refused: Dr Mitchell asks again after the revocation.",
    "steps": [
-    "REQUEST on L2: requester did:hospital:001, context AU, purpose Treatment, scope Observation. Screenshots CS-11_01_clinician_revoked_before_request.png, CS-11_02_clinician_denied_revoked.png"
+    "REQUEST on L2: requester Mitchell (by hand, MetaMask account Dr Mitchell), context AU, purpose Treatment, scope Observation. Screenshots CS-11_01_clinician_revoked_before_request.png, CS-11_02_clinician_denied_revoked.png"
    ],
    "expected": "DENIED with REVOKED. Failed check VL only, nothing released.",
    "expected_check": {
@@ -2467,9 +2774,9 @@
    "what": "The auditor's review: the ledger of Layan's consent from issuance to erasure, and the independent verification tool over the whole run.",
    "steps": [
     "AUDIT L, then AUDIT L2. Screenshots CS-13_01_auditor_lifecycle_L.png, CS-13_02_auditor_lifecycle_L2.png, CS-13_03_auditor_ledger.png",
-    "the tool exports the ledger and runs tools/verify_poc.py against the database of the run, with no key"
+    "the tool exports the ledger and runs tools/verify_poc.py against the database of the run, with no key, with --json verification/verify_poc.json"
    ],
-   "expected": "The Auditor screen lists every event of L and of L2 in order. The verification tool finds the receipt of every transaction of the ledger with status 1 and the block of the row, recomputes the commitment of each token that still has its opening and finds it on chain, finds the revocation state of every token equal to the local state, re-verifies each accepted proof from the chain, opens each request tag to the requester of its row, and ends with ALL CHECKS PASSED and exit code 0. For L and L2 it states that the commitment cannot be recomputed after the revocation and compares the revocation state only.",
+   "expected": "The Auditor screen lists every event of L and of L2 in order. The verification tool finds the receipt of every transaction of the ledger with status 1 and the block of the row, recomputes the commitment of each token that still has its opening and finds it on chain, finds the revocation state of every token equal to the local state, re-verifies each accepted proof from the chain, opens each request tag to the requester of its row, and ends with ALL CHECKS PASSED and exit code 0. For L and L2 it states that the commitment cannot be recomputed after the revocation and compares the revocation state only. Every token of the run was also checked at its mint (verification/tokens/), before any revocation deleted its opening, and a token on the contract that E names no consent for fails the closing run.",
    "expected_check": {
     "outcome": "ALL CHECKS PASSED",
     "exit_code": 0
@@ -2482,7 +2789,9 @@
     "verification/verify_poc.txt",
     "ledger/audit_ledger.json",
     "ledger/case_study.json (the rows of L and L2 in order)",
-    "test: tests/test_verify_poc_v4.py"
+    "test: tests/test_verify_poc_v4.py",
+    "verification/verify_poc.json",
+    "verification/tokens/"
    ],
    "runs_in": [
     "browser",

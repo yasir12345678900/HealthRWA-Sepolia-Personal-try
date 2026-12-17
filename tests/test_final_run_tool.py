@@ -10,11 +10,6 @@ from types import SimpleNamespace
 import pytest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-# The nine codes of the submitted Section 6.3.1, which the run tool still holds (tools/final_run.py, NINE) and shows in
-# its summary. The table of decision D11 (services/access_service.DENY_TABLE) replaces them in the build: the scenario
-# list expects the first code of that table, and the tool is adapted to the table in a later package.
-NINE = ("OUT-OF-SCOPE", "PURPOSE-MISMATCH", "CONTEXT-MISMATCH", "PRE-VALIDITY", "POST-VALIDITY", "AWAITING-TRIGGER",
-        "TRANSITION-PENDING", "EXPIRED", "REVOKED")
 CLINICIAN = "did:hospital:001"
 G = ["did:parent:A", "did:parent:B"]
 
@@ -32,7 +27,10 @@ def listed(tool):
 
 
 def _run(tool, listed, folder):
-    return tool.Run(str(folder), listed.about, listed.scenarios, say=lambda line: None)
+    """A run of the tool on `folder`, with the test wallets of its parties created in its private folder."""
+    run = tool.Run(str(folder), listed.about, listed.scenarios, say=lambda line: None)
+    run.parties.load()
+    return run
 
 
 # ---- the scenario list and the order of the run ---------------------------------------------------------------------------
@@ -40,9 +38,10 @@ def _run(tool, listed, folder):
 def test_scenario_list_is_complete_and_every_deny_code_is_one_of_the_table(tool, listed):
     from services import access_service
     ids = [s["id"] for s in listed.scenarios]
-    assert len(ids) == 58 and len(set(ids)) == 58
+    assert len(ids) == 59 and len(set(ids)) == 59
     counts = {c: sum(1 for s in listed.scenarios if s["class"] == c) for c in ("valid", "negative", "adversarial", "case study")}
-    assert counts == {"valid": 9, "negative": 17, "adversarial": 19, "case study": 13}
+    assert counts == {"valid": 9, "negative": 18, "adversarial": 19, "case study": 13}
+    assert dict(counts, total=59) == listed.about["count"]
     for s in listed.scenarios:
         assert s["deny_code"] is None or s["deny_code"] in access_service.DENY_CODES      # the first code of the table (D11)
         assert s["expected_check"].get("outcome") and s["steps"] and s["evidence"] and s["runs_in"]
@@ -50,13 +49,29 @@ def test_scenario_list_is_complete_and_every_deny_code_is_one_of_the_table(tool,
     # the codes a scenario expects as the first code: every code of the five predicates that can stand first, and the
     # two window codes stand second in their scenarios (S6-07 and S6-16 behind NOT-STARTED, S6-08 and S6-17 behind EXPIRED)
     assert reached == {"OUT-OF-SCOPE", "PURPOSE-MISMATCH", "CONTEXT-MISMATCH", "AWAITING-TRIGGER", "TRANSITION-PENDING",
-                       "EXPIRED", "REVOKED", "APPROVAL-PENDING", "IDENTITY-INVALID", "REQUESTER-NOT-NAMED", "NOT-STARTED"}
+                       "EXPIRED", "REVOKED", "APPROVAL-PENDING", "IDENTITY-INVALID", "REQUESTER-NOT-NAMED", "NOT-STARTED",
+                       "TOKEN-PENDING"}
     assert {listed.by_id[s]["deny_code"] for s in ("S5-04", "S5-05", "S5-06", "S6-09")} == {"APPROVAL-PENDING"}
     assert listed.by_id["S5-11"]["deny_code"] == "IDENTITY-INVALID" and listed.by_id["CS-06"]["deny_code"] == "REQUESTER-NOT-NAMED"
     assert listed.by_id["S6-07"]["deny_code"] == listed.by_id["S6-16"]["deny_code"] == "NOT-STARTED"
     assert listed.by_id["S5-06"]["expected_check"]["failed_checks_include"] == ["VA"]    # the re-check of an approval sits in VA
-    # the tool and the header of the list still hold the nine of the submitted section, until the tool is adapted
-    assert set(tool.NINE) == set(NINE) == set(tool.load_scenarios()[0]["deny_codes"]) < set(access_service.DENY_CODES)
+    # the tool and the header of the list hold the one table of decision D11, in its order
+    assert tool.deny_codes() == tuple(listed.about["deny_codes"]) == tuple(access_service.DENY_CODES)
+    # CS-06: a registrar the consent does not name is refused with REQUESTER-NOT-NAMED first, and the expected outcome,
+    # the code and the evidence line agree (D11, order VI, VA, VL, VT, VP)
+    cs06 = listed.by_id["CS-06"]
+    assert cs06["expected_check"]["deny_codes"] == ["REQUESTER-NOT-NAMED", "PURPOSE-MISMATCH"]
+    assert cs06["expected"].startswith("DENIED with REQUESTER-NOT-NAMED") and "deny_code REQUESTER-NOT-NAMED" in cs06["evidence"][-1]
+    assert "PURPOSE-MISMATCH" not in cs06["expected"].split(".")[0]
+    # S5-12, the request in the interval between THRESHOLD-MET and the receipt (decision D9)
+    s512 = listed.by_id["S5-12"]
+    assert (s512["deny_code"], s512["expected_check"]) == ("TOKEN-PENDING", {"outcome": "DENIED", "failed_checks": ["VL"],
+                                                                            "state": "PENDING_TOKEN", "in_the_interval": True})
+    # S5-01 to S5-12 are tabulated for Section 5.5, and S5-08 to S5-10 run as transactions of the Refusals account (D20)
+    table = listed.about["section_5_5"]
+    assert [row["id"] for row in table["rows"]] == [f"S5-{n:02d}" for n in range(1, 13)]
+    assert all(r["runs_as"].startswith("transaction from the Refusals account") for r in table["rows"] if r["id"] in ("S5-08", "S5-09", "S5-10"))
+    assert listed.about["transactions_of_the_run"]["refused_transactions_from_the_refusals_account"] == ["S5-08", "S5-09", "S5-10"]
     with pytest.raises(tool.Stop):
         tool.load_scenarios(os.path.join(ROOT, "tools", "no_such_list.json"))
 
@@ -78,6 +93,10 @@ def test_every_scenario_has_its_place_in_the_run_and_every_step_a_function(tool,
     assert first.index("S7-10") < first.index("S6-02", first.index("S7-10")) < len(first) - 1 - first[::-1].index("S7-10")
     assert first.index("S6-20") > max(first.index(s) for s in ("S6-01", "S7-01", "S6-03", "S6-06", "S7-04", "S7-07", "S7-09", "S5-09", "S5-10"))
     assert first.index("S6-19") > first.index("S6-20") and first.index("S5-11") > first.index("S5-03")
+    # S5-12 stands between the two parts of S5-01 (the request in the interval before the receipt), and Stage 3 of the
+    # case study (CS-04) between Mr Faisal's approval (CS-02) and Mrs Huda's (CS-03), as decisions D9 and D21 ask
+    assert first.index("S5-01") < first.index("S5-12") < len(first) - 1 - first[::-1].index("S5-01")
+    assert first.index("CS-02") < first.index("CS-04") < first.index("CS-03") < first.index("CS-05")
 
 
 def test_every_screenshot_of_the_list_is_taken_by_the_tool(listed):
@@ -146,14 +165,14 @@ def test_failed_scenario_does_not_hide_the_others_in_the_run_or_in_the_summary(t
     # the summary holds every scenario of the list: the four that ran, and the others as NOT RUN
     with open(tmp_path / "summary" / "summary.json") as f:
         summary = json.load(f)
-    assert summary["counts"] == {"PASS": 2, "FAIL": 0, "ERROR": 1, "NOT RUN": 55} and len(summary["rows"]) == 58
+    assert summary["counts"] == {"PASS": 2, "FAIL": 0, "ERROR": 1, "NOT RUN": 56} and len(summary["rows"]) == 59
     row = {r["scenario"]: r for r in summary["rows"]}
     assert (row["S6-03"]["expected deny code"], row["S6-03"]["observed deny code"], row["S6-03"]["result"]) == ("OUT-OF-SCOPE", "OUT-OF-SCOPE", "PASS")
     assert row["S6-04"]["result"] == "ERROR" and "the page did not answer" in row["S6-04"]["remark"]
     assert row["S7-01"]["result"] == "NOT RUN" and row["S7-01"]["remark"] == "not reached in this run"
     text = open(tmp_path / "summary" / "summary.md").read()
-    assert "58 scenarios: 2 PASS, 0 FAIL, 1 ERROR, 55 NOT RUN." in text and "| S6-05 | negative |" in text
-    assert open(tmp_path / "summary" / "summary.csv").read().count("\n") == 59
+    assert "59 scenarios: 2 PASS, 0 FAIL, 1 ERROR, 56 NOT RUN." in text and "| S6-05 | negative |" in text
+    assert open(tmp_path / "summary" / "summary.csv").read().count("\n") == 60
     # a second start continues: what passed is not run again, and the failed scenario is tried again
     again = _run(tool, listed, tmp_path)
     again.ledger = lambda: []
@@ -164,41 +183,63 @@ def test_failed_scenario_does_not_hide_the_others_in_the_run_or_in_the_summary(t
     assert again.state["results"]["S6-03"]["result"] == "PASS" and again.state["results"]["S6-04"]["result"] == "PASS"
 
 
-def test_failed_mint_is_submitted_once_more_and_a_second_failure_is_an_error(tool, listed, tmp_path):
+def test_failed_mint_is_submitted_once_more_after_the_lookup_and_a_second_failure_is_an_error(tool, listed, tmp_path):
+    """Decisions D9 and ADD2: a failed or missing receipt is submitted once more from the Guardian screen, where the
+    application asks the chain for the token of the commitment first (ONCHAIN_LOOKUP); the scenario checks that the
+    lookup stands between the failure and the mint that follows, and the token is then checked at its mint."""
     run = _run(tool, listed, tmp_path)
     run.current = "S5-01"
     run.state["consents"]["K22"] = "c-1"
-    clicked, ledger = [], []
-    row = lambda result, **more: dict({"action": "ONCHAIN_MINT", "result": result, "consent_id": "c-1", "tx_hash": None,
-                                       "block_number": None, "metadata": {"error": "the node did not answer"}}, **more)
+    clicked, ledger, checked = [], [], []
+    row = lambda action, result, **more: dict({"event_id": f"e{len(ledger) + 1}", "action": action, "result": result,
+                                               "consent_id": "c-1", "tx_hash": None, "block_number": None,
+                                               "metadata": {"error": "the node did not answer"}}, **more)
 
-    def anchor_again(consent_id):                                     # the click starts the anchoring job again
+    def anchor_again(consent_id):                                     # the lookup finds nothing, and the mint is sent again
         clicked.append(consent_id)
-        ledger.append(row("SUCCESS", tx_hash="0x" + "cd" * 32, block_number=7, metadata={"token_id": 3}))
+        ledger.append(row("ONCHAIN_LOOKUP", "NOT_FOUND", metadata={"before": "resubmission"}))
+        ledger.append(row("ONCHAIN_MINT", "SUCCESS", tx_hash="0x" + "cd" * 32, block_number=7, metadata={"token_id": 3}))
     run.screens = SimpleNamespace(anchor_again=anchor_again)
-    run.rows = lambda consent_id, action=None, result=None: [e for e in ledger if result is None or e["result"] == result]
-    ledger.append(row("FAILED"))
+    run.rows = lambda consent_id, action=None, result=None: [e for e in ledger if (action is None or e["action"] == action)
+                                                            and (result is None or e["result"] == result)]
+    run.mint_done = lambda key, consent_id, mint, predecessor=None: checked.append((key, mint["tx_hash"]))
+    ledger.append(row("ONCHAIN_MINT", "FAILED"))
     done = run.anchored("K22")
     assert clicked == ["c-1"] and done["result"] == "SUCCESS" and run.token_of("K22") == 3
+    assert checked == [("K22", "0x" + "cd" * 32)]                     # the token is checked at its mint (decision D25)
     assert run.state["results"]["S5-01"]["transactions"] == ["0x" + "cd" * 32] and run.state["results"]["S5-01"]["blocks"] == [7]
+    observed = run.state["observed"]["S5-01"]
+    assert observed["onchain_lookup"] == "NOT_FOUND" and list(observed["checks"].values()) == [True]
+    # a resubmission that no lookup preceded is a failed check of the scenario
+    ledger[:] = [row("ONCHAIN_MINT", "FAILED")]
+    run.screens = SimpleNamespace(anchor_again=lambda consent_id: ledger.append(
+        row("ONCHAIN_MINT", "SUCCESS", tx_hash="0x" + "ef" * 32, block_number=8, metadata={"token_id": 3})))
+    run.state["observed"].clear()
+    run.anchored("K22")
+    assert list(run.state["observed"]["S5-01"]["checks"].values()) == [False]
     # a mint that fails again after the second submission is an error of the scenario, with the reason of the ledger
-    ledger[:] = [row("FAILED")]
-    run.screens = SimpleNamespace(anchor_again=lambda consent_id: ledger.append(row("FAILED")))
+    ledger[:] = [row("ONCHAIN_MINT", "FAILED")]
+    run.screens = SimpleNamespace(anchor_again=lambda consent_id: ledger.append(row("ONCHAIN_MINT", "FAILED")))
     with pytest.raises(RuntimeError) as failure:
         run.anchored("K22")
     assert str(failure.value) == "the mint of K22 failed twice: the node did not answer"
     # the row of a re-issue holds the token as "SBT-<n>": both forms are read
-    ledger[:] = [row("SUCCESS", metadata={"token_id": "SBT-14"})]
+    ledger[:] = [row("ONCHAIN_MINT", "SUCCESS", metadata={"token_id": "SBT-14"})]
     assert run.token_of("K22") == 14
 
 
-def test_summary_shows_a_deny_code_only_when_it_is_one_of_the_nine(tool, listed):
-    results = {"S5-04": {"result": "FAIL", "observed": {"outcome": "DENIED", "deny_code": "APPROVAL-PENDING", "failed_checks": ["VA", "VL"]},
-                         "differences": ["deny code: observed 'APPROVAL-PENDING', expected None"], "consents": ["6c2f5410-b128"],
-                         "transactions": ["0x" + "ab" * 32], "blocks": [12], "evidence": ["screens/S5-04_04_clinician_denied.png"]}}
-    row = [r for r in tool.summary_rows(listed.scenarios, results) if r["scenario"] == "S5-04"][0]
-    assert row["observed deny code"] == "" and row["observed failed checks"] == "VA, VL" and row["result"] == "FAIL"
+def test_summary_shows_an_observed_deny_code_of_the_table_of_decision_d11(tool, listed):
+    from services import access_service
+    results = {"S5-04": {"result": "PASS", "observed": {"outcome": "DENIED", "deny_code": "APPROVAL-PENDING", "failed_checks": ["VA", "VL"]},
+                         "differences": [], "consents": ["6c2f5410-b128"],
+                         "transactions": ["0x" + "ab" * 32], "blocks": [12], "evidence": ["screens/S5-04_04_clinician_denied.png"]},
+               "S5-12": {"result": "FAIL", "observed": {"outcome": "DENIED", "deny_code": "NO-SUCH-CODE", "failed_checks": ["VL"]}}}
+    rows = {r["scenario"]: r for r in tool.summary_rows(listed.scenarios, results)}
+    row = rows["S5-04"]
+    assert row["observed deny code"] == "APPROVAL-PENDING" in access_service.DENY_CODES
+    assert row["observed failed checks"] == "VA, VL" and row["result"] == "PASS"
     assert row["consent"] == "6c2f5410" and row["transactions"] == "0xababababab..." and row["blocks"] == "12"
+    assert rows["S5-12"]["observed deny code"] == "" and rows["S5-12"]["expected deny code"] == "TOKEN-PENDING"
     assert set(row) == set(tool.SUMMARY_COLUMNS)
 
 
@@ -248,11 +289,56 @@ def test_each_missing_setting_stops_the_tool_with_a_plain_sentence(tool, monkeyp
         tool.main([])
     assert str(stopped.value) == "PRIVATE_KEY is not a usable key."
     monkeypatch.setenv("PRIVATE_KEY", full["PRIVATE_KEY"])
+    refusals = "0x" + "66" * 32                                       # a test key of the Refusals account, typed in the shell
+    monkeypatch.setenv(tool.REFUSALS_ENV, refusals)
     with pytest.raises(tool.Stop) as stopped:
         tool.main([])
     assert str(stopped.value).startswith("The chain could not be reached at RPC_URL")
     assert full["PRIVATE_KEY"] not in str(stopped.value) and not (tmp_path / "run").exists()
-    assert os.environ.get("PRIVATE_KEY") is None                      # the tool itself keeps no key
+    assert os.environ.get("PRIVATE_KEY") is None                      # the tool itself keeps no key of the owner
+    assert os.environ.get(tool.REFUSALS_ENV) is None                  # and the key of the Refusals account leaves the environment
+    assert refusals not in str(stopped.value)
+
+
+def test_real_run_refuses_to_start_without_the_refusals_key_and_never_shows_it(tool, monkeypatch, tmp_path, capsys):
+    """Decision D20: the run does not start without the key of the Refusals account, which is typed by hand (the
+    variable of the shell, or a prompt that does not show it) and is never read from a file of the repository. A
+    rehearsal needs none: a test wallet stands in for the account."""
+    full = {"RPC_URL": "http://127.0.0.1:1", "CONTRACT_V4_ADDRESS": "0x" + "11" * 20, "VERIFIER_ADDRESS": "0x" + "22" * 20,
+            "POSEIDON_ADDRESS": "0x" + "33" * 20, "GROTH16_VERIFIER_ADDRESS": "0x" + "44" * 20, "PRIVATE_KEY": "0x" + "55" * 32,
+            "FINAL_RUN_OUT": str(tmp_path / "run")}
+    for name, value in full.items():
+        monkeypatch.setenv(name, value)
+    monkeypatch.delenv(tool.REFUSALS_ENV, raising=False)
+    with pytest.raises(tool.Stop) as stopped:                         # no key, and no terminal to ask in
+        tool.main([])
+    assert str(stopped.value).startswith("The run does not start without the key of the Refusals account (decision D20)")
+    assert not (tmp_path / "run").exists() and os.environ.get("PRIVATE_KEY") == full["PRIVATE_KEY"]   # nothing was started
+    # the prompt of a terminal does not show the key, and a key that is not a key is refused without being printed
+    asked = []
+    monkeypatch.setattr(tool.getpass, "getpass", lambda prompt: asked.append(prompt) or "0x" + "77" * 32)
+    account = tool.refusals_key(None, rehearsal=False, interactive=True)
+    assert asked == ["Key of the Refusals account (not shown): "] and account.address.startswith("0x")
+    with pytest.raises(tool.Stop) as stopped:
+        tool.refusals_key("not a key at all", rehearsal=False)
+    assert str(stopped.value) == "The key of the Refusals account is not a usable key." and "not a key at all" not in capsys.readouterr().out
+    assert tool.refusals_key(None, rehearsal=True) is None
+    # a key that a settings file gives is refused: the key is never kept in a file of the repository
+    monkeypatch.setenv(tool.REFUSALS_ENV, "0x" + "88" * 32)
+    assert tool.settings_without_refusals_key(lambda: None) == "0x" + "88" * 32 and os.environ.get(tool.REFUSALS_ENV) is None
+    with pytest.raises(tool.Stop) as stopped:                         # stands for a .env file that holds the key
+        tool.settings_without_refusals_key(lambda: os.environ.__setitem__(tool.REFUSALS_ENV, "0x" + "99" * 32))
+    assert str(stopped.value).startswith(f"{tool.REFUSALS_ENV} is in a settings file")
+    assert os.environ.get(tool.REFUSALS_ENV) is None and "99" * 32 not in str(stopped.value)
+
+
+def test_rehearsal_is_allowed_on_a_local_test_chain_only(tool):
+    """Decision D4: test wallets of the tool sign in place of MetaMask only in tests and in an explicit rehearsal on a
+    local test chain, never on Sepolia and never through an endpoint of another machine."""
+    assert tool.rehearsal_allowed(31337, "http://127.0.0.1:8545") and tool.rehearsal_allowed(1337, "http://localhost:7545")
+    assert not tool.rehearsal_allowed(tool.SEPOLIA, "http://127.0.0.1:8545")
+    assert not tool.rehearsal_allowed(31337, "https://node.example.org/v3/k")
+    assert not tool.rehearsal_allowed(1, "http://127.0.0.1:8545") and not tool.rehearsal_allowed(31337, None)
 
 
 def test_preflight_names_a_missing_or_unreadable_block_of_the_token_deployment(tool, monkeypatch):
@@ -277,7 +363,8 @@ def test_child_process_of_the_test_suite_knows_neither_the_database_nor_the_chai
            "RPC_URL": "https://node", "CONTRACT_ADDRESS": "0x1", "CONTRACT_V4_ADDRESS": "0x2", "VERIFIER_ADDRESS": "0x3",
            "POSEIDON_ADDRESS": "0x4", "GROTH16_VERIFIER_ADDRESS": "0x5", "CONTRACT_V4_DEPLOY_BLOCK": "9", "CHAIN_ID": "11155111",
            "HALAH_STATUS_LIST_PATH": "/run/app/credential_status.json", "HALAH_VAULT_PATH": ":memory:", "HALAH_KEYSTORE_PATH": ":memory:",
-           "FINAL_RUN_OUT": "/run"}
+           "FINAL_RUN_OUT": "/run", "HALAH_CREDENTIALS_PATH": "/run/app/credentials/run_credentials.json",
+           "FINAL_RUN_REFUSALS_KEY": "0xkey2"}
     assert tool.child_environment(env) == {"PATH": "/usr/bin", "HOME": "/root"}
     assert env["PRIVATE_KEY"] == "0xkey"                              # the environment given is not changed
 
@@ -478,7 +565,8 @@ class _Screens:
     def row(self, consent_id, action, result, actor="did:hospital:001", scope=None, purpose=None, **metadata):
         self.rows.append({"event_id": f"e{len(self.rows) + 1}", "consent_id": consent_id, "action": action, "result": result,
                           "actor_did": actor, "scope": scope, "purpose": purpose, "metadata": metadata, "tx_hash": metadata.get("tx"),
-                          "block_number": metadata.get("block")})
+                          "block_number": metadata.get("block"),
+                          "timestamp": (datetime(2026, 11, 17, 10, 0, 0) + timedelta(seconds=len(self.rows))).isoformat()})
 
     def shot(self, name):
         if name:
@@ -496,9 +584,10 @@ class _Screens:
         self.done("create")
         return consent_id
 
-    def approve(self, consent_id, guardian, shot=None):
+    def approve(self, consent_id, guardian, shot=None, signature=None, shot_request=None):
         self.row(consent_id, "SIGN_CONSENT", "SUCCESS", actor=guardian)
         if len([e for e in self.rows if e["consent_id"] == consent_id and e["action"] == "SIGN_CONSENT"]) == 2:
+            self.row(consent_id, "MINT_SBT", "SUCCESS", actor="Blockchain", token_id=f"SBT-LOCAL-{consent_id[:8]}")
             self.row(consent_id, "ONCHAIN_MINT", "SUCCESS", actor="Blockchain", token_id=7, tx="0x" + "aa" * 32, block=9)
         self.done("approve")
 
@@ -532,6 +621,8 @@ def _continued(tool, listed, folder, rows, **screens):
     run.ledger = lambda: list(rows)
     run.trusted = lambda: {"time": datetime(2026, 11, 17, 10, 0, 0), "unix": 1794909600, "source": "block-timestamp"}
     run.screens = _Screens(rows, str(folder / "screens"), **screens)
+    run.w3 = None                                                     # no chain: the stand-in mints have no receipt
+    run.verify_at_mint = lambda key, consent_id, row, receipt, name: True   # stands for the check of the token at its mint
     return run
 
 
@@ -644,6 +735,7 @@ def test_closing_makes_the_verification_again_when_the_ledger_has_grown_since_th
             return 0, text
         run.verify_poc = verify_poc
         run.export_chain = lambda ledger: []
+        run.check_mints = run.measure_submit_confirmation = run.measure_gas = lambda *a: None   # no chain in this test
         run.write_readme = lambda *a, **kw: None
         return run
     run = start()
@@ -683,6 +775,7 @@ def _closing(tool, listed, folder, rows, suite="467 passed, 4 skipped, 7 warning
                                     screenshot=lambda **kw: None)
     run.verify_poc = lambda: (0, "RESULT: ALL CHECKS PASSED\n")
     run.export_chain = lambda ledger: []
+    run.check_mints = run.measure_submit_confirmation = run.measure_gas = lambda *a: None   # no chain in these tests
     run.run_tests = lambda: (suite, {})
     run.chain_id, run.sepolia = 5, False
     run.token, run.verifier = SimpleNamespace(address="0x" + "11" * 20), SimpleNamespace(address="0x" + "22" * 20)
@@ -773,7 +866,7 @@ def test_preflight_stops_without_eth_tester_and_when_node_cannot_load_snarkjs(to
     assert asked == [(["node", "-e", "require('snarkjs')"], os.path.join(ROOT, "zk"))]
     found = tool.versions()
     assert list(found) == ["streamlit", "web3", "playwright", "eth-tester", "node"] and found["node"] == "v20.11.0"
-    assert found["streamlit"] == importlib.metadata.version("streamlit") and tool.MADE_WITH_STREAMLIT == "1.67.0"
+    assert found["streamlit"] == importlib.metadata.version("streamlit") and tool.MADE_WITH_STREAMLIT == "1.68.0"
     # node cannot load snarkjs: the three files of the circuit are there, and still no proof could be made
     monkeypatch.setattr(tool.subprocess, "run", node(1))
     with pytest.raises(tool.Stop) as stopped:
@@ -799,7 +892,7 @@ def test_preflight_stops_without_eth_tester_and_when_node_cannot_load_snarkjs(to
     monkeypatch.setitem(sys.modules, "eth_tester", SimpleNamespace())
     monkeypatch.setattr(tool, "check_machine", lambda: (_ for _ in ()).throw(tool.Stop("the machine was checked")))
     said = []
-    monkeypatch.setattr(tool, "versions", lambda: said.append("versions") or {"streamlit": "1.67.0", "node": "v20.11.0"})
+    monkeypatch.setattr(tool, "versions", lambda: said.append("versions") or {"streamlit": "1.68.0", "node": "v20.11.0"})
     with pytest.raises(tool.Stop, match="the machine was checked"):
         tool.preflight(run, "0x" + "22" * 20, 1)
     assert said == ["versions"]
@@ -822,8 +915,8 @@ def test_multiselect_of_another_streamlit_stops_the_run_and_names_the_version(to
     monkeypatch.setattr(tool, "versions", lambda: {"streamlit": "1.70.2"})
     with pytest.raises(tool.Stop) as stopped:
         run.check_screens()
-    assert str(stopped.value) == ("The multiselect of Streamlit 1.70.2 is not the one this tool drives (made with 1.67.0): "
-                                  "pip install streamlit==1.67.0.")
+    assert str(stopped.value) == ("The multiselect of Streamlit 1.70.2 is not the one this tool drives (made with 1.68.0): "
+                                  "pip install streamlit==1.68.0.")
     screens.p = page(1)
     run.check_screens()                                               # the multiselect of the rehearsal: the run goes on
 
@@ -892,7 +985,8 @@ def test_build_of_this_repository_covers_the_files_the_application_and_the_tool_
     for name in ("app.py", "halah_theme.py", "services/request_service.py", "services/revocation_service.py", "blockchain/deploy_v4.py",
                  "blockchain/abi/ConsentSBTv4.json", "blockchain/abi/HalahDecisionVerifier.json", "database/consent_db.py", "models/consent.py",
                  "zk/prove_decision.js", "data/credentials/demo_credentials.json", "tools/final_run.py", "tools/final_run_screens.py",
-                 "tools/final_run_scenarios.json", "tools/verify_poc.py"):
+                 "tools/final_run_scenarios.json", "tools/verify_poc.py", "tools/issue_demo_credentials.py",
+                 "tools/measure_local_timing.py", "tools/submit_confirmation.py", "tools/measure_gas_depth.py", "tools/linkage_rate.py"):
         assert name in build["files"], name
     assert not [name for name in build["files"] if "__pycache__" in name or name.startswith(("tests/", "zk/build", "zk/node_modules", "evidence/"))]
 
@@ -915,14 +1009,17 @@ def test_summary_names_the_reason_of_a_refusal_in_the_decision_columns(tool, lis
     assert row["S7-09"]["observed decision"] == "REJECTED (proof is not valid)" != row["S7-09"]["expected decision"]
     assert row["S7-02"]["expected decision"] == row["S7-02"]["observed decision"] == "NO PROOF (WINDOW)"
     assert row["S6-13"]["expected decision"] == row["S6-13"]["observed decision"] == "REFUSED (GUARDIAN-AFTER-MAJORITY; on the re-issue: FORMER-GUARDIAN)"
-    assert row["S5-08"]["expected decision"] == "REFUSED (Ownable: caller is not the owner)" and row["S5-10"]["expected decision"] == "REFUSED (Soulbound Token)"
+    # S5-08 to S5-10 are transactions of the Refusals account (decision D20): S5-10 is a transfer attempted by that account
+    assert row["S5-08"]["expected decision"] == "REFUSED (Ownable: caller is not the owner)"
+    assert row["S5-10"]["expected decision"] == "REFUSED (ERC721: caller is not token owner or approved)"
+    assert listed.by_id["S5-10"]["expected_check"]["holder_reason"] == "Soulbound Token"      # the holder's refusal stays a call
     assert row["S5-11"]["expected decision"] == "REFUSED (CREDENTIAL_REVOKED)" and row["CS-12"]["expected decision"] == "REJECTED (new proof: NO PROOF)"
-    # a request that is denied keeps its plain decision: its code has its own column, which holds one of the nine or nothing
+    # a request that is denied keeps its plain decision: its code has its own column, which holds a code of the table or nothing
     assert (row["S6-03"]["expected decision"], row["S6-03"]["observed decision"], row["S6-03"]["observed deny code"]) == ("DENIED", "DENIED", "OUT-OF-SCOPE")
     from services import access_service
-    # the expected code is the first code of the table (decision D11); the summary of the tool, until it is adapted,
-    # shows an observed code only when it is one of the nine
-    assert all(r["expected deny code"] in access_service.DENY_CODES + ("",) and r["observed deny code"] in NINE + ("",) for r in row.values())
+    # the expected code and the observed code are codes of the one table of decision D11
+    assert all(r["expected deny code"] in access_service.DENY_CODES + ("",) and r["observed deny code"] in access_service.DENY_CODES + ("",)
+               for r in row.values())
     assert row["S7-01"]["observed decision"] == "" and row["S6-01"]["expected decision"] == "GRANTED"
     # every scenario that expects a reason which is not a deny code shows it
     reasoned = [s["id"] for s in listed.scenarios if any(k in s["expected_check"] for k in ("reason_text", "failed_predicates", "reason", "approval_reason", "new_proof"))]

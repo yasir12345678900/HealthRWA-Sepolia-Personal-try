@@ -8,6 +8,8 @@ one evidence folder.
                                                "the following day", is then recorded as failed
     python3 tools/final_run.py --accept-build-change   continues a run although the files of the build have changed
                                                since its first start. README.md of the folder names the difference
+    python3 tools/final_run.py --rehearsal     a rehearsal on a local test chain: test wallets of the tool sign in place
+                                               of the MetaMask accounts of Layan's case. Refused on any other chain
     FINAL_RUN_OUT=<folder>  or  --out <folder>  names the evidence folder (default: evidence/final_run_<date>_<network>)
 
 Nothing is typed that the configuration holds. The tool reads RPC_URL, CONTRACT_V4_ADDRESS, VERIFIER_ADDRESS,
@@ -16,11 +18,36 @@ as the application does, and stops with one plain sentence when something is mis
 the application on a new database inside the evidence folder, drives it in a browser (Playwright), and reads what
 each step did from the audit ledger of that database, from the receipts and from the answers of the calls.
 
-The application holds the key and sends every transaction of the run. The tool sends none: it reads the chain, and
-the attacks on the deployed contracts are made as calls (eth_call), which return the refusal and send nothing. The
-scenarios that have no screen are run with the functions of the same build, on copies of the records and with a
-ledger of the tool. The tool writes to one store of the application only: the credential status list, in the step
-of scenario S5-11 where the issuer revokes one demonstration credential.
+The accounts (decisions D3, D4 and D20). The owner of the contracts (PRIVATE_KEY) is the application's account only:
+the application holds it and sends the mints, the revokes and the verifications, and the tool takes it out of its own
+environment. Every party that signs has a wallet, and the guardians, the clinicians and the attesting clinicians are
+did:key identifiers made from the keys of those wallets. The parties of the scenario consents sign with test wallets
+that the tool creates and holds outside the application, in the folder private/ of the run, which its own .gitignore
+covers; the evidence names them by address and did:key only (parties.json). The parties of Layan's case (Mr Faisal,
+Mrs Huda, the uncle, Dr Mitchell, the research registrar and Layan) sign by hand in MetaMask: at each of their steps the
+tool says which screen and which account to use, waits until the application has recorded the step, and takes its own
+screenshots before and after. At the first start the tool asks for the did:key of each of their accounts (the sidebar
+'Wallet identifier (did:key)' of the application shows it) and checks it against the public address of the account in
+the scenario list, then issues the credentials of the run to the did:key identifiers, with the dates of birth that make
+the transition at majority fall inside the run (tools/issue_demo_credentials.py, wallet_credentials). The refused
+transactions of S5-08, S5-09 and S5-10 are sent from the Refusals account, a second funded account whose key is typed
+by hand when the run starts: in the variable FINAL_RUN_REFUSALS_KEY of the shell, or at a prompt that does not show it.
+It is never read from a file of the repository, never printed and never written to the evidence, and the run does not
+start without it. In a rehearsal (--rehearsal, on a local test chain only) test wallets of the tool stand in for the
+MetaMask accounts and for the Refusals account, and README.md of the evidence says so on its first lines.
+
+The application holds the owner key and sends every transaction of the issuance, the revocations and the
+verifications. The tool sends the refused transactions of the Refusals account and nothing else; the other attacks on
+the deployed contracts are made as calls (eth_call), which return the refusal and send nothing. The scenarios that
+have no screen are run with the functions of the same build, on copies of the records and with a ledger of the tool.
+The tool writes to two stores of the application only: the credential store of the run, once at stage 1 as the issuer
+issues the credentials, and the credential status list, in the step of scenario S5-11 where the issuer revokes one
+credential.
+
+Each token is checked right after its confirmed mint, before any revocation can delete the opening: c recomputed from
+the opening held in E against the commitment on the token, the approvals verified over it and the receipt against its
+ONCHAIN_MINT row (tools/verify_poc.verify_token, decisions D25 and K_token_not_in_E). A token that does not pass is a
+failed check of its scenario and of the run.
 
 The scenario list is tools/final_run_scenarios.json: for each scenario its class, its steps, the expected decision
 and deny code, and its evidence. A scenario passes when what was observed equals what the list expects. A scenario
@@ -28,8 +55,9 @@ that fails or cannot be carried out is recorded with its reason, and the run goe
 
 A run that is started again on the same folder is continued. What passed is not run again, and a scenario that broke
 off is tried again: the tool reads the ledger first, and a step that the earlier attempt made and recorded (a request,
-an approval, an attestation, a revocation, a take-over) is not made a second time. The remark column of the summary
-says so. A screenshot keeps the name of its step only when the ledger shows the outcome that the step expects.
+an approval, an attestation, a revocation, a take-over, a refused transaction) is not made a second time. The remark
+column of the summary says so. A screenshot keeps the name of its step only when the ledger shows the outcome that the
+step expects.
 
 One run is the work of one build. At its first start the tool notes the commit and a checksum of the files that the
 application and the tool execute (run_state.json, "build"), and it compares them at every later start and at the
@@ -37,19 +65,23 @@ closing. The application reads its files again at every new browser session, so 
 repository until the run is closed. A later start on changed files stops and names them.
 
 The exit code is 0 when no scenario failed or broke off and, when the start made the closing evidence, the automated
-test suite passed and every decision of the ledger was taken at the block timestamp. Otherwise it is 1, and the last
-lines say why.
+test suite passed, every decision of the ledger was taken at the block timestamp, every token passed its check at its
+mint, the submit-to-confirmation times and the gas of the run were measured and checked. Otherwise it is 1, and the
+last lines say why.
 
 Stages. Stage 1 runs on the day of the run. Stage 2 needs the midnight after it, because two consents pass to the
 patient's own authority on that day. Stage 3 needs the following day. On Sepolia the tool is started once for each
 stage, with the same folder. On a chain whose time can be moved (a local test chain) the three stages run in one go.
 
-The evidence folder: README.md, preflight, summary/, screens/, ledger/, service/, chain/, links, verification/,
-tests/, timings/ and app/ (the stores of the run, which are not evidence to publish).
+The evidence folder: README.md, preflight, parties.json, summary/, screens/, ledger/, service/, chain/, links,
+verification/, tests/, timings/, and app/ and private/ (the stores of the run and the keys of the test wallets, which
+are not evidence to publish).
 """
 import argparse
+import contextlib
 import copy
 import csv
+import getpass
 import hashlib
 import importlib.metadata
 import json
@@ -77,8 +109,6 @@ from services.safe_text import csv_row, redact
 
 SCENARIO_FILE = os.path.join(REPO, "tools", "final_run_scenarios.json")
 SEPOLIA = 11155111
-NINE = ("OUT-OF-SCOPE", "PURPOSE-MISMATCH", "CONTEXT-MISMATCH", "PRE-VALIDITY", "POST-VALIDITY", "AWAITING-TRIGGER",
-        "TRANSITION-PENDING", "EXPIRED", "REVOKED")
 PASS, FAIL, ERROR, NOT_RUN = "PASS", "FAIL", "ERROR", "NOT RUN"
 # The settings the run needs, with what to do when one is missing.
 SETTINGS = {
@@ -89,25 +119,50 @@ SETTINGS = {
     "GROTH16_VERIFIER_ADDRESS": "the address of the Groth16 verifier (python3 -m blockchain.deploy_v4 writes it)",
     "PRIVATE_KEY": "the key of the wallet that owns ConsentSBTv4, which the application signs with",
 }
+# The key of the Refusals account (decision D20): typed by hand in the shell of the run, never kept in a file.
+REFUSALS_ENV = "FINAL_RUN_REFUSALS_KEY"
 # What a child process must not inherit: the test suite must not write into the database of the run or reach the chain.
 RUN_SETTINGS = ("FINAL_RUN_OUT", "HALAH_DB_PATH", "HALAH_STATUS_LIST_PATH", "HALAH_VAULT_PATH", "HALAH_KEYSTORE_PATH", "PRIVATE_KEY", "RPC_URL",
                 "CONTRACT_ADDRESS", "CONTRACT_V4_ADDRESS", "VERIFIER_ADDRESS", "POSEIDON_ADDRESS", "GROTH16_VERIFIER_ADDRESS",
-                "CONTRACT_V4_DEPLOY_BLOCK", "CHAIN_ID")
+                "CONTRACT_V4_DEPLOY_BLOCK", "CHAIN_ID", "HALAH_CREDENTIALS_PATH", REFUSALS_ENV)
 # Gas of one whole run, rounded up: 11 mints, 5 revocations and 8 verifications at the gas read on a local chain.
 ESTIMATED_GAS = 15_000_000
+# A refused transaction of the Refusals account is sent with this gas limit, so that no estimate (which the node refuses
+# for a call that reverts) is needed; the three of them are paid from that account.
+REFUSAL_GAS = 300_000
+REFUSALS_SENT = 3
+# The labels of the parties in the scenario list (about.identities), which the run maps to the did:key of each wallet.
 CLINICIAN, REGISTRAR = "did:hospital:001", "did:hospital:002"
+NO_CREDENTIAL = "did:hospital:999"           # a clinician wallet whose did:key holds no credential (S5-11)
+TEST_WALLET = "a test wallet of the run tool"
+ZERO_ADDRESS = "0x" + "00" * 20
+# The chains on which a rehearsal may run: local test chains whose endpoint is on this machine (decision D4: the test
+# wallets of the tool sign in place of MetaMask in tests and in an explicit rehearsal on such a chain, never in the run).
+LOCAL_CHAINS = (1337, 31337, 131277322940537)
+LOCAL_HOSTS = ("127.0.0.1", "localhost", "::1")
+HAND_WAIT = 3600            # seconds the tool waits for a step made by hand
 FIELD_FORMAT = "%Y-%m-%d %H:%M:%S"
 START_MARGIN = 60          # a consent starts this many seconds before the time of the chain at its creation
 MIN_BEFORE_MIDNIGHT = 90   # minutes that stage 1 needs before the midnight on which the transitions fall due
-# The Streamlit whose widgets the screen actions of tools/final_run_screens.py were written for and rehearsed with.
-MADE_WITH_STREAMLIT = "1.67.0"
+# The Streamlit whose widgets the screen actions of tools/final_run_screens.py were written for and rehearsed with: the
+# release requirements.txt pins, whose st.components.v2 the wallet signing step of the application needs (decision ADD1).
+MADE_WITH_STREAMLIT = "1.68.0"
 SNARKJS = "snarkjs@0.7.4"  # as zk/build_decision.sh installs it
 PACKAGES = ("streamlit", "web3", "playwright", "eth-tester")
 # The files that the application and the tool execute: one run is the work of one build of them.
 BUILD_FILES = ("app.py", "halah_theme.py", "services", "blockchain", "database", "models", "zk/prove_decision.js",
                "zk/verify_decision.js", "zk/prove.js", "zk/verify.js", "zk/poseidon_cli.js", "data/credentials/demo_credentials.json",
-               "tools/final_run.py", "tools/final_run_screens.py", "tools/final_run_scenarios.json", "tools/verify_poc.py")
+               "tools/final_run.py", "tools/final_run_screens.py", "tools/final_run_scenarios.json", "tools/verify_poc.py",
+               "tools/issue_demo_credentials.py", "tools/measure_local_timing.py", "tools/submit_confirmation.py",
+               "tools/measure_gas_depth.py", "tools/linkage_rate.py")
 BUILD_SUFFIXES = (".py", ".json")          # of the files in the folders above: the code and the compiled contracts
+
+
+def deny_codes():
+    """The codes of the table of decision D11 (services/access_service.DENY_CODES): the scenario list expects one of
+    them, and the summary shows an observed code that is one of them."""
+    from services import access_service
+    return tuple(access_service.DENY_CODES)
 
 
 class Stop(Exception):
@@ -279,7 +334,7 @@ def summary_rows(scenarios, results, tests=None):
             "expected decision": decision_words(s.get("expected_check") or {}),
             "expected deny code": s.get("deny_code") or "",
             "observed decision": decision_words(observed),
-            "observed deny code": observed.get("deny_code") if observed.get("deny_code") in NINE else "",
+            "observed deny code": observed.get("deny_code") if observed.get("deny_code") in deny_codes() else "",
             "observed failed checks": ", ".join(failed) if isinstance(failed, list) else "",
             "result": r.get("result", NOT_RUN), "consent": ", ".join(c[:8] for c in r.get("consents", [])),
             "blocks": ", ".join(str(b) for b in r.get("blocks", [])),
@@ -440,6 +495,13 @@ def end_of_run(run, counts, total, closing=False, say=print):
         say(time_source_words(sources))
         if failed or sources.get("other"):
             code = 1
+        # the tokens checked at their mints, the submit-to-confirmation times and the gas of the run (closing_check)
+        for name, check in (run.state.get("closing_checks") or {}).items():
+            if not check.get("passed"):
+                say(f"FAILED: {name}: {check.get('detail')}")
+                code = 1
+    if run.state.get("rehearsal"):
+        say("This was a rehearsal on a local test chain: test wallets of the tool signed in place of the MetaMask accounts.")
     for change in run.state.get("build_changes", []):
         say(f"The build changed during the run ({change['when']}): {', '.join(change['files']) or 'the commit'}. README.md of the folder says so.")
     due = run.due_stage()
@@ -481,25 +543,336 @@ def keep_nothing(consent):
 
 
 # ---------------------------------------------------------------------------------------------------------
+# The parties of the run: their wallets, their identifiers and their credentials (decisions D3, D4 and D20)
+# ---------------------------------------------------------------------------------------------------------
+def did_key_of(account):
+    """The did:key identifier of a wallet whose key the tool holds: the secp256k1 public key of the account, in the form
+    the wallet identifier of the application shows (did_resolver.did_key)."""
+    from eth_keys import keys
+    from services import did_resolver
+    return did_resolver.did_key(keys.PrivateKey(bytes(account.key)).public_key.to_compressed_bytes(), "secp256k1")
+
+
+def did_key_address(did):
+    """The address of the secp256k1 key that a did:key names, or None for any other value."""
+    from services import did_resolver, identity_service
+    if not identity_service.wallet_did_key(did):
+        return None
+    try:
+        return did_resolver.ethereum_address(did_resolver.resolve(did))
+    except Exception:
+        return None
+
+
+def rehearsal_allowed(chain_id, rpc_url):
+    """True only for a local test chain: a chain identifier of LOCAL_CHAINS whose endpoint is on this machine. A
+    rehearsal lets test wallets of the tool sign in place of MetaMask, so it is refused on Sepolia and on any other
+    chain (decision D4)."""
+    from urllib.parse import urlsplit
+    try:
+        host = (urlsplit(str(rpc_url or "")).hostname or "").lower()
+    except ValueError:
+        return False
+    return chain_id != SEPOLIA and chain_id in LOCAL_CHAINS and host in LOCAL_HOSTS
+
+
+def write_private(path, data):
+    """A file of the private folder: readable and writable by its owner only, written in one step."""
+    folder = os.path.dirname(path)
+    os.makedirs(folder, mode=0o700, exist_ok=True)
+    os.chmod(folder, 0o700)
+    ignore = os.path.join(folder, ".gitignore")
+    if not os.path.exists(ignore):
+        with open(ignore, "w", encoding="utf-8") as f:
+            f.write("*\n")
+    temporary = path + ".new"
+    handle = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(handle, "w", encoding="utf-8") as f:
+        json.dump(data, f, indent=1)
+    os.chmod(temporary, 0o600)
+    os.replace(temporary, path)
+
+
+TYPED_PARTY = {"Approval": "guardian", "AccessRequest": "requester", "Revocation": "revoker", "Attestation": "attester"}
+
+
+def typed_party(typed_data):
+    """The identifier of the party that signs typed data of the application: the guardian of an approval (also the
+    patient of a re-issued consent), the requester of a request, the revoker of a revocation, the attester of an
+    attestation. None for any other typed data."""
+    try:
+        return typed_data["message"][TYPED_PARTY[typed_data["primaryType"]]]
+    except (KeyError, TypeError):
+        return None
+
+
+class Parties:
+    """The wallets of the run, outside the application. The labels are those of the scenario list (about.identities
+    and about.patients). A party whose signs_with is the test wallet of the tool has a key the tool creates at the first
+    start and keeps in the private folder of the run (private/wallets.json, owner only, covered by its own .gitignore).
+    A party of Layan's case signs by hand in MetaMask: the tool knows the public address of the account (scenario list)
+    and the did:key, which Yasir gives at the first start and which must name the key of that address. In a rehearsal
+    a test wallet of the tool stands in for each MetaMask account and for the Refusals account. parties.json of the
+    evidence names every party by label, address and did:key, never by key."""
+
+    def __init__(self, about, folder, rehearsal=False):
+        self.about, self.folder, self.rehearsal = about, folder, bool(rehearsal)
+        self.private = os.path.join(folder, "private", "wallets.json")
+        self.public = os.path.join(folder, "parties.json")
+        self.entries, self.accounts = {}, {}
+        listed = dict(about.get("identities") or {})
+        listed.pop("rule", None)
+        patients = dict(about.get("patients") or {})
+        patients.pop("rule", None)
+        for label, entry in list(listed.items()) + list(patients.items()):
+            hand = entry.get("signs_with") != TEST_WALLET
+            self.entries[label] = {"who": entry.get("who"), "claims_of": entry.get("claims_of"),
+                                   "signs_with": entry.get("signs_with"), "metamask": hand,
+                                   "address": entry.get("address") if hand else None,
+                                   "did": label if label.startswith("did:patient:") else None}
+        refusals = (about.get("accounts") or {}).get("Refusals") or {}
+        self.refusals_address = refusals.get("address")
+
+    # ---- the wallets ----------------------------------------------------------------------------------------
+    def load(self):
+        """Read the test wallets of the run, and create those that are missing (the first start). A MetaMask account is
+        given a test wallet only in a rehearsal, where it stands in for the account."""
+        from eth_account import Account
+        kept = {}
+        if os.path.exists(self.private):
+            with open(self.private, encoding="utf-8") as f:
+                kept = json.load(f)
+        if bool(kept.get("rehearsal", self.rehearsal)) != self.rehearsal:
+            raise Stop("The folder of the run holds the wallets of a " + ("rehearsal" if kept.get("rehearsal") else "run") +
+                       ": a rehearsal and the run never share a folder. Name a new folder with --out.")
+        keys, changed = dict(kept.get("keys") or {}), False
+        wanted = [label for label, e in self.entries.items() if not e["metamask"] or self.rehearsal]
+        if self.rehearsal:
+            wanted.append("Refusals")
+        for label in wanted:
+            if label not in keys:
+                keys[label] = "0x" + secrets.token_hex(32)
+                changed = True
+            self.accounts[label] = Account.from_key(keys[label])
+        if changed or not os.path.exists(self.private):
+            write_private(self.private, {"rehearsal": self.rehearsal, "keys": keys,
+                                         "note": "test wallets of the final run tool; never commit, never publish"})
+        for label, account in self.accounts.items():
+            if label == "Refusals":
+                continue
+            entry = self.entries[label]
+            entry["address"] = account.address
+            if not label.startswith("did:patient:"):
+                entry["did"] = did_key_of(account)
+        if self.rehearsal:
+            self.refusals_address = self.accounts["Refusals"].address
+        known = {}
+        if os.path.exists(self.public):
+            with open(self.public, encoding="utf-8") as f:
+                known = (json.load(f).get("parties") or {})
+        for label, entry in self.entries.items():
+            if entry["metamask"] and not self.rehearsal and (known.get(label) or {}).get("did"):
+                entry["did"] = known[label]["did"]
+        self.save()
+        return self
+
+    def save(self):
+        write_json(self.public, {"rehearsal": self.rehearsal, "rule": "every party by label, address and did:key; no key "
+                                 "is written here", "refusals_account": self.refusals_address,
+                                 "parties": {label: {"who": e["who"], "signs_with": ("a test wallet of the run tool, standing "
+                                                                                     f"in for the {e['signs_with']} (rehearsal)")
+                                                     if e["metamask"] and self.rehearsal else e["signs_with"],
+                                                     "address": e["address"], "did": e["did"]}
+                                             for label, e in self.entries.items()}})
+
+    def missing_did_keys(self):
+        """The MetaMask parties whose did:key is not known yet (the first start of the run)."""
+        return [label for label, e in self.entries.items()
+                if e["metamask"] and not label.startswith("did:patient:") and not e["did"]]
+
+    def set_did_key(self, label, did):
+        """The did:key of a MetaMask account, as the wallet identifier of the application shows it. Refused unless it is
+        the did:key of a secp256k1 key whose address is the public address of the account in the scenario list."""
+        from services import did_resolver
+        entry = self.entries[label]
+        did = did_resolver.canonical_did(str(did or "").strip())
+        found = did_key_address(did)
+        if found is None or found.lower() != str(entry["address"]).lower():
+            raise ValueError(f"{did or 'nothing'} is not the did:key of the account {entry['signs_with']} ({entry['address']})")
+        entry["did"] = did
+        self.save()
+        return did
+
+    # ---- one party --------------------------------------------------------------------------------------------
+    def did(self, label):
+        """The identifier of a label: the did:key of its wallet, or the identifier of a patient. A value that is not a
+        label (an identifier already) is returned as it is."""
+        entry = self.entries.get(label)
+        if entry is None:
+            return label
+        if not entry["did"]:
+            raise NotRun(f"the did:key of {label} is not known in this run")
+        return entry["did"]
+
+    def label(self, did):
+        """The label of an identifier, or the identifier itself."""
+        return next((label for label, e in self.entries.items() if e["did"] and e["did"] == did), did)
+
+    def address(self, label):
+        return (self.entries.get(label) or {}).get("address")
+
+    def by_hand(self, label):
+        """True when the party signs by hand in MetaMask in this run: a party of Layan's case, outside a rehearsal."""
+        entry = self.entries.get(label) or self.entries.get(self.label(label))
+        return bool(entry and entry["metamask"] and not self.rehearsal)
+
+    def account(self, label):
+        """The test wallet of a label (in a rehearsal also the stand-in of a MetaMask account), or None."""
+        return self.accounts.get(label) or self.accounts.get(self.label(label))
+
+    def sign(self, did, typed_data):
+        """The signature of the test wallet of `did` over typed data of the application, or None when the tool holds no
+        wallet of that party."""
+        from services import identity_service
+        account = self.account(did)
+        if account is None:
+            return None
+        return identity_service.sign_typed_data(did, typed_data, signer=account)[0]
+
+    # ---- the credentials of the run ------------------------------------------------------------------------------
+    def credentials(self, born):
+        """The credentials of the run (decision D3): the demonstration credential of the identifier each party stands for
+        (claims_of), issued to the party's did:key, with `born` as the date of birth of Layan and of the transition
+        patient beside them (eighteen on the day after stage 1, approved run-tool choice). The committed
+        demonstration file is not changed."""
+        from tools import issue_demo_credentials as idc
+        dates = dict(idc.BIRTH_DATES, **{idc.LAYAN: born.isoformat(), idc.TRANSITION: born.isoformat()})
+        creds = []
+        for hand in (False, True):
+            wallets = {e["claims_of"]: self.did(label) for label, e in self.entries.items()
+                       if e["claims_of"] and e["metamask"] == hand}
+            creds += idc.wallet_credentials(wallets, birth_dates=dates)
+        return creds
+
+
+# ---------------------------------------------------------------------------------------------------------
 # The run
 # ---------------------------------------------------------------------------------------------------------
 class Run:
-    def __init__(self, out, about, scenarios, say=print):
-        self.out, self.about, self.say = out, about, say
+    def __init__(self, out, about, scenarios, say=print, parties=None, rehearsal=False, ask=input):
+        self.out, self.about, self.say, self.ask = out, about, say, ask
         self.scenarios = {s["id"]: s for s in scenarios}
         self.order = [s["id"] for s in scenarios]
         self.db = os.path.join(out, "app", "halah_final.db")
+        self.credentials_path = os.path.join(out, "app", "credentials", "run_credentials.json")
         self.state_file = os.path.join(out, "run_state.json")
         self.state = {"started": datetime.now().isoformat(timespec="seconds"), "stages": {}, "consents": {}, "done": [],
-                      "results": {}, "observed": {}, "kept": {}, "added": {}, "time_moves": [], "closed": False}
+                      "results": {}, "observed": {}, "kept": {}, "added": {}, "time_moves": [], "closed": False,
+                      "rehearsal": bool(rehearsal)}
         if os.path.exists(self.state_file):
             with open(self.state_file, encoding="utf-8") as f:
                 self.state.update(json.load(f))
+        if bool(self.state.get("rehearsal")) != bool(rehearsal):
+            raise Stop(f"The folder {out} holds " + ("a rehearsal" if self.state.get("rehearsal") else "the run") +
+                       ", and this start is " + ("a rehearsal" if rehearsal else "the run") + ": the two never share a "
+                       "folder. Name a new folder with --out or FINAL_RUN_OUT.")
+        self.rehearsal = bool(rehearsal)
+        self.parties = parties if parties is not None else Parties(about, out, rehearsal)
         self.calls = self.state.setdefault("calls", [])
         self.screens = self.app = self.browser = self.playwright = None
+        self.url = None
+        self.refusals = None                # the Refusals account (an eth_account LocalAccount), held in memory only
         self.current = None
         # the rows that an attempt of the running part added before it broke off, and those taken from them
         self.earlier, self.reused = set(), set()
+
+    # ---- the parties ------------------------------------------------------------------------------------------
+    def did(self, label):
+        return self.parties.did(label)
+
+    def label(self, did):
+        return self.parties.label(did)
+
+    def dids(self, labels):
+        return [self.did(label) for label in labels]
+
+    @contextlib.contextmanager
+    def part_of(self, scenario_id):
+        """The evidence of a step that belongs to another scenario than the one that runs it (the second approval of
+        K22, which S5-12 makes so that its request falls between THRESHOLD-MET and the receipt)."""
+        current, self.current = self.current, scenario_id
+        try:
+            yield
+        finally:
+            self.current = current
+
+    def sign_for(self, typed_data):
+        """What a test wallet of the tool signs on a screen: the typed data shown beside a signature field, for the party
+        it names, and nothing else. None when the tool holds no wallet of that party (a MetaMask account in the run: its
+        step is made by hand). Like a careful wallet, the tool checks what it signs: the chain of the run, and for an
+        approval of a consent that E holds, the commitment of the record, which must bind the terms of its opening
+        (commitment_service.committed_terms)."""
+        from services import commitment_service
+        party = typed_party(typed_data)
+        if party is None or self.parties.account(party) is None:
+            return None
+        if int((typed_data.get("domain") or {}).get("chainId", -1)) != int(self.chain_id):
+            raise RuntimeError(f"the typed data names the chain {(typed_data.get('domain') or {}).get('chainId')}, and the run "
+                               f"is on chain {self.chain_id}: the test wallet does not sign it")
+        if typed_data["primaryType"] == "Approval":
+            record = self.record(typed_data["message"].get("consentId"))
+            if record is not None:
+                consent = self.consent(record["consent_id"])
+                terms = commitment_service.committed_terms(consent)
+                same = str(int(str(consent.commitment), 16)) == str(typed_data["message"].get("commitment"))
+                if not (terms["bound"] and same):
+                    raise RuntimeError(f"the approval of {record['consent_id']} is not over the commitment of its record, "
+                                       "or the record does not hold the terms that c binds: the test wallet does not sign it")
+        return self.parties.sign(party, typed_data)
+
+    def hand_step(self, label, lines, done, shots=()):
+        """A step that Yasir makes by hand in MetaMask (decision D4): the tool says what to do and with which account,
+        and waits until `done()` finds the step in the ledger of the application. `shots` names the screenshots he saves
+        by hand (the MetaMask request): the step notes which of them are in screens/."""
+        account = f"the MetaMask account {self.parties.entries[label]['signs_with'].replace('MetaMask account ', '')} " \
+                  f"({self.parties.address(label)})"
+        self.say(f"    BY HAND, with {account}: {lines[0]}")
+        for line in lines[1:]:
+            self.say(f"      {line}")
+        for name in shots:
+            self.say(f"      Save the screen of the MetaMask request as screens/{name}.png in the evidence folder if you take one.")
+        self.state.setdefault("hand_steps", []).append({"scenario": self.current, "party": label, "what": lines[0],
+                                                        "asked_at": datetime.now().isoformat(timespec="seconds")})
+        self.save()
+        found = self.wait(f"the step of {label} by hand", done, HAND_WAIT)
+        self.state["hand_steps"][-1]["recorded_at"] = datetime.now().isoformat(timespec="seconds")
+        for name in shots:
+            if os.path.exists(os.path.join(self.out, "screens", f"{name}.png")):
+                self.evidence(f"screens/{name}.png")
+            else:
+                self.remark(f"the screenshot {name}.png of the MetaMask request was not saved by hand")
+        self.save()
+        return found
+
+    def console_signature(self, label, typed_data):
+        """A signature by hand of a party to whom no screen offers a signing step (the uncle, decision D21): the typed
+        data is signed in the browser console of the application page with MetaMask, and the signature is typed back.
+        It must recover to the address of the account, or it is asked for again (three times at most)."""
+        from services import identity_service
+        address = self.parties.address(label)
+        script = ("ethereum.request({method: 'eth_requestAccounts'}).then(a => ethereum.request({method: "
+                  f"'eth_signTypedData_v4', params: [a[0], JSON.stringify({json.dumps(typed_data)})]}})).then(s => console.log(s))")
+        self.say(f"    BY HAND, with the MetaMask account {self.parties.entries[label]['signs_with'].replace('MetaMask account ', '')} "
+                 f"({address}): open the application at {self.url} in the browser that holds MetaMask, choose that account in "
+                 "MetaMask, open the console of the browser (F12) and run this line, then confirm the signature in MetaMask:")
+        self.say("      " + script)
+        for _ in range(3):
+            signature = (self.ask("    The signature that the console printed (0x...): ") or "").strip()
+            signer = identity_service.recover_signer(typed_data, signature)
+            if signer and signer.lower() == str(address).lower():
+                return signature
+            self.say(f"    That is not a signature of this typed data by {address}.")
+        raise RuntimeError(f"no signature of {label} by {address} was given")
 
     # ---- state and evidence files -------------------------------------------------------------------
     def save(self):
@@ -768,8 +1141,17 @@ class Run:
         return address
 
     def fund(self, address):
-        if not self.sepolia:
-            self.w3.provider.make_request("halah_fund", [address, str(10 ** 18)])
+        """On a local test chain only: give an address test ether from the first account the node holds, because such a
+        chain refuses a call from an empty address before it reaches the contract. Never on Sepolia."""
+        if self.sepolia:
+            return
+        try:
+            accounts = self.w3.eth.accounts
+            if accounts:
+                self.w3.eth.wait_for_transaction_receipt(self.w3.eth.send_transaction(
+                    {"from": accounts[0], "to": address, "value": 10 ** 18, "gas": 21000}))
+        except Exception as error:
+            self.say(f"    the address {address} could not be given test ether ({(redact(error).splitlines() or [''])[0][:120]})")
 
     def call(self, label, function, sender, **more):
         """One call (eth_call) to a contract from `sender`. Nothing is sent. Returns the entry of chain/calls.json:
@@ -784,6 +1166,54 @@ class Run:
         write_json(self.path("chain", "calls.json"), self.calls)
         self.evidence("chain/calls.json")
         return entry
+
+    def refused(self, label, function, **more):
+        """One transaction of the Refusals account that the contract must refuse (decision D20, Table 5.7). The same
+        call is made first: it gives the revert reason, and the transaction is sent only when the call is refused, so a
+        call that the contract would accept is never sent. The transaction is sent with a fixed gas limit (REFUSAL_GAS),
+        mined with status 0, and kept in chain/refusals.json with its hash, block, gas and reason; the reason is read
+        again by the same call at the block before it. A transaction that an earlier attempt of the same scenario sent is
+        not sent a second time. The key of the account stays in the memory of the tool."""
+        kept = [e for e in self.state.setdefault("refusals", []) if e["scenario"] == self.current and e["transaction"] == label]
+        if kept:
+            self.remark(f"the transaction '{label}' was not sent a second time: its record of the earlier attempt was used")
+            entry = kept[-1]
+        else:
+            if self.refusals is None:
+                raise NotRun("the key of the Refusals account was not given to this start of the tool")
+            account = self.refusals
+            entry = {"scenario": self.current, "transaction": label, "function": function.fn_name, "from": account.address,
+                     "to": function.address, "call_refused": False, "reason": None, "sent": False, "tx_hash": None,
+                     "status": None, "block_number": None, "gas_used": None, "gas_limit": REFUSAL_GAS, "sent_at": None,
+                     "confirmed_at": None, "reason_at_block": None, **more}
+            try:
+                function.call({"from": account.address})
+            except Exception as error:
+                entry["call_refused"], entry["reason"] = True, self.v4.revert_reason(error)
+            if entry["call_refused"]:
+                entry["sent_at"] = datetime.now().isoformat()
+                tx_hash, receipt = self.v4._sign_and_send(self.w3, account, function, gas=REFUSAL_GAS)
+                entry.update(sent=True, tx_hash=tx_hash, status=int(receipt["status"]), block_number=int(receipt["blockNumber"]),
+                             gas_used=int(receipt["gasUsed"]), confirmed_at=datetime.now().isoformat(),
+                             explorer_link=self.explorer("tx", tx_hash))
+                try:
+                    function.call({"from": account.address}, block_identifier=entry["block_number"] - 1)
+                    entry["reason_at_block"] = "the call was not refused at the block before the transaction"
+                except Exception as error:
+                    entry["reason_at_block"] = self.v4.revert_reason(error)
+            self.state["refusals"].append(entry)
+            self.save()
+        write_json(self.path("chain", "refusals.json"), self.state["refusals"])
+        self.evidence("chain/refusals.json")
+        if entry.get("tx_hash"):
+            self.track(tx=entry["tx_hash"], block=entry["block_number"])
+        return entry
+
+    def refusal_outcome(self, entry):
+        """The outcome of a refused transaction: REFUSED when it was mined with status 0 after the call was refused."""
+        if entry.get("sent") and entry.get("status") == 0:
+            return "REFUSED"
+        return "ACCEPTED" if entry.get("sent") else "NOT SENT: THE CALL WAS ACCEPTED"
 
     def read(self, label, function, **more):
         """One read of a contract, kept in chain/calls.json."""
@@ -871,7 +1301,7 @@ class Run:
                        "or name a Chromium in the variable CHROMIUM.") from None
         os.makedirs(os.path.join(self.out, "screens"), exist_ok=True)
         self.screens = Screens(self.browser.new_page(viewport={"width": 1440, "height": 900}), url,
-                               os.path.join(self.out, "screens"), self.say)
+                               os.path.join(self.out, "screens"), self.say, sign=self.sign_for)
 
     def stop(self):
         for close in (lambda: self.browser and self.browser.close(), lambda: self.playwright and self.playwright.stop()):
@@ -888,17 +1318,16 @@ class Run:
 
     # ---- the consents of the run -------------------------------------------------------------------------
     def spec(self, key):
-        """What the form is given for the consent `key` of the scenario list, at the time of the chain."""
+        """What the form is given for the consent `key` of the scenario list, at the time of the chain: the identifiers
+        of its parties (the did:key of each wallet), the wallet address of the patient, which c binds (decision SEC1),
+        and the window. No date of birth is typed: it comes from the guardians' credentials (decision D7)."""
         listed = self.about["consents"][key]
         now = self.trusted()["time"]
         start, expiry = window(listed.get("window", ""), now)
-        born = listed.get("birth_date")
-        if born and not re.fullmatch(r"\d{4}-\d{2}-\d{2}", born):
-            born = eighteen_tomorrow(now).isoformat()
-        return {"patient": listed["patient"], "clinician": listed["clinician"], "guardians": listed["guardians"],
+        return {"patient": listed["patient"], "patient_address": self.parties.address(listed["patient"]),
+                "clinician": self.did(listed["clinician"]), "guardians": self.dids(listed["guardians"]),
                 "threshold": listed["threshold"], "scope": listed["scope"], "context": listed.get("context", "AU"),
-                "birth_date": born, "trigger": listed.get("trigger"), "start": start.strftime(FIELD_FORMAT),
-                "expiry": expiry.strftime(FIELD_FORMAT)}
+                "trigger": listed.get("trigger"), "start": start.strftime(FIELD_FORMAT), "expiry": expiry.strftime(FIELD_FORMAT)}
 
     def cid(self, key):
         """The identifier of a consent of the run. A scenario that needs a consent which was not created is not run."""
@@ -920,19 +1349,42 @@ class Run:
         self.say(f"    consent {key} = {consent_id}")
         return consent_id
 
-    def approve(self, key, guardian, shot=None):
-        consent_id = self.cid(key)
-        approved = lambda: [e for e in self.rows(consent_id, "SIGN_CONSENT", "SUCCESS") if e["actor_did"] == guardian]
+    def count(self, consent_id):
+        """The count of Algorithm 5.2 on the record as E holds it: approvals that verify over the current c / N."""
+        from services import access_service
+        check = access_service.threshold_check(self.consent(consent_id))
+        return f"{len(check.get('approvals_counted') or [])}/{check.get('threshold')}"
+
+    def approve(self, key, guardian, shot=None, shot_request=None):
+        """The approval of `guardian` (a label) on the Guardian screen. A test wallet of the tool signs the typed data
+        over c that the screen shows; a party of Layan's case signs by hand in MetaMask, and the tool waits until the
+        approval is recorded. `shot_request` is the screen of the signing step before the signature."""
+        consent_id, did = self.cid(key), self.did(guardian)
+        approved = lambda: [e for e in self.rows(consent_id, "SIGN_CONSENT", "SUCCESS") if e["actor_did"] == did]
         if not approved():
-            self.screens.approve(consent_id, guardian, self.shot(shot))
-            try:
-                self.wait(f"the approval of {guardian}", approved, 60)
-            except RuntimeError:
-                self.keep_shot(shot, False, f"the approval of {guardian} on {key} was not recorded")
+            if self.parties.by_hand(guardian):
+                self.screens.view_guardian(consent_id, did, self.shot(shot_request))
+                self.hand_step(guardian, [
+                    f"approve the consent {key} ({consent_id}) as {guardian}.",
+                    f"Open {self.url} in the browser that holds MetaMask and choose the role Guardian. Enter the consent ID "
+                    f"{consent_id}, select {did} in 'Select Your Guardian DID Identity', check the terms that c binds, click "
+                    "'Sign the approval with wallet' and confirm in MetaMask, then click 'Sign Consent via VC'.",
+                    "The tool waits until the application has recorded the approval."], approved,
+                    shots=[f"{shot}_metamask"] if shot else [])
+                self.screens.view_guardian(consent_id, did, self.shot(shot))
+            else:
+                self.screens.approve(consent_id, did, self.shot(shot), shot_request=self.shot(shot_request))
+                try:
+                    self.wait(f"the approval of {guardian}", approved, 60)
+                except RuntimeError:
+                    self.keep_shot(shot, False, f"the approval of {guardian} on {key} was not recorded")
         self.track(consent_id)
 
     def anchored(self, key, shot=None):
-        """Wait until the ledger holds the confirmed mint of the consent, and return that row."""
+        """Wait until the ledger holds the confirmed mint of the consent, check the token at once (verify_at_mint) and
+        return the row of the mint. A failed or missing receipt is submitted once more from the Guardian screen, where
+        the application asks the chain for the token of the commitment first (ONCHAIN_LOOKUP, decision ADD2): the
+        scenario checks that this row stands between the failure and the mint that follows it."""
         consent_id, failed = self.cid(key), []
 
         def confirmed():
@@ -949,10 +1401,93 @@ class Run:
                 self.screens.anchor_again(consent_id)
             return None
         row = self.wait(f"the mint of {key}", confirmed, 600)[-1]
+        rows = self.rows(consent_id)
+        ids = [e.get("event_id") for e in rows]
+        failures = [i for i, e in enumerate(rows) if e["action"] == "ONCHAIN_MINT" and e["result"] == "FAILED"]
+        if failures:
+            at = ids.index(row.get("event_id")) if row.get("event_id") in ids else len(rows)
+            lookups = [i for i, e in enumerate(rows) if e["action"] == "ONCHAIN_LOOKUP" and failures[-1] < i < at]
+            self.note(onchain_lookup=rows[lookups[0]]["result"] if lookups else None,
+                      checks={f"the chain was asked for the token of {key} before its mint was submitted again "
+                              "(ONCHAIN_LOOKUP)": bool(lookups)})
         self.track(consent_id, row["tx_hash"], row["block_number"])
+        self.mint_done(key, consent_id, row)
         if shot:
             self.screens.anchored(consent_id, self.shot(shot))
         return row
+
+    def mint_done(self, key, consent_id, row, predecessor=None):
+        """The confirmed mint of a consent of the run: its submit and confirm times from the ledger (the MINT_SBT row, or
+        for a re-issue the STATE_CHECK row of the transition of the consent it replaces, as export_chain and
+        tools/submit_confirmation.py pair them, decision D27), its gas, and the check of its token right after the mint
+        (verify_at_mint, decisions D25 and K_token_not_in_E), kept in chain/mints.json. A failed check fails the
+        scenario that minted the token and the run."""
+        mints = self.state.setdefault("mints", {})
+        known = mints.get(consent_id)
+        if known and known.get("tx_hash") == row.get("tx_hash") and known.get("verified") is not None:
+            self.evidence(f"verification/tokens/{known['file']}.txt")
+        else:
+            ledger = self.ledger()
+            ids = [e.get("event_id") for e in ledger]
+            at = ids.index(row.get("event_id")) if row.get("event_id") in ids else len(ledger)
+            start = next((e for e in reversed(ledger[:at]) if e.get("consent_id") == consent_id and e.get("action") == "MINT_SBT"), None)
+            if start is None and predecessor:
+                start = next((e for e in reversed(ledger[:at]) if e.get("consent_id") == predecessor and e.get("action") == "STATE_CHECK"
+                              and ((e.get("metadata") or {}).get("lifecycle") or {}).get("operation") == "TRANSITION"), None)
+            receipt = None
+            if row.get("tx_hash"):
+                try:
+                    receipt = self.w3.eth.get_transaction_receipt(row["tx_hash"])
+                except Exception:
+                    receipt = None
+            seconds = None
+            if start is not None:
+                try:
+                    seconds = round((datetime.fromisoformat(row["timestamp"]) - datetime.fromisoformat(start["timestamp"])).total_seconds(), 3)
+                except (KeyError, TypeError, ValueError):
+                    seconds = None
+            known = {"key": key, "consent_id": consent_id, "scenario": self.current,
+                     "token": (row.get("metadata") or {}).get("token_id"), "tx_hash": row.get("tx_hash"),
+                     "block_number": row.get("block_number"), "gas_used": int(receipt["gasUsed"]) if receipt else None,
+                     "submitted_row": start.get("action") if start else None, "submitted_at": start.get("timestamp") if start else None,
+                     "confirmed_at": row.get("timestamp"), "seconds": seconds,
+                     "reconciled_from_chain": bool((row.get("metadata") or {}).get("reconciled_from_chain")),
+                     "file": f"{key}_{consent_id[:8]}"}
+            known["verified"] = self.verify_at_mint(key, consent_id, row, receipt, known["file"])
+            mints[consent_id] = known
+            self.save()
+        write_json(self.path("chain", "mints.json"), sorted(mints.values(), key=lambda m: (m.get("block_number") or 0)))
+        self.evidence("chain/mints.json")
+        self.note(checks={f"the token of {key} passes the check at its mint (c recomputed from the opening held in E)":
+                          known["verified"] is True,
+                          f"the mint of {key} has its submit and confirm times": bool(known["submitted_at"] and known["confirmed_at"])})
+        return known
+
+    def verify_at_mint(self, key, consent_id, row, receipt, name):
+        """Decision D25 and K_token_not_in_E: the token of a consent checked right after its confirmed mint, before any
+        revocation can delete the opening, with tools/verify_poc.verify_token and a read-only token client: c recomputed
+        from the opening held in E and compared with the commitment on the token, the approvals verified over it, the
+        receipt against its ONCHAIN_MINT row (its block and status). The run's CHAIN_ID and time zone are those of this
+        process. The text and the JSON go to verification/tokens/<name>.txt and .json. Returns True when every check
+        passed; an error of the check is a failed check, never a pass."""
+        from tools import verify_poc
+        lines, summary = [f"Token of {key} (consent {consent_id}), checked right after its mint, "
+                          f"{datetime.now().isoformat(timespec='seconds')}, chain {self.chain_id}"], {}
+        try:
+            passed = verify_poc.verify_token(self.token, self.record(consent_id), mint=receipt,
+                                             mint_row=row if receipt is not None else None, out=lines.append, summary=summary)
+        except Exception as error:
+            passed = False
+            lines += [f"  [XX] the check could not be completed: {redact(error)[:300]}", "RESULT: SOME CHECKS FAILED"]
+            summary = {"mode": "token", "error": redact(error)[:300], "passed": False, "result": "SOME CHECKS FAILED"}
+        with open(self.path("verification", "tokens", f"{name}.txt"), "w", encoding="utf-8") as f:
+            f.write(redact("\n".join(lines)) + "\n")
+        write_json(self.path("verification", "tokens", f"{name}.json"), summary)
+        self.evidence(f"verification/tokens/{name}.txt")
+        self.evidence(f"verification/tokens/{name}.json")
+        if not passed:
+            self.say(f"    THE TOKEN OF {key} DID NOT PASS ITS CHECK AT THE MINT: verification/tokens/{name}.txt")
+        return bool(passed)
 
     def issue(self, key, guardians=None, shot_done=None, shot_anchored=None):
         """Create the consent, let the guardians approve it and wait for its mint."""
@@ -971,21 +1506,24 @@ class Run:
 
     def earlier_request(self, consent_id, requester, scope, purpose, context):
         """On a second attempt of a part: the DATA_ACCESS row that the attempt which broke off recorded for the same
-        requester, scope, purpose and context, or None. Each row is taken once, in the order of the ledger."""
+        requester, scope and purpose, or None. Each row is taken once, in the order of the ledger. The context of a
+        request is the context claim of the requester's credential (decision D8), which the row records."""
         for e in self.rows(consent_id, "DATA_ACCESS"):
             if e["event_id"] in self.earlier and e["event_id"] not in self.reused and e.get("actor_did") == requester \
-                    and e.get("scope") == scope and e.get("purpose") == purpose and (e.get("metadata") or {}).get("context") == context:
+                    and e.get("scope") == scope and e.get("purpose") == purpose:
                 return e
         return None
 
     def request(self, key, requester=CLINICIAN, scope=("Observation",), purpose="Treatment", context="AU", before=None, after=None,
                 taken=None):
-        """One request on the Clinician screen. Returns what the ledger recorded for it.
+        """One request on the Clinician screen, signed by the requester (decision D5). Returns what the ledger recorded
+        for it. A test wallet of the tool signs the request on the screen; a party of Layan's case signs it by hand in
+        MetaMask, and the tool waits for its DATA_ACCESS row.
         A request that an earlier attempt of the same part made and recorded is not clicked a second time: its row is
         used, so that no release is made twice. `taken` names such a row when the scenario has found it itself.
         A screenshot whose name says "granted" or "denied" keeps that name only when the row says the same."""
-        consent_id = self.cid(key)
-        access = taken or self.earlier_request(consent_id, requester, list(scope), purpose, context)
+        consent_id, did = self.cid(key), self.did(requester)
+        access = taken or self.earlier_request(consent_id, did, list(scope), purpose, context)
         if access is not None:
             self.reused.add(access["event_id"])
             missing = [name for name in (before, after) if name and not os.path.exists(os.path.join(self.out, "screens", f"{name}.png"))]
@@ -994,13 +1532,33 @@ class Run:
                     self.shot(name)
             self.remark(f"the request on {key} was not made a second time: its record of the earlier attempt was used ({access['result']})"
                         + (f", and the screenshot {', '.join(missing)} was not taken" if missing else ""))
+        elif self.parties.by_hand(requester):
+            count = len(self.rows(consent_id, "DATA_ACCESS"))
+            self.screens.view_clinician(consent_id, did, list(scope), purpose, self.shot(before))
+            found = self.hand_step(requester, [
+                f"request {', '.join(scope) or 'no module'} for {purpose} on the consent {key} ({consent_id}) as {requester}.",
+                f"Open {self.url} in the browser that holds MetaMask and choose the role Clinician. Enter the consent ID "
+                f"{consent_id} and {did} as 'Your Clinician DID (requester)', choose the purpose {purpose} and the scope "
+                f"{', '.join(scope) or '(none)'}, click 'Prepare the request for signing', then 'Sign the request with wallet' "
+                "and confirm in MetaMask, then click the button 'Request Data Access'.",
+                "The tool waits until the application has recorded the request."],
+                lambda: [e for e in self.rows(consent_id, "DATA_ACCESS")[count:] if e.get("actor_did") == did],
+                shots=[f"{after}_metamask"] if after else [])
+            access = found[-1]
+            if after:
+                self.screens.view_clinician(consent_id, did, list(scope), purpose, self.shot(after))
         else:
             count = len(self.rows(consent_id, "DATA_ACCESS"))
-            self.screens.request(consent_id, requester, list(scope), purpose, context, self.shot(before), self.shot(after))
+            self.screens.request(consent_id, did, list(scope), purpose, context, self.shot(before), self.shot(after))
             access = self.wait("the DATA_ACCESS record", lambda: self.rows(consent_id, "DATA_ACCESS")[count:], 120)[-1]
+        return self.access_values(key, consent_id, access, after)
+
+    def access_values(self, key, consent_id, access, after=None):
+        """What the ledger recorded for one request: its DATA_ACCESS row and the lifecycle check that stands before it."""
         rows = self.rows(consent_id)
-        if access["event_id"] in self.reused:      # the lifecycle check of that request stands before its row
-            rows = rows[:[e["event_id"] for e in rows].index(access["event_id"])]
+        ids = [e["event_id"] for e in rows]
+        if access["event_id"] in ids:                  # the lifecycle check of that request stands before its row
+            rows = rows[:ids.index(access["event_id"])]
         checks = [e for e in rows if e["action"] == "STATE_CHECK"
                   and ((e.get("metadata") or {}).get("lifecycle") or {}).get("operation") == "ACCESS"]
         m = access.get("metadata") or {}
@@ -1010,13 +1568,14 @@ class Run:
         if expected and access["result"] != expected:
             self.note(outcome=access["result"], deny_code=m.get("deny_code"), failed_checks=m.get("failed_checks"))
             self.keep_shot(after, False, f"the request on {key} was {access['result']} and the step {after} expects {expected}")
-        return {"outcome": access["result"], "deny_code": m.get("deny_code"), "failed_checks": m.get("failed_checks"),
+        return {"outcome": access["result"], "deny_code": m.get("deny_code"), "deny_codes": m.get("deny_codes"),
+                "failed_checks": m.get("failed_checks"),
                 "state": checks[-1]["result"] if checks else m.get("consent_state"), "modules_released": m.get("modules_released"),
                 "time_source": m.get("time_source"), "proof_verified": m.get("zk_proof_verified"),
                 "decision_time": m.get("decision_time"), "requester": access["actor_did"], "scope": access["scope"],
                 "purpose": access["purpose"], "context": m.get("context"), "tx_hash": reference.get("tx_hash"),
                 "block_number": reference.get("block_number"), "tag": reference.get("tag"),
-                "nonce": (reference.get("reference") or {}).get("nonce"), "event_id": access["event_id"]}
+                "nonce": (reference.get("reference") or {}).get("nonce") or reference.get("nonce"), "event_id": access["event_id"]}
 
     def denied(self, key, **request):
         """A request that the scenario expects to be refused: its outcome, deny code, failed checks and state."""
@@ -1025,12 +1584,37 @@ class Run:
                   modules_released=got["modules_released"], time_source=got["time_source"])
         return got
 
+    def prepared_on_copy(self, consent, did, scope, purpose, now):
+        """A request prepared as services/request_service.prepare_request prepares it (decision D5), in the process of the
+        tool: the context of the requester's credential, the statement of Algorithm 7.1 with a fresh nonce and the two
+        roots read by the read-only token client of the run, and its typed data. The tool holds no key of the owner, so
+        prepare_request itself, which reads the roots through the clients of the application, refuses here."""
+        import uuid
+        from services import identity_service, request_service, zk_decision_service
+        identity = identity_service.verify_identity(did, role="doctor", now=now["time"])
+        context = request_service.requester_context(identity)
+        scope = request_service.request_scope(scope)
+        statement = zk_decision_service.build_statement(consent, self.token.read_roots, requester_did=did, purpose=purpose,
+                                                        context=context, scope=scope, now_ts=now["unix"])
+        typed = identity_service.request_typed_data(did, consent.consent_id, scope, statement["audit"]["nonce"],
+                                                    statement["publicSignals"])
+        return {"request_id": uuid.uuid4().hex, "consent_id": consent.consent_id, "requester_did": did, "scope": scope,
+                "purpose": purpose, "context": context, "time": now, "statement": statement, "typed_data": typed}
+
     def on_copy(self, consent, requester=CLINICIAN, scope=("Observation",), purpose="Treatment", context="AU"):
-        """The request path that the Clinician screen calls, on a copy of a record with a ledger of the tool."""
+        """The request path that the Clinician screen calls, on a copy of a record with a ledger of the tool. The request
+        is prepared and signed by the test wallet of the requester first, as on the screen (decision D5)."""
         from services import request_service
-        ledger = ToolLedger()
-        out = request_service.submit_request(consent, requester, scope, purpose, context, time=self.trusted(),
-                                             audit=ledger, save=keep_nothing)
+        ledger, did, now = ToolLedger(), self.did(requester), self.trusted()
+        prepared = signature = None
+        try:
+            prepared = self.prepared_on_copy(consent, did, list(scope or []) if isinstance(scope, (list, tuple)) else scope,
+                                             purpose, now)
+            signature = self.parties.sign(did, prepared["typed_data"])
+        except Exception as error:
+            self.remark(f"the request on the copy could not be prepared and signed ({(redact(error).splitlines() or [''])[0][:120]})")
+        out = request_service.submit_request(consent, did, scope, purpose, context, time=now, audit=ledger, save=keep_nothing,
+                                             prepared=prepared, signature=signature)
         return {"outcome": out["outcome"], "deny_code": out["deny_code"], "failed_checks": out["failed_checks"],
                 "state": out["state"], "modules_released": out["modules"], "rows_in_the_ledger_of_the_tool": ledger.rows}
 
@@ -1044,13 +1628,59 @@ class Run:
         return (made[-1] if made else revoke[-1] if revoke else None), (onchain[-1] if onchain else None)
 
     # ---- the scenarios of Chapter 5 -----------------------------------------------------------------------
-    def s5_01(self):
-        from services import access_service, state_service
+    def s5_01_first(self):
+        from services import commitment_service
         self.create("K22", "S5-01_01_patient_form", "S5-01_02_patient_created")
         created = self.consent(self.cid("K22"))
         self.approve("K22", "did:parent:A", "S5-01_03_guardian_A_1of2")
         after_one = self.consent(self.cid("K22"))
-        self.approve("K22", "did:parent:B", "S5-01_04_guardian_B_2of2_token")
+        self.note(checks={"pending with a commitment after creation": created.state == "PENDING_SIGNATURE" and bool(created.commitment),
+                          "the commitment binds the patient's wallet address (decision SEC1)":
+                              commitment_service.patient_address_committed(created) is True,
+                          "no token at 1 of 2": not after_one.token_id and len(after_one.signatures) == 1})
+
+    def s5_12(self):
+        """Decision D9: a request made between THRESHOLD-MET and the receipt of the mint is refused. The request is
+        prepared and signed on a second page while K22 stands at 1 of 2; the second approval of K22 (a step of S5-01) is
+        made; as soon as the ledger holds the MINT_SBT row of K22 and no ONCHAIN_MINT row of it, the prepared request is
+        submitted. Its statement was built over the roots read before the mint, so it can never be granted, whatever the
+        order in which the receipt and the request arrive."""
+        consent_id, did = self.cid("K22"), self.did(CLINICIAN)
+        access = self.earlier_request(consent_id, did, ["Observation"], "Treatment", "AU")
+        if access is not None:
+            self.reused.add(access["event_id"])
+            self.remark("the request on K22 was not made a second time: its record of the earlier attempt was used")
+        else:
+            if len(self.rows(consent_id, "SIGN_CONSENT", "SUCCESS")) >= 2 or self.rows(consent_id, "MINT_SBT"):
+                raise NotRun("the second approval of K22 was made before this part ran (an attempt that broke off): the "
+                             "interval between THRESHOLD-MET and the receipt cannot be shown again, and no request is made "
+                             "after it")
+            page = self.screens.prepared(consent_id, did, ["Observation"], "Treatment", self.shot("S5-12_01_clinician_prepared_at_1of2"))
+            try:
+                with self.part_of("S5-01"):
+                    self.approve("K22", "did:parent:B", "S5-01_04_guardian_B_2of2_token")
+                self.wait("the MINT_SBT row of K22", lambda: self.rows(consent_id, "MINT_SBT"), 120)
+                if self.rows(consent_id, "ONCHAIN_MINT"):
+                    raise RuntimeError("the receipt of the mint of K22 was recorded before the request could be submitted: "
+                                       "the interval was not shown")
+                count = len(self.rows(consent_id, "DATA_ACCESS"))
+                page.submit(self.shot("S5-12_02_clinician_denied_token_pending"))
+                access = self.wait("the DATA_ACCESS record", lambda: self.rows(consent_id, "DATA_ACCESS")[count:], 120)[-1]
+            finally:
+                page.close()
+        got = self.access_values("K22", consent_id, access, "S5-12_02_clinician_denied_token_pending")
+        rows = self.rows(consent_id)
+        order = [e["event_id"] for e in rows]
+        at = order.index(access["event_id"])
+        minted = [i for i, e in enumerate(rows) if e["action"] == "MINT_SBT"]
+        confirmed = [i for i, e in enumerate(rows) if e["action"] == "ONCHAIN_MINT"]
+        self.note(outcome=got["outcome"], deny_code=got["deny_code"], deny_codes=got["deny_codes"],
+                  failed_checks=got["failed_checks"], state=got["state"], modules_released=got["modules_released"],
+                  in_the_interval=bool(minted) and minted[0] < at and (not confirmed or at < confirmed[0]),
+                  checks={"nothing is released": got["modules_released"] == [], "no proof is made": not got["tx_hash"]})
+
+    def s5_01_mint(self):
+        from services import access_service, state_service
         mint = self.anchored("K22", "S5-01_05_guardian_anchored")
         record = self.consent(self.cid("K22"))
         token = self.token_of("K22")
@@ -1062,9 +1692,7 @@ class Run:
         self.note(outcome="ISSUED" if mint["result"] == "SUCCESS" and record.token_id == f"SBT-{token}" else "NOT ISSUED",
                   state=state_service.lifecycle_state(record, self.trusted()["time"]),
                   approvals=f"{len(access_service.guardian_approvals(record))}/{record.threshold}", onchain_mint=mint["result"],
-                  checks={"pending with a commitment after creation": created.state == "PENDING_SIGNATURE" and bool(created.commitment),
-                          "no token at 1 of 2": not after_one.token_id and len(after_one.signatures) == 1,
-                          "the mint input holds the per-consent address and the commitment only":
+                  checks={"the mint input holds the per-consent address and the commitment only":
                               len(data) == 68 and data[16:36] == bytes.fromhex(record.token_address[2:])
                               and int.from_bytes(data[36:68], "big") == int(record.commitment, 16),
                           "the stored commitment is the commitment of the record": stored["commitment"] == int(record.commitment, 16),
@@ -1085,17 +1713,20 @@ class Run:
         self.approve("K23", "did:parent:A", "S5-02_02_guardian_A_1of2")
         self.approve("K23", "did:parent:B", "S5-02_03_guardian_B_2of2_token")
         self.anchored("K23")
-        self.approve("K23", "did:parent:C", "S5-02_04_guardian_C_after_threshold")
+        # Mrs Huda's real approval of a consent of the scenario patient, by hand: CS-04 replays it on Layan's consent (D21)
+        self.approve("K23", "Huda", "S5-02_05_guardian_huda_after_threshold", shot_request="S5-02_04_guardian_huda_signing_request")
         self.issued("K23")
         consent_id = self.cid("K23")
         self.note(mint_rows=len(self.rows(consent_id, "MINT_SBT")),
                   checks={"one mint on chain": len(self.rows(consent_id, "ONCHAIN_MINT")) == 1,
-                          "three approvals recorded": len(self.rows(consent_id, "SIGN_CONSENT", "SUCCESS")) == 3})
+                          "three approvals recorded": len(self.rows(consent_id, "SIGN_CONSENT", "SUCCESS")) == 3,
+                          "Mrs Huda's approval is recorded over c of K23":
+                              bool([e for e in self.rows(consent_id, "SIGN_CONSENT", "SUCCESS") if e["actor_did"] == self.did("Huda")])})
 
     def s5_03(self):
         from services import identity_service
-        if not identity_service.verify_identity("did:parent:E", role="guardian").valid:
-            raise NotRun("no valid guardian credential for did:parent:E in data/credentials/demo_credentials.json")
+        if not identity_service.verify_identity(self.did("did:parent:E"), role="guardian").valid:
+            raise NotRun("no valid guardian credential for did:parent:E in the credential store of the run")
         self.create("K35", shot_done="S5-03_01_patient_created")
         self.approve("K35", "did:parent:A")
         self.approve("K35", "did:parent:B", "S5-03_02_guardian_B_2of3_pending")
@@ -1111,13 +1742,16 @@ class Run:
         self.denied("KPEND", before="S5-04_03_clinician_before_request", after="S5-04_04_clinician_denied")
 
     def outside_signer(self, consent, signer):
-        """A1: an approval by a party outside G, signed over the commitment, added to a copy of the record."""
+        """A1: an approval by a party outside G, signed over the commitment by its own wallet, added to a copy of the
+        record."""
         from services import access_service, identity_service, state_service
-        signature, address = identity_service.sign_consent_v2(signer, consent.consent_id, consent.commitment)
-        consent.signatures.append(signer)
-        consent.signature_data[signer] = {"scheme": "EIP-712", "version": 2, "signer": address, "signature": signature}
+        did = self.did(signer)
+        signature, address = identity_service.sign_consent_v2(did, consent.consent_id, consent.commitment,
+                                                              signer=self.parties.account(signer))
+        consent.signatures.append(did)
+        consent.signature_data[did] = {"scheme": "EIP-712", "version": 2, "signer": address, "signature": signature}
         decision = self.on_copy(consent)
-        return {"signer": signer, "signature_added_to_the_copy": True,
+        return {"signer": signer, "did": did, "signature_added_to_the_copy": True,
                 "approvals_counted": len(access_service.guardian_approvals(consent)),
                 "threshold_met": access_service.threshold_met(consent),
                 "state": state_service.lifecycle_state(consent, self.trusted()["time"]), "decision": decision}
@@ -1126,20 +1760,23 @@ class Run:
         consent_id = self.cid("KPEND")
         offered = self.screens.guardian_options(consent_id, self.shot("S5-05_01_guardian_selector_offers_only_G"))
         answer = self.outside_signer(self.consent(consent_id), "did:parent:C")
-        self.service({"called": "sign_consent_v2, guardian_approvals, threshold_met, lifecycle_state, submit_request",
+        self.service({"called": "sign_consent_v2 (the test wallet of did:parent:C), guardian_approvals, threshold_met, "
+                                "lifecycle_state, submit_request (signed by the test wallet of the requester)",
                       "on": f"a copy of the record of KPEND ({consent_id}) at 1 of 2", "selector_offers": offered, **answer})
         self.note(outcome="REFUSED" if answer["decision"]["outcome"] == "DENIED" and not answer["threshold_met"] else "ACCEPTED",
                   approvals_counted=answer["approvals_counted"], threshold_met=answer["threshold_met"],
                   failed_checks=answer["decision"]["failed_checks"], deny_code=answer["decision"]["deny_code"],
-                  checks={"the selector offers the guardians of the consent only": offered == self.about["consents"]["KPEND"]["guardians"]})
+                  checks={"the selector offers the guardians of the consent only":
+                              offered == self.dids(self.about["consents"]["KPEND"]["guardians"])})
 
     def s5_06(self):
         from services import identity_service
         source, target = self.consent(self.cid("K22")), self.consent(self.cid("KPEND"))
-        replayed = source.signature_data["did:parent:A"]["signature"]
-        verifies = identity_service.verify_signature_v2("did:parent:A", target.consent_id, target.commitment, replayed)
-        own = identity_service.verify_signature_v2("did:parent:A", source.consent_id, source.commitment, replayed)
-        target.signature_data["did:parent:A"] = dict(target.signature_data["did:parent:A"], signature=replayed)
+        did = self.did("did:parent:A")
+        replayed = source.signature_data[did]["signature"]
+        verifies = identity_service.verify_signature_v2(did, target.consent_id, target.commitment, replayed)
+        own = identity_service.verify_signature_v2(did, source.consent_id, source.commitment, replayed)
+        target.signature_data[did] = dict(target.signature_data[did], signature=replayed)
         decision = self.on_copy(target)
         self.service({"called": "verify_signature_v2, submit_request",
                       "on": f"the approval of did:parent:A on K22 ({source.consent_id}), presented for KPEND ({target.consent_id})",
@@ -1150,83 +1787,92 @@ class Run:
 
     def s5_07(self):
         from services import access_service
-        consent_id = self.cid("KPEND")
-        self.screens.approve(consent_id, "did:parent:A", self.shot("S5-07_01_guardian_A_second_approval_refused"))
-        rows = [e for e in self.rows(consent_id, "SIGN_CONSENT", "SUCCESS") if e["actor_did"] == "did:parent:A"]
+        consent_id, did = self.cid("KPEND"), self.did("did:parent:A")
+        self.screens.approve(consent_id, did, self.shot("S5-07_01_guardian_A_second_approval_refused"))
+        rows = [e for e in self.rows(consent_id, "SIGN_CONSENT", "SUCCESS") if e["actor_did"] == did]
         self.keep_shot("S5-07_01_guardian_A_second_approval_refused", len(rows) == 1,
                        f"the ledger holds {len(rows)} approvals of did:parent:A on KPEND after the second click, and one is expected")
         doubled = self.consent(consent_id)
-        doubled.signatures.append("did:parent:A")
+        doubled.signatures.append(did)
         counted = len(access_service.guardian_approvals(doubled))
         self.service({"called": "guardian_approvals, threshold_met", "on": f"a copy of the record of KPEND ({consent_id}) with "
                       "did:parent:A listed twice", "signatures": doubled.signatures, "approvals_counted": counted,
                       "threshold_met": access_service.threshold_met(doubled)})
         self.note(outcome="REFUSED" if len(rows) == 1 and not access_service.threshold_met(doubled) else "ACCEPTED",
                   approvals_counted=counted, sign_rows=len(rows),
-                  checks={"the record still holds one approval": self.record(consent_id)["signatures"] == ["did:parent:A"]})
+                  checks={"the record still holds one approval": self.record(consent_id)["signatures"] == [did]})
 
     def s5_08(self):
-        token, stranger = self.token.contract, self.fresh_address()
+        token = self.token.contract
         before = self.token.consent_count()
-        answer = self.call("mintConsent by an account that is not the owner", token.functions.mintConsent(stranger, 4242), stranger)
+        sent = self.refused("mintConsent by the Refusals account",
+                            token.functions.mintConsent(self.refusals.address if self.refusals else ZERO_ADDRESS, 4242))
         after = self.read("consentCount afterwards", token.functions.consentCount())
-        self.note(outcome="REFUSED" if answer["refused"] else "ACCEPTED", reason_text=answer["reason"],
-                  checks={"consentCount is unchanged": after == before})
+        self.note(outcome=self.refusal_outcome(sent), reason_text=sent["reason"], transaction_status=sent["status"],
+                  transaction=sent["tx_hash"],
+                  checks={"consentCount is unchanged": after == before,
+                          "the mined transaction reverts for the reason of the call": sent["reason_at_block"] == sent["reason"]})
 
     def s5_09(self):
-        token, stranger, number = self.token.contract, self.fresh_address(), self.token_of("K22")
-        answer = self.call("revoke by an account that is not the owner", token.functions.revoke(number), stranger, token=number)
+        token, number = self.token.contract, self.token_of("K22")
+        sent = self.refused("revoke by the Refusals account", token.functions.revoke(number), token=number)
         valid = self.read("checkValid afterwards", token.functions.checkValid(number), token=number)
-        self.note(outcome="REFUSED" if answer["refused"] else "ACCEPTED", reason_text=answer["reason"], check_valid_after=valid)
+        self.note(outcome=self.refusal_outcome(sent), reason_text=sent["reason"], transaction_status=sent["status"],
+                  transaction=sent["tx_hash"], check_valid_after=valid,
+                  checks={"the mined transaction reverts for the reason of the call": sent["reason_at_block"] == sent["reason"]})
 
     def s5_10(self):
-        token, stranger, number = self.token.contract, self.fresh_address(), self.token_of("K22")
+        token, number = self.token.contract, self.token_of("K22")
         holder = token.functions.ownerOf(number).call()
+        receiver = self.refusals.address if self.refusals else ZERO_ADDRESS
+        sent = self.refused("transferFrom by the Refusals account", token.functions.transferFrom(holder, receiver, number),
+                            token=number)
+        # the holder is the per-consent address, for which nobody holds a key (decision D31): its transfer stays a call
         self.fund(holder)
-        by_holder = self.call("transferFrom by the holder of the token", token.functions.transferFrom(holder, stranger, number),
+        by_holder = self.call("transferFrom by the holder of the token", token.functions.transferFrom(holder, receiver, number),
                               holder, token=number)
-        owner = token.functions.owner().call()
-        by_owner = self.call("transferFrom by the owner of the contract", token.functions.transferFrom(holder, stranger, number),
-                             owner, token=number)
         still = self.read("ownerOf afterwards", token.functions.ownerOf(number), token=number)
-        self.note(outcome="REFUSED" if by_holder["refused"] and by_owner["refused"] else "ACCEPTED", reason_text=by_holder["reason"],
-                  checks={"the owner of the contract is refused as well": by_owner["reason"] == "ERC721: caller is not token owner or approved",
+        self.note(outcome="REFUSED" if self.refusal_outcome(sent) == "REFUSED" and by_holder["refused"] else "ACCEPTED",
+                  reason_text=sent["reason"], holder_reason=by_holder["reason"], transaction_status=sent["status"],
+                  transaction=sent["tx_hash"],
+                  checks={"the mined transaction reverts for the reason of the call": sent["reason_at_block"] == sent["reason"],
                           "the holder is still the per-consent address": still == holder})
 
     def s5_11(self):
         from eth_account import Account
         from services import credential_status, identity_service
-        # at creation: a clinician who holds no credential
-        spec = dict(self.spec("KPEND"), clinician="did:hospital:999")
+        clinician = self.did(CLINICIAN)
+        # at creation: a clinician whose did:key holds no credential
+        spec = dict(self.spec("KPEND"), clinician=self.did(NO_CREDENTIAL))
         count = len([e for e in self.ledger() if e["action"] == "CREATE_CONSENT"])
         created = self.screens.create(spec, shot_done=self.shot("S5-11_01_patient_clinician_without_credential"))
         refused_at_creation = created is None and len([e for e in self.ledger() if e["action"] == "CREATE_CONSENT"]) == count
         # at the approval: the issuer revokes the credential of one guardian, then that guardian approves
-        consent_id = self.cid("KPEND")
-        if identity_service.verify_identity("did:parent:D", role="guardian").valid:
-            credential_status.revoke_credential("did:parent:D")
-        self.screens.approve(consent_id, "did:parent:D", self.shot("S5-11_02_guardian_D_revoked_credential_refused"))
-        rejected = [e for e in self.rows(consent_id, "SIGN_CONSENT", "REJECTED") if e["actor_did"] == "did:parent:D"]
+        consent_id, revoked = self.cid("KPEND"), self.did("did:parent:D")
+        if identity_service.verify_identity(revoked, role="guardian").valid:
+            credential_status.revoke_credential(revoked)
+        self.screens.approve(consent_id, revoked, self.shot("S5-11_02_guardian_D_revoked_credential_refused"))
+        rejected = [e for e in self.rows(consent_id, "SIGN_CONSENT", "REJECTED") if e["actor_did"] == revoked]
         self.keep_shot("S5-11_02_guardian_D_revoked_credential_refused",
-                       bool(rejected) and not [e for e in self.rows(consent_id, "SIGN_CONSENT", "SUCCESS") if e["actor_did"] == "did:parent:D"],
+                       bool(rejected) and not [e for e in self.rows(consent_id, "SIGN_CONSENT", "SUCCESS") if e["actor_did"] == revoked],
                        "the approval of the guardian whose credential was revoked was not recorded as rejected")
-        # at the request: a requester whose credential carries another role
+        # at the request: a requester whose credential carries another role, signed by its own test wallet
         request = self.request("K22", requester="did:parent:A", after="S5-11_03_clinician_wrong_role_denied")
         # forged credentials, given to Algorithm 5.1
-        forger, own = Account.create(), identity_service.get_credential(CLINICIAN)
-        changed = copy.deepcopy(identity_service.get_credential("did:parent:A"))
+        forger, own = Account.create(), identity_service.get_credential(clinician)
+        changed = copy.deepcopy(identity_service.get_credential(self.did("did:parent:A")))
         changed["credentialSubject"]["role"] = "doctor"
-        forged = {"signed by a key that is not the issuer's": identity_service.issue_credential(CLINICIAN, "doctor", signer=forger),
+        forged = {"signed by a key that is not the issuer's": identity_service.issue_credential(clinician, "doctor", signer=forger),
                   "from an issuer that is not trusted": identity_service.issue_credential(
-                      CLINICIAN, "doctor", issuer_did="did:example:unknown-issuer", signer=forger),
+                      clinician, "doctor", issuer_did="did:example:unknown-issuer", signer=forger),
                   "with a changed role claim": changed,
-                  "issued to another identifier": identity_service.get_credential(REGISTRAR),
+                  "issued to another identifier": identity_service.get_credential(self.did(REGISTRAR)),
                   "expired": identity_service.issue_credential(
-                      CLINICIAN, "doctor", valid_until=(datetime.now() - timedelta(days=1)).isoformat(timespec="seconds"))}
-        answers = {name: identity_service.verify_identity(CLINICIAN, role="doctor", credential=credential).as_dict()
+                      clinician, "doctor", valid_until=(datetime.now() - timedelta(days=1)).isoformat(timespec="seconds"))}
+        answers = {name: identity_service.verify_identity(clinician, role="doctor", credential=credential).as_dict()
                    for name, credential in forged.items()}
-        control = identity_service.verify_identity(CLINICIAN, role="doctor", credential=own)
-        self.service({"called": "verify_identity('did:hospital:001', role='doctor', credential=<forged>)",
+        control = identity_service.verify_identity(clinician, role="doctor", credential=own)
+        self.service({"called": f"verify_identity('{clinician}' (did:hospital:001), role='doctor', credential=<forged>)",
                       "the_genuine_credential": control.result,
                       "forged": {name: {"result": a["result"], "reason": a["reason"]} for name, a in answers.items()}})
         self.note(outcome="REFUSED" if refused_at_creation and rejected and request["outcome"] == "DENIED" else "ACCEPTED",
@@ -1234,7 +1880,7 @@ class Run:
                   request_failed_checks=request["failed_checks"], deny_code=request["deny_code"],
                   forged_valid=sum(1 for a in answers.values() if a["result"] == "VALID"),
                   checks={"creation is refused": refused_at_creation, "the genuine credential is valid": control.valid,
-                          "the record of KPEND is unchanged": self.record(consent_id)["signatures"] == ["did:parent:A"],
+                          "the record of KPEND is unchanged": self.record(consent_id)["signatures"] == [self.did("did:parent:A")],
                           "the refused approval records the status check": bool(rejected) and
                               (rejected[-1]["metadata"].get("credential_checks") or {}).get("Status_valid") is False})
 
@@ -1252,7 +1898,7 @@ class Run:
 
     def s6_02_revoke(self):
         if not self.record(self.cid("KGR"))["revoked"]:               # a continued run does not revoke a second time
-            self.screens.guardian_revoke(self.cid("KGR"), "did:parent:B", self.shot("S6-02_03_guardian_B_revoked_alone"))
+            self.screens.guardian_revoke(self.cid("KGR"), self.did("did:parent:B"), self.shot("S6-02_03_guardian_B_revoked_alone"))
             self.keep_shot("S6-02_03_guardian_B_revoked_alone", bool(self.record(self.cid("KGR"))["revoked"]),
                            "the guardian's revocation of KGR was not recorded")
         revoke, onchain = self.revocation_rows("KGR")
@@ -1262,7 +1908,7 @@ class Run:
         self.note(outcome=m.get("revocation") if revoke and revoke["result"] == "SUCCESS" else "REFUSED",
                   revoker_role=m.get("revoker_role"), complete=m.get("complete"), onchain_revoke=(onchain or {}).get("result"),
                   checks={"the basis is one guardian before majority": m.get("basis") == "one guardian before majority",
-                          "the recipient is notified": m.get("recipients") == [CLINICIAN],
+                          "the recipient is notified": m.get("recipients") == [self.did(CLINICIAN)],
                           "the copy is deleted and its keys are destroyed": (m.get("shredded") or {}).get("shredded") is True})
 
     def s6_03(self):
@@ -1339,7 +1985,7 @@ class Run:
         if attested:
             self.remark("the attestation was not made a second time: its record of the earlier attempt was used")
         else:
-            self.screens.attest(consent_id, CLINICIAN, self.shot("S6-10_03_clinician_attestation_recorded"))
+            self.screens.attest(consent_id, self.did(CLINICIAN), self.shot("S6-10_03_clinician_attestation_recorded"))
             self.keep_shot("S6-10_03_clinician_attestation_recorded", bool(self.rows(consent_id, "PRESENT_ATTESTATION", "SUCCESS")),
                            "the attestation of the clinician was not recorded as verified")
         attested = self.rows(consent_id, "PRESENT_ATTESTATION")
@@ -1349,7 +1995,7 @@ class Run:
                   failed_checks=first["failed_checks"], state=first["state"],
                   attestation=attested[-1]["result"] if attested else None, second_outcome=second["outcome"],
                   checks={"the consent moved into SUSPENDED and back to ACTIVE": moves == ["SUSPENDED", "ACTIVE"],
-                          "the attestation is by the clinician": bool(attested) and attested[-1]["actor_did"] == CLINICIAN})
+                          "the attestation is by the clinician": bool(attested) and attested[-1]["actor_did"] == self.did(CLINICIAN)})
 
     def s6_11_day_before(self):
         self.issue("KTR", shot_done="S6-11_01_patient_created_minor")
@@ -1369,8 +2015,20 @@ class Run:
     def take_over(self, key, shot_before, shot_after):
         """The take-over on the Patient screen. Returns the record of the re-issue and the rows of the transition."""
         consent_id = self.cid(key)
+        patient = self.about["consents"][key]["patient"]
         if not self.consent(consent_id).successor_id:                 # a continued run does not take over a second time
-            self.screens.take_over(self.about["consents"][key]["patient"], self.shot(shot_before), self.shot(shot_after))
+            if self.parties.by_hand(patient):
+                self.screens.my_consents(patient, self.shot(shot_before))
+                self.hand_step(patient, [
+                    f"take over the consent {key} ({consent_id}) as the patient {patient}.",
+                    f"Open {self.url} in the browser that holds MetaMask, role Patient, select {patient} in 'Patient DID "
+                    "(Identity Pointer)'. Under 'My Consents' open 'Sign the re-issued consent ...', click 'Sign the re-issued "
+                    "consent with wallet' and confirm in MetaMask, then click 'Take over this consent (age of majority)'.",
+                    "The tool waits until the application has re-issued the consent."],
+                    lambda: self.consent(consent_id).successor_id, shots=[f"{shot_after}_metamask"] if shot_after else [])
+                self.screens.my_consents(patient, self.shot(shot_after))
+            else:
+                self.screens.take_over(patient, self.shot(shot_before), self.shot(shot_after))
         old = self.consent(consent_id)
         if not old.successor_id:
             last = self.rows(consent_id, "CAPACITY_TRANSITION")
@@ -1383,25 +2041,28 @@ class Run:
         transition = self.rows(consent_id, "CAPACITY_TRANSITION")
         for row in mint + revoke:
             self.track(new.consent_id, row["tx_hash"], row["block_number"])
+        if mint:                                   # the token of the re-issue, checked at its mint (decision D25)
+            self.mint_done(key + "2", new.consent_id, mint[-1], predecessor=consent_id)
         return old, new, (mint[-1] if mint else None), (revoke[-1] if revoke else None), (transition[-1] if transition else None)
 
     def s6_13(self):
         from services import revocation_service, state_service
         old, new, mint, revoke, transition = self.take_over("KTR", None, "S6-13_01_patient_took_over")
         refused = len(self.rows(old.consent_id, "REVOKE_CONSENT", "DENIED"))
-        self.screens.guardian_revoke(old.consent_id, "did:parent:A", self.shot("S6-13_02_guardian_refused_after_majority"))
+        self.screens.guardian_revoke(old.consent_id, self.did("did:parent:A"), self.shot("S6-13_02_guardian_refused_after_majority"))
         denied = self.rows(old.consent_id, "REVOKE_CONSENT", "DENIED")
         self.keep_shot("S6-13_02_guardian_refused_after_majority", len(denied) > refused,
                        "the revocation requested by the former guardian was not recorded as refused")
         # on the re-issued consent the former guardian is not offered by the screen: the request is made on a copy
         now, ledger, store = self.trusted(), ToolLedger(), self.run_store()
         reissue = self.consent(new.consent_id)
-        authority = revocation_service.revocation_authority(reissue, "did:parent:A", now["time"], store)
-        signature, _ = revocation_service.sign_revocation("did:parent:A", reissue.consent_id)
-        answer = revocation_service.revoke(reissue, "did:parent:A", signature=signature, now=now["time"], time_label=now["source"],
+        former = self.did("did:parent:A")
+        authority = revocation_service.revocation_authority(reissue, former, now["time"], store)
+        signature, _ = revocation_service.sign_revocation(former, reissue.consent_id, signer=self.parties.account("did:parent:A"))
+        answer = revocation_service.revoke(reissue, former, signature=signature, now=now["time"], time_label=now["source"],
                                            onchain_revoke=revocation_service.NO_CHAIN, audit=ledger, consent_store=store)
         self.service({"called": "revocation_authority, revoke", "on": f"a copy of the record of the re-issued consent KTR2 ({new.consent_id})",
-                      "revoker": "did:parent:A", "authority": authority, "result": answer["result"], "reason": answer["reason"],
+                      "revoker": former, "authority": authority, "result": answer["result"], "reason": answer["reason"],
                       "rows_in_the_ledger_of_the_tool": ledger.rows})
         self.note(outcome="REFUSED" if denied and answer["result"] == "DENIED" else "ACCEPTED",
                   reason=(denied[-1]["metadata"] or {}).get("reason") if denied else None, reason_on_reissue=answer["reason"],
@@ -1476,8 +2137,19 @@ class Run:
         if not self.record(consent_id)["revoked"]:                    # a continued run does not revoke a second time
             self.state["kept"][f"root_before_{key}"] = str(self.token.revocation_root())
             self.save()
-            self.screens.patient_revoke(self.about["consents"]["L" if key == "L2" else key]["patient"], consent_id,
-                                        self.shot(shot_before), self.shot(shot_after))
+            patient = self.about["consents"]["L" if key == "L2" else key]["patient"]
+            if self.parties.by_hand(patient):
+                self.screens.my_consents(patient, self.shot(shot_before))
+                self.hand_step(patient, [
+                    f"revoke the consent {key} ({consent_id}) as the patient {patient}.",
+                    f"Open {self.url} in the browser that holds MetaMask, role Patient, select {patient}. Under 'My "
+                    f"Consents' open 'Sign the revocation request of `{consent_id[:8]}...` before revoking', click 'Sign the "
+                    "revocation request with wallet' and confirm in MetaMask, then click 'Revoke' in the row of the consent.",
+                    "The tool waits until the application has recorded the revocation."],
+                    lambda: self.record(consent_id)["revoked"], shots=[f"{shot_after}_metamask"] if shot_after else [])
+                self.screens.my_consents(patient, self.shot(shot_after))
+            else:
+                self.screens.patient_revoke(patient, consent_id, self.shot(shot_before), self.shot(shot_after))
             self.keep_shot(shot_after, bool(self.record(consent_id)["revoked"]), f"the patient's revocation of {key} was not recorded")
         revoke, onchain = self.revocation_rows(key)
         if onchain and onchain.get("tx_hash"):
@@ -1545,12 +2217,12 @@ class Run:
                   retained_blobs_opened=evidence["retained_blobs_opened"],
                   checks={"a copy of the ciphertext was kept": len(retained) > 0, "no blob opens": opened == []})
 
-    def notified(self, key, shot, replaced=()):
+    def notified(self, key, shot, replaced=(), recipient=CLINICIAN):
         from services import notification_service
         consent_id = self.cid(key)
         check = notification_service.notification_check(consent_id, self.run_ledger(), consent_ids=[self.cid(k) for k in replaced])
         notices = self.rows(consent_id, "WITHDRAWAL_NOTIFICATION", "SENT")
-        self.screens.notices(consent_id, CLINICIAN, self.shot(shot))
+        self.screens.notices(consent_id, self.did(recipient), self.shot(shot))
         self.service({"called": "notification_check", "consent": consent_id, "with_the_consent_it_replaced": [self.cid(k) for k in replaced],
                       "answer": check, "notices": [dict(e["metadata"], modules=e["scope"]) for e in notices]})
         return check, notices
@@ -1559,8 +2231,8 @@ class Run:
         check, notices = self.notified("K22", "S6-23_01_clinician_notice")
         m = notices[-1]["metadata"] if notices else {}
         self.note(outcome="PASS" if check["complete"] and notices else "FAIL", notification=check["complete"],
-                  recipients=check["recipients"], missing=check["missing"],
-                  checks={"one notice names the recipient": len(notices) == 1 and m.get("recipient_did") == CLINICIAN,
+                  recipients=[self.label(r) for r in check["recipients"]], missing=check["missing"],
+                  checks={"one notice names the recipient": len(notices) == 1 and m.get("recipient_did") == self.did(CLINICIAN),
                           "it names the two releases": m.get("releases") == 2,
                           "it names the modules received": sorted(notices[-1]["scope"] or []) == ["Medication", "Observation"] if notices else False})
 
@@ -1586,8 +2258,8 @@ class Run:
                            "reason": None, "answer": again, "tx_hash": got["tx_hash"], "event": event})
         write_json(self.path("chain", "calls.json"), self.calls)
         self.evidence("chain/calls.json")
-        to_requester = commitment_service.open_tag(got["tag"], CLINICIAN, got["nonce"])
-        to_other = commitment_service.open_tag(got["tag"], REGISTRAR, got["nonce"])
+        to_requester = commitment_service.open_tag(got["tag"], self.did(CLINICIAN), got["nonce"])
+        to_other = commitment_service.open_tag(got["tag"], self.did(REGISTRAR), got["nonce"])
         self.service({"called": "open_tag", "tag": got["tag"], "with_the_requester_of_the_row": to_requester,
                       "with_another_clinician": to_other, "verification": got["tx_hash"], "event": event})
         self.state["kept"]["S7-01_tx"] = got["tx_hash"]
@@ -1626,7 +2298,7 @@ class Run:
 
     def s7_06(self):
         self.unprovable(self.consent(self.cid("K22")), "a copy of the record of K22, requester did:hospital:002",
-                        requester_did=REGISTRAR, scope=["Observation"])
+                        requester_did=self.did(REGISTRAR), scope=["Observation"])
 
     def s7_07(self):
         proof = self.prove(self.consent(self.cid("K22")), scope=["Observation"])
@@ -1687,27 +2359,113 @@ class Run:
 
     # ---- the case study -------------------------------------------------------------------------------------
     def cs_01(self):
-        from services import state_service
+        """Mr Faisal creates Layan's consent on the Patient screen (the patient interface) and proposes G and N; the
+        guardians fix them by signing c (decision D39). Layan's wallet address is entered on the form and bound in c
+        (decision SEC1). The date of birth comes from the guardians' credentials of the run (decision D7)."""
+        from services import commitment_service, state_service
         self.create("L", "CS-01_01_patient_form", "CS-01_02_patient_created")
         record = self.consent(self.cid("L"))
         scheduled = self.rows(self.cid("L"), "SCHEDULE_TRANSITION")
         self.note(outcome="CREATED", state=state_service.lifecycle_state(record, self.trusted()["time"]),
                   transition_scheduled=bool(scheduled) and bool(record.transitions),
-                  checks={"the record holds a commitment": bool(record.commitment), "nothing is on chain yet": not record.token_id})
+                  checks={"the record holds a commitment": bool(record.commitment), "nothing is on chain yet": not record.token_id,
+                          "c binds Layan's wallet address": commitment_service.patient_address_committed(record) is True
+                          and str(record.patient_address).lower() == str(self.parties.address(record.patient_did)).lower(),
+                          "G and N are those Mr Faisal proposed": (record.guardian_dids, record.threshold) ==
+                          (self.dids(self.about["consents"]["L"]["guardians"]), self.about["consents"]["L"]["threshold"])})
 
     def cs_02(self):
         from services import access_service, state_service
-        self.approve("L", "did:parent:A", "CS-02_01_guardian_faisal_1of2")
+        self.approve("L", "Faisal", "CS-02_01_guardian_faisal_1of2", shot_request="CS-02_00_guardian_faisal_signing_request")
         record = self.consent(self.cid("L"))
         write_json(self.path("app", "snapshots", "L_record_at_1_of_2.json"), self.record(self.cid("L")))
         self.note(outcome="PENDING" if not record.token_id else "ISSUED",
                   approvals=f"{len(access_service.guardian_approvals(record))}/{record.threshold}",
                   state=state_service.lifecycle_state(record, self.trusted()["time"]),
-                  checks={"the identity of the guardian was verified": bool(self.rows(self.cid("L"), "IDENTITY_VERIFICATION", "VALID"))})
+                  checks={"the identity of the guardian was verified": bool(
+                      [e for e in self.rows(self.cid("L"), "IDENTITY_VERIFICATION", "VALID") if e.get("actor_did") == self.did("Faisal")])})
+
+    def cs_04(self):
+        """Stage 3 on Layan's consent at 1 of 2 (decision D21), between Mr Faisal's approval and Mrs Huda's. The uncle
+        signs the approval of Layan's consent over its c with his own wallet, under his own did:key: the screen offers no
+        signing step to a party outside G, so he signs by hand in the browser console (a test wallet of the tool in a
+        rehearsal), and Algorithm 5.1 refuses him at Ward_match (his credential names another child). Then Mrs Huda's real
+        approval of K23, a consent of the scenario patient in the same run (S5-02), is put in the signature field of the
+        Guardian screen of Layan's consent and is refused, because it is over another c. The count of Layan's consent is
+        read from E before and after each: it stays 1 of 2. No consent is created and no transaction is sent."""
+        from services import access_service, identity_service
+        consent_id = self.cid("L")
+        layan, faisal, huda, uncle = self.consent(consent_id).patient_did, self.did("Faisal"), self.did("Huda"), self.did("Uncle")
+        if [e for e in self.rows(consent_id, "SIGN_CONSENT", "SUCCESS") if e["actor_did"] == huda]:
+            raise NotRun("Mrs Huda has approved Layan's consent already: the count no longer stands at 1 of 2")
+        offered = self.screens.guardian_options(consent_id, self.shot("CS-04_01_guardian_selector_without_uncle"))
+        record = self.consent(consent_id)
+        count_before = self.count(consent_id)
+        # the first row: the uncle, with his own wallet
+        typed = identity_service.approval_typed_data(uncle, consent_id, record.commitment)
+        signature = self.state["kept"].get("CS-04_uncle_signature")
+        if not signature:
+            signature = self.console_signature("Uncle", typed) if self.parties.by_hand("Uncle") else self.parties.sign(uncle, typed)
+            self.state["kept"]["CS-04_uncle_signature"] = signature
+            self.save()
+        now = self.trusted()["time"]
+        identity = identity_service.verify_identity(uncle, role="guardian", now=now, patient=layan)
+        own_signature = identity_service.verify_signature_v2(uncle, consent_id, record.commitment, signature)
+        on_copy = self.consent(consent_id)
+        on_copy.signatures.append(uncle)
+        on_copy.signature_data[uncle] = {"scheme": "EIP-712", "version": 2, "signer": self.parties.address("Uncle"),
+                                         "signature": signature}
+        copy_count = access_service.threshold_check(on_copy)
+        count_after_uncle = self.count(consent_id)
+        # the second row: Mrs Huda's real approval of K23, replayed on Layan's consent in the application
+        k23 = self.consent(self.cid("K23"))
+        source = (k23.signature_data or {}).get(huda) or {}
+        if not source.get("signature"):
+            raise NotRun("Mrs Huda's approval of K23 (S5-02) is missing")
+        replayed = source["signature"]
+        for_its_own = identity_service.verify_signature_v2(huda, k23.consent_id, k23.commitment, replayed)
+        for_layan = identity_service.verify_signature_v2(huda, consent_id, record.commitment, replayed)
+        before_click = len([e for e in self.rows(consent_id, "SIGN_CONSENT") if e["actor_did"] == huda])
+        self.screens.approve(consent_id, huda, self.shot("CS-04_02_guardian_replayed_signature_refused"), signature=replayed)
+        accepted = [e for e in self.rows(consent_id, "SIGN_CONSENT", "SUCCESS") if e["actor_did"] == huda]
+        self.keep_shot("CS-04_02_guardian_replayed_signature_refused", not accepted,
+                       "the replayed approval of Mrs Huda was recorded as an approval of Layan's consent")
+        count_after_replay = self.count(consent_id)
+        rows = [{"row": "the uncle's approval", "party": "Uncle", "did": uncle, "address": self.parties.address("Uncle"),
+                 "signed_by_hand": self.parties.by_hand("Uncle"), "presented": "an approval of Layan's consent over its c, "
+                 "signed with his own wallet", "typed_data": typed, "signature": signature,
+                 "signature_verifies_for_his_did_key": own_signature, "algorithm_5_1": identity.as_dict(),
+                 "refused_by": identity_service.refusal_words(identity), "count_before": count_before,
+                 "count_after": count_after_uncle, "on_a_copy_with_his_approval_added": {
+                     "result": copy_count.get("result"), "approvals_counted": copy_count.get("approvals_counted")}},
+                {"row": "Mrs Huda's approval of K23, replayed", "party": "Huda", "did": huda, "source_consent": k23.consent_id,
+                 "source_commitment": k23.commitment, "presented": "her signature of the SIGN_CONSENT row of K23, in the field "
+                 "'Signature of the approval (0x...)' of the Guardian screen of Layan's consent", "signature": replayed,
+                 "verifies_for_its_own_consent": for_its_own, "verifies_for_layan": for_layan,
+                 "refused_by": "EIP-712 signature verification over c of Layan's consent (Algorithm 5.2): the approval is "
+                               "over another c", "ledger_rows_of_huda_before": before_click,
+                 "approval_recorded": bool(accepted), "count_before": count_after_uncle, "count_after": count_after_replay}]
+        self.service({"called": "verify_identity (Algorithm 5.1, role guardian, patient Layan), verify_signature_v2, "
+                                "threshold_check on the record of L read from E and on a copy, and the Guardian screen",
+                      "consent": consent_id, "selector_offers": offered, "rows": rows,
+                      "note": "neither refusal adds a row to the audit ledger: the application has no step for an approval "
+                              "of a party outside G, and a signature that does not verify is refused on the screen without "
+                              "a record"})
+        self.note(outcome="REFUSED" if not identity.valid and not for_layan and not accepted else "ACCEPTED",
+                  uncle_identity=identity.result, uncle_reason=identity.reason, uncle_ward_match=identity.checks.get("Ward_match"),
+                  uncle_signature_verifies=own_signature, count_before=count_before, count_after_uncle=count_after_uncle,
+                  replay_verifies_for_its_own_consent=for_its_own, replay_verifies_for_layan=for_layan,
+                  count_after_replay=count_after_replay,
+                  checks={"the selector offers the two parents only": offered == [faisal, huda],
+                          "the uncle is refused at Ward_match": identity.checks.get("Ward_match") is False,
+                          "the uncle's approval is not counted on a copy":
+                              copy_count.get("result") != access_service.APPROVAL_THRESHOLD_MET
+                              and uncle not in (copy_count.get("approvals_counted") or []),
+                          "the record of L still holds Mr Faisal's approval alone": self.record(consent_id)["signatures"] == [faisal]})
 
     def cs_03(self):
         from web3.logs import DISCARD
-        self.approve("L", "did:parent:B", "CS-03_01_guardian_huda_2of2_token")
+        self.approve("L", "Huda", "CS-03_01_guardian_huda_2of2_token", shot_request="CS-03_00_guardian_huda_signing_request")
         mint = self.anchored("L", "CS-03_02_guardian_anchored")
         record = self.issued("L")
         receipt = self.w3.eth.get_transaction_receipt(mint["tx_hash"])
@@ -1718,28 +2476,8 @@ class Run:
                           dict(issued[0]["args"]) == {"tokenId": token, "commitment": int(record.commitment, 16)},
                           "the token stores the commitment and the revocation state": list(stored) == [int(record.commitment, 16), False]})
 
-    def cs_04(self):
-        from models.consent import Consent
-        from services import identity_service
-        offered = self.screens.guardian_options(self.cid("L"), self.shot("CS-04_01_guardian_selector_without_uncle"))
-        uncle = identity_service.verify_identity("did:parent:C", role="guardian")
-        path = self.path("app", "snapshots", "L_record_at_1_of_2.json")
-        if not os.path.exists(path):
-            raise NotRun("the copy of Layan's consent at 1 of 2 (CS-02) is missing")
-        with open(path, encoding="utf-8") as f:
-            row = json.load(f)
-        answer = self.outside_signer(Consent(**{k: v for k, v in row.items() if k in Consent.__dataclass_fields__}), "did:parent:C")
-        self.service({"called": "verify_identity, sign_consent_v2, guardian_approvals, threshold_met, lifecycle_state, submit_request",
-                      "on": "the copy of the record of Layan's consent kept at 1 of 2", "selector_offers": offered,
-                      "uncle_identity": uncle.as_dict(), **answer})
-        self.note(outcome="REFUSED" if answer["decision"]["outcome"] == "DENIED" and not answer["threshold_met"] else "ACCEPTED",
-                  uncle_identity=uncle.result, approvals_counted=answer["approvals_counted"], threshold_met=answer["threshold_met"],
-                  deny_code=answer["decision"]["deny_code"],
-                  checks={"the selector offers the two parents only": offered == ["did:parent:A", "did:parent:B"],
-                          "the request on the copy fails VA and VL": answer["decision"]["failed_checks"] == ["VA", "VL"]})
-
     def cs_05(self):
-        got = self.request("L", scope=["Observation", "Medication"], before="CS-05_01_clinician_matrix_all_pass",
+        got = self.request("L", requester="Mitchell", scope=["Observation", "Medication"], before="CS-05_01_clinician_matrix_all_pass",
                            after="CS-05_02_clinician_granted_two_modules")
         event = self.verification(got["tx_hash"])[1] if got["tx_hash"] else {}
         self.note(outcome=got["outcome"], deny_code=got["deny_code"], failed_checks=got["failed_checks"],
@@ -1748,10 +2486,13 @@ class Run:
                           "the proof was verified on chain": event.get("result") is True})
 
     def cs_06(self):
-        got = self.denied("L", requester=REGISTRAR, purpose="Research", scope=["Procedure"],
+        """The research registrar, whom Layan's consent does not name, requests Procedure for Research: VI fails first
+        (REQUESTER-NOT-NAMED) and VP fails on the purpose, in the order of the table of decision D11."""
+        got = self.denied("L", requester="Registrar", purpose="Research", scope=["Procedure"],
                           before="CS-06_01_clinician_registrar_vi_failed", after="CS-06_02_clinician_registrar_denied")
-        self.note(checks={"the row names the registrar and the request": (got["requester"], got["scope"], got["purpose"]) ==
-                          (REGISTRAR, ["Procedure"], "Research"), "nothing is released": got["modules_released"] == []})
+        self.note(deny_codes=got["deny_codes"],
+                  checks={"the row names the registrar and the request": (got["requester"], got["scope"], got["purpose"]) ==
+                          (self.did("Registrar"), ["Procedure"], "Research"), "nothing is released": got["modules_released"] == []})
 
     def cs_07(self):
         from services import state_service
@@ -1771,7 +2512,7 @@ class Run:
                           "the old consent names its successor": old.successor_id == new.consent_id and old.revoked})
 
     def cs_08(self):
-        got = self.request("L2", scope=["Observation", "Medication"], after="CS-08_01_clinician_granted_reissued")
+        got = self.request("L2", requester="Mitchell", scope=["Observation", "Medication"], after="CS-08_01_clinician_granted_reissued")
         day = datetime.fromisoformat(got["decision_time"]).date().isoformat() if got["decision_time"] else None
         transition_day = self.state["kept"].get("transition_day")
         self.state["kept"]["CS-08_tx"] = got["tx_hash"]
@@ -1801,16 +2542,16 @@ class Run:
                           "the revocation root has changed": root_before != root_after})
 
     def cs_10(self):
-        check, notices = self.notified("L2", "CS-10_01_clinician_notice", replaced=("L",))
+        check, notices = self.notified("L2", "CS-10_01_clinician_notice", replaced=("L",), recipient="Mitchell")
         m = notices[-1]["metadata"] if notices else {}
         self.note(outcome="PASS" if check["complete"] and notices else "FAIL", notification=check["complete"],
-                  recipients=check["recipients"], releases=m.get("releases"), missing=check["missing"],
-                  checks={"the registrar is not a recipient": REGISTRAR not in check["recipients"],
+                  recipients=[self.label(r) for r in check["recipients"]], releases=m.get("releases"), missing=check["missing"],
+                  checks={"the registrar is not a recipient": self.did("Registrar") not in check["recipients"],
                           "the data was received under both consents": sorted(m.get("received_under") or []) == sorted([self.cid("L"), self.cid("L2")]),
                           "the notice says that delivered data is not recalled": "not recalled" in (m.get("message") or "")})
 
     def cs_11(self):
-        got = self.denied("L2", before="CS-11_01_clinician_revoked_before_request", after="CS-11_02_clinician_denied_revoked")
+        got = self.denied("L2", requester="Mitchell", before="CS-11_01_clinician_revoked_before_request", after="CS-11_02_clinician_denied_revoked")
         self.note(checks={"nothing is released": got["modules_released"] == []})
 
     def cs_12(self):
@@ -1850,8 +2591,9 @@ class Run:
     # ---- the order of the run ---------------------------------------------------------------------------------
     # (scenario, the part of it, the function). A scenario is judged when its last part of the list has run.
     STAGES = {
-        1: [("S5-01", "", "s5_01"), ("S5-02", "", "s5_02"), ("S5-03", "", "s5_03"), ("S5-04", "", "s5_04"), ("S5-05", "", "s5_05"),
-            ("S5-06", "", "s5_06"), ("S5-07", "", "s5_07"), ("S5-08", "", "s5_08"), ("S5-09", "", "s5_09"), ("S5-10", "", "s5_10"),
+        1: [("S5-01", "creation and the first approval", "s5_01_first"), ("S5-12", "", "s5_12"),
+            ("S5-01", "the mint and the token", "s5_01_mint"), ("S5-02", "", "s5_02"), ("S5-03", "", "s5_03"),
+            ("S5-04", "", "s5_04"), ("S5-05", "", "s5_05"), ("S5-06", "", "s5_06"), ("S5-07", "", "s5_07"), ("S5-08", "", "s5_08"), ("S5-09", "", "s5_09"), ("S5-10", "", "s5_10"),
             ("S5-11", "", "s5_11"), ("S6-08", "creation, issue and the request inside the window", "s6_08_issue"),
             ("S6-09", "creation and one approval", "s6_09_create"), ("S6-07", "", "s6_07"), ("S6-16", "", "s6_16"),
             ("S6-01", "", "s6_01"), ("S7-01", "", "s7_01"), ("S6-03", "", "s6_03"), ("S6-04", "", "s6_04"), ("S6-05", "", "s6_05"),
@@ -1863,7 +2605,7 @@ class Run:
             ("S6-08", "after the expiry", "s6_08_expired"), ("S6-09", "after the expiry", "s6_09_expired"), ("S6-17", "", "s6_17"),
             ("S7-02", "", "s7_02"), ("S7-11", "", "s7_11"), ("S6-20", "", "s6_20"), ("S6-21", "", "s6_21"), ("S6-22", "", "s6_22"),
             ("S6-23", "", "s6_23"), ("S6-19", "", "s6_19"), ("S7-03", "", "s7_03"), ("CS-01", "", "cs_01"), ("CS-02", "", "cs_02"),
-            ("CS-03", "", "cs_03"), ("CS-04", "", "cs_04"), ("CS-05", "", "cs_05"), ("CS-06", "", "cs_06")],
+            ("CS-04", "", "cs_04"), ("CS-03", "", "cs_03"), ("CS-05", "", "cs_05"), ("CS-06", "", "cs_06")],
         2: [("S6-11", "the request after midnight", "s6_11_majority"), ("S6-13", "", "s6_13"), ("CS-07", "", "cs_07")],
         3: [("CS-08", "", "cs_08"), ("CS-09", "", "cs_09"), ("CS-10", "", "cs_10"), ("CS-11", "", "cs_11"), ("CS-12", "", "cs_12")],
         "close": [("CS-13", "", "cs_13")],
@@ -1980,8 +2722,72 @@ class Run:
                                "recorded as failed, because its request is not made on the following day.")
                 self.move_time(after + timedelta(minutes=5), "the following day begins")
 
+    def use_credentials(self):
+        """The credential store of the run, for the services of this process (the application is given the same file in
+        HALAH_CREDENTIALS_PATH)."""
+        from services import identity_service
+        os.environ["HALAH_CREDENTIALS_PATH"] = self.credentials_path
+        identity_service.CREDENTIALS_PATH = self.credentials_path
+
+    def collect_did_keys(self):
+        """The first start of the run: the did:key of each MetaMask account of Layan's case, as the wallet identifier of
+        the application shows it (the sidebar 'Wallet identifier (did:key)', one signature over a statement that approves
+        nothing). Each is checked against the public address of its account in the scenario list (Parties.set_did_key)."""
+        for label in self.parties.missing_did_keys():
+            entry = self.parties.entries[label]
+            self.say(f"    BY HAND: the did:key of the {entry['signs_with']} ({entry['address']}). Open {self.url} in the browser "
+                     "that holds MetaMask, choose that account, open 'Wallet identifier (did:key)' in the sidebar and click "
+                     "'Sign with wallet'. The did:key it shows:")
+            for _ in range(3):
+                try:
+                    self.parties.set_did_key(label, self.ask(f"    did:key of {label}: "))
+                    break
+                except ValueError as error:
+                    self.say(f"    {error}.")
+            else:
+                raise Stop(f"No did:key of the {entry['signs_with']} ({entry['address']}) was given: the credentials of the run "
+                           "cannot be issued without it.")
+
+    def issue_credentials(self):
+        """Stage 1, once, before the first scenario: the issuer issues the credentials of the run to the did:key
+        identifiers of the parties (decision D3), into the credential store of the run, which the application and this
+        process read (HALAH_CREDENTIALS_PATH). The date of birth of Layan and of the transition patient beside their
+        wards is set from the time of the chain, so that each turns eighteen on the day after stage 1 and the transition
+        happens inside the run (approved run-tool choice); the committed demonstration file is not changed. Every party
+        that holds a credential must then be valid by Algorithm 5.1, or the run stops."""
+        from services import identity_service
+        self.use_credentials()
+        if not os.path.exists(self.credentials_path):
+            missing = self.parties.missing_did_keys()
+            if missing:
+                raise Stop(f"The did:key of {', '.join(missing)} is not known: start the tool again and give it when it asks.")
+            born = eighteen_tomorrow(self.trusted()["time"])
+            creds = self.parties.credentials(born)
+            write_json(self.credentials_path, {"issuer": identity_service.ISSUER_DID,
+                                               "issuer_address": identity_service.TRUSTED_ISSUERS[identity_service.ISSUER_DID],
+                                               "note": "Credentials of the final run, issued at stage 1 to the did:key "
+                                                       "identifiers of its parties. Signed with the demo issuer key.",
+                                               "credentials": creds})
+            self.state["credentials"] = {"issued_at": datetime.now().isoformat(timespec="seconds"), "count": len(creds),
+                                         "birth_date_of_layan_and_the_transition_patient": born.isoformat(),
+                                         "file": os.path.relpath(self.credentials_path, self.out)}
+            self.save()
+            self.say(f"    {len(creds)} credentials issued to the did:key identifiers of the run (date of birth {born.isoformat()} "
+                     "for Layan and the transition patient)")
+        invalid = []
+        for label, entry in self.parties.entries.items():
+            if entry["claims_of"]:
+                role = "guardian" if entry["claims_of"].startswith("did:parent:") else "doctor"
+                result = identity_service.verify_identity(self.did(label), role=role)
+                if not result.valid and not (label == "did:parent:D" and "S5-11:" in self.state["done"]):
+                    invalid.append(f"{label} ({identity_service.refusal_words(result)})")
+        if invalid:
+            raise Stop(f"No valid credential of the run for {', '.join(invalid)} (Algorithm 5.1): the scenarios need them.")
+
     def run_stage(self, stage, only=None, same_day=False):
         self.prepare_stage(stage, same_day)
+        if stage == 1:
+            self.issue_credentials()
         mark = self.state["stages"].setdefault(str(stage), {})
         mark.setdefault("started", datetime.now().isoformat(timespec="seconds"))
         self.say(f"Stage {stage}")
@@ -1995,13 +2801,15 @@ class Run:
 
     # ---- the closing evidence ---------------------------------------------------------------------------------
     def verify_poc(self):
-        """Run the independent verification tool on the database of the run, in a process that holds no key."""
+        """Run the independent verification tool on the database of the run, in a process that holds no key, with the
+        run's CHAIN_ID and the time zone of this process. Its JSON goes to verification/verify_poc.json (--json): the
+        closing run fails when the contract holds a token that E names no consent for (decision K_token_not_in_E)."""
         environment = child_environment(os.environ)
         environment.update({name: os.environ[name] for name in ("RPC_URL", "CONTRACT_V4_ADDRESS", "VERIFIER_ADDRESS", "CHAIN_ID")
                             if os.environ.get(name)})
         environment["HALAH_DB_PATH"] = self.db
-        done = subprocess.run([sys.executable, "-m", "tools.verify_poc"], cwd=REPO, env=environment, capture_output=True,
-                              text=True, timeout=1800)
+        done = subprocess.run([sys.executable, "-m", "tools.verify_poc", "--json", self.path("verification", "verify_poc.json")],
+                              cwd=REPO, env=environment, capture_output=True, text=True, timeout=1800)
         # the tool names the RPC endpoint by its scheme and host only; a traceback could still name it in full, so both
         # texts go into the evidence through safe_text.redact
         text = redact(done.stdout) + f"\nexit code {done.returncode}\n"
@@ -2099,8 +2907,31 @@ class Run:
             receipts.append(entry)
             links.append({"kind": "transaction", "scenario": entry["scenario"], "action": f"{action} {entry['consent']}".strip(),
                           "hash_or_address": tx_hash, "block": entry.get("block_number", ""), "link": entry["explorer_link"]})
+        # the refused transactions of the Refusals account (decision D20), which the ledger does not hold
+        for refusal in self.state.get("refusals", []):
+            if not refusal.get("tx_hash"):
+                continue
+            entry = {"scenario": refusal["scenario"], "consent": "", "consent_id": None,
+                     "action": f"refused {refusal['function']}", "tx_hash": refusal["tx_hash"],
+                     "submitted_at": refusal.get("sent_at") or "", "confirmed_at": refusal.get("confirmed_at") or "",
+                     "latency_s": "", "explorer_link": self.explorer("tx", refusal["tx_hash"]), "reason": refusal.get("reason")}
+            try:
+                receipt, sent = w3.eth.get_transaction_receipt(refusal["tx_hash"]), w3.eth.get_transaction(refusal["tx_hash"])
+                block = w3.eth.get_block(receipt["blockNumber"])
+                price = int(receipt.get("effectiveGasPrice") or sent.get("gasPrice") or 0)
+                entry.update(status=int(receipt["status"]), block_number=int(receipt["blockNumber"]),
+                             block_time_utc=datetime.fromtimestamp(int(block["timestamp"]), timezone.utc).isoformat(),
+                             gas_used=int(receipt["gasUsed"]), effective_gas_price_wei=price,
+                             fee_eth=str(w3.from_wei(int(receipt["gasUsed"]) * price, "ether")), to=receipt["to"],
+                             event="", **{"from": receipt["from"]})
+            except Exception as error:
+                entry.update(status="NOT FOUND", error=redact(error)[:200])
+            receipts.append(entry)
+            links.append({"kind": "transaction", "scenario": entry["scenario"], "action": entry["action"],
+                          "hash_or_address": refusal["tx_hash"], "block": entry.get("block_number", ""), "link": entry["explorer_link"]})
         columns = ["scenario", "consent", "action", "tx_hash", "status", "block_number", "block_time_utc", "gas_used",
-                   "effective_gas_price_wei", "fee_eth", "from", "to", "event", "submitted_at", "confirmed_at", "latency_s", "explorer_link"]
+                   "effective_gas_price_wei", "fee_eth", "from", "to", "event", "reason", "submitted_at", "confirmed_at", "latency_s",
+                   "explorer_link"]
         write_json(self.path("chain", "receipts.json"), receipts)
         write_csv(self.path("chain", "receipts.csv"), columns, receipts)
         write_json(self.path("chain", "events.json"), events)
@@ -2116,6 +2947,156 @@ class Run:
         with open(self.path("links.md"), "w", encoding="utf-8") as f:
             f.write("\n".join(lines) + "\n")
         return receipts
+
+    # ---- the checks of the closing: the tokens at their mints, the times and the gas of the run ------------------------
+    def closing_check(self, name, passed, detail):
+        """One check of the closing that is not a scenario. A check that does not pass fails the run (end_of_run)."""
+        self.state.setdefault("closing_checks", {})[name] = {"passed": bool(passed), "detail": detail}
+        self.say(f"  {'ok' if passed else 'FAILED'}: {name}: {detail}")
+
+    def check_mints(self, receipts):
+        """Every token of the run was checked at its mint and passed (decisions D25 and K_token_not_in_E), and every mint
+        has its submit and confirm times in the evidence (Chapter 5, point 11; decision D27)."""
+        mints = self.state.get("mints") or {}
+        failed = [m["key"] for m in mints.values() if m.get("verified") is not True]
+        on_chain = [r for r in receipts if r.get("action") == "mint"]
+        unchecked = [r["tx_hash"] for r in on_chain if r["tx_hash"] not in {m.get("tx_hash") for m in mints.values()}]
+        self.closing_check("every token was checked at its mint", not failed and not unchecked,
+                           f"{len(mints)} tokens checked (verification/tokens/)" + (f"; failed: {', '.join(failed)}" if failed else "")
+                           + (f"; minted and not checked at the mint: {', '.join(unchecked)}" if unchecked else ""))
+        untimed = [r["tx_hash"] for r in on_chain if not (r.get("submitted_at") and r.get("confirmed_at"))]
+        self.closing_check("every mint has its submit and confirm times", bool(on_chain) and not untimed,
+                           f"{len(on_chain)} mints in chain/receipts.csv and chain/mints.json"
+                           + (f"; without both times: {', '.join(untimed)}" if untimed else ""))
+
+    def measure_submit_confirmation(self):
+        """tools/submit_confirmation.py over the evidence of the run, after export_chain (decision D27): the median,
+        minimum and maximum of the submit-to-confirmation times, written to timings/submit_confirmation.json. A
+        transaction that the ledger confirms and that has no event in chain/events.json is in none of the figures; for
+        the final run there must be none."""
+        from tools import submit_confirmation
+        try:
+            result = submit_confirmation.measure(self.out)
+        except Exception as error:
+            self.closing_check("submit-to-confirmation times", False, f"not measured: {redact(error)[:200]}")
+            return None
+        write_json(self.path("timings", "submit_confirmation.json"), result)
+        without = result["ledger_transactions_without_event"]
+        self.closing_check("submit-to-confirmation times", not without and result["summary"]["mint"]["n"] > 0,
+                           " ".join(submit_confirmation.summary_lines(result))
+                           + (f" The ledger confirms {len(without)} transaction(s) that have no event in chain/events.json."
+                              if without else ""))
+        return result
+
+    def gas_sequence(self):
+        """The mints and the revokes of the run, in the order of the chain, as tools/measure_gas_depth.py takes a
+        sequence: each mint with the commitment its ConsentIssued event carries, each revoke with its token."""
+        from tools.linkage_rate import chain_order
+        with open(self.path("chain", "events.json"), encoding="utf-8") as f:
+            events = json.load(f)
+        steps = []
+        for event in chain_order(events):
+            arguments = event.get("arguments") or {}
+            if event.get("event") == "ConsentIssued":
+                steps.append({"op": "mint", "commitment": str(arguments["commitment"]), "tokenId": int(arguments["tokenId"]),
+                              "tx_hash": event["tx_hash"]})
+            elif event.get("event") == "ConsentRevoked":
+                steps.append({"op": "revoke", "tokenId": int(arguments["tokenId"]), "tx_hash": event["tx_hash"]})
+        return steps
+
+    def measure_gas(self, receipts):
+        """Decision D28: the gas of the run's own mints and revokes in their order, at depths 16 and 8 on the in-memory
+        chain (tools/measure_gas_depth.py --sequence timings/gas_sequence.json --out timings/gas_depth.json), checked: no
+        depth not measured, and in every breakdown charges_captured, reconciled and call_cost_check.holds. Beside it the
+        receipt gas of every mint and revoke of this chain, in the same order (timings/gas_of_the_run.json)."""
+        by_hash = {r["tx_hash"]: r for r in receipts}
+        try:
+            steps = self.gas_sequence()
+        except (OSError, ValueError, KeyError) as error:
+            self.closing_check("gas of the mints and revokes at depths 16 and 8", False, f"no sequence: {error}")
+            return None
+        write_json(self.path("timings", "gas_of_the_run.json"),
+                   [{"op": s["op"], "token": s["tokenId"], "tx_hash": s["tx_hash"], "consent": (by_hash.get(s["tx_hash"]) or {}).get("consent"),
+                     "block_number": (by_hash.get(s["tx_hash"]) or {}).get("block_number"),
+                     "gas_used": (by_hash.get(s["tx_hash"]) or {}).get("gas_used")} for s in steps])
+        sequence, out = self.path("timings", "gas_sequence.json"), self.path("timings", "gas_depth.json")
+        write_json(sequence, [{k: v for k, v in s.items() if k in ("op", "commitment", "tokenId") and not (s["op"] == "mint" and k == "tokenId")}
+                              for s in steps])
+        if not steps:
+            self.closing_check("gas of the mints and revokes at depths 16 and 8", False, "the run made no mint")
+            return None
+        done = subprocess.run([sys.executable, os.path.join("tools", "measure_gas_depth.py"), "--sequence", sequence, "--out", out],
+                              cwd=REPO, env=child_environment(os.environ), capture_output=True, text=True, timeout=3600)
+        with open(self.path("timings", "gas_depth.txt"), "w", encoding="utf-8") as f:
+            f.write(redact(done.stdout) + (redact(done.stderr) if done.stderr.strip() else "") + f"\nexit code {done.returncode}\n")
+        problems = []
+        result = {}
+        if done.returncode != 0 or not os.path.exists(out):
+            problems.append(f"exit code {done.returncode}: {(redact(done.stderr).strip().splitlines() or [''])[-1][:200]}")
+        else:
+            with open(out, encoding="utf-8") as f:
+                result = json.load(f)
+            if result.get("not_measured"):
+                problems.append(f"not measured: {result['not_measured']}")
+            for op in result.get("operations", []):
+                for depth in result.get("depths", []):
+                    b = (op.get(str(depth)) or {}).get("breakdown") or {}
+                    if not (b.get("charges_captured") is True and b.get("reconciled") is True
+                            and (b.get("call_cost_check") or {}).get("holds") is True):
+                        problems.append(f"step {op.get('step')} ({op.get('op')}) at depth {depth}: the breakdown does not check")
+            measured = result.get("sequence") or {}
+            if (measured.get("mints"), measured.get("revokes")) != (sum(s["op"] == "mint" for s in steps), sum(s["op"] == "revoke" for s in steps)):
+                problems.append("the sequence measured is not the sequence of the run")
+        self.closing_check("gas of the mints and revokes at depths 16 and 8", not problems,
+                           f"{len(steps)} steps of the run, timings/gas_depth.json" + (f"; {'; '.join(problems)}" if problems else ""))
+        return result
+
+    def local_timing_words(self):
+        """What the evidence holds of the timings of Table 5.8, which tools/measure_local_timing.py makes on the machine
+        of the measurement and not this tool: not measured yet, or the build line of the file. A build with tracked files
+        changed from its commit (git_tracked_files_changed) is named, since the measurement must run on a clean tree at
+        the tagged commit of the run."""
+        path = self.path("timings", "metrics_local.json")
+        if not os.path.exists(path):
+            return "not measured yet: run the command of timings/README.md on the machine of the measurement"
+        try:
+            with open(path, encoding="utf-8") as f:
+                environment = json.load(f).get("environment") or {}
+        except (OSError, ValueError) as error:
+            return f"the file cannot be read ({error})"
+        changed = environment.get("git_tracked_files_changed")
+        build = (self.state.get("build") or {}).get("commit")
+        return (f"measured on build {str(environment.get('git_commit'))[:12]}"
+                + (f" WITH {changed} TRACKED FILES CHANGED: measure again on a clean tree" if changed else " on a clean tree")
+                + ("" if environment.get("git_commit") == build else f", and the run is build {str(build)[:12]}"))
+
+    def write_timings_readme(self):
+        out_local = os.path.relpath(self.path("timings", "metrics_local.json"), REPO)
+        evidence = os.path.relpath(self.out, REPO)
+        with open(self.path("timings", "README.md"), "w", encoding="utf-8") as f:
+            f.write("# Timings\n\n"
+                    "Table 5.8, the local operations (decision D27). The final run does not measure them: they are measured "
+                    "on the machine of the measurement, from the repository root, on a clean tree at the tagged commit of "
+                    "the run (git status shows nothing), so that the build line of the file reads 'build <commit>' without "
+                    "'with N tracked files changed':\n\n"
+                    f"    python3 tools/measure_local_timing.py --out {out_local}\n\n"
+                    "It makes 1,000 trials of each operation and reports the median, the mean, the minimum and the maximum, "
+                    "with the machine (processor, cores, memory, operating system, Python and Node). When the consent of "
+                    "the store has no approval signature or a row of Table 5.8 is missing, it stops with exit code 1 and the "
+                    "line 'The measurement stopped: ...' on its standard error, and writes no file: that is a failed step, "
+                    "to be made again.\n"
+                    f"State of this folder: {self.local_timing_words()}.\n\n"
+                    "The submit-to-confirmation time of every mint, revoke and verification of this run (Chapter 5, point "
+                    "11): the closing made it, after the export of the chain, into submit_confirmation.json. The same "
+                    "command again:\n\n"
+                    f"    python3 tools/submit_confirmation.py {evidence} --out {os.path.join(evidence, 'timings', 'submit_confirmation.json')}\n\n"
+                    "The gas of the mints and revokes of this run in their order, at tree depths 16 and 8 on the in-memory "
+                    "chain (decision D28): the closing made it into gas_depth.json from gas_sequence.json; the receipt gas "
+                    "of the same transactions on this chain is gas_of_the_run.json. The same command again:\n\n"
+                    f"    python3 tools/measure_gas_depth.py --sequence {os.path.join(evidence, 'timings', 'gas_sequence.json')} "
+                    f"--out {os.path.join(evidence, 'timings', 'gas_depth.json')}\n\n"
+                    "The gas, the fee and the latency of every transaction of this run are in ../chain/receipts.csv, and the "
+                    "submit and confirm times of every mint in ../chain/mints.json.\n")
 
     def run_tests(self):
         """The automated test suite, in a process that knows neither the database nor the chain of the run."""
@@ -2157,14 +3138,11 @@ class Run:
         self.say("  " + time_source_words(self.state["time_sources"]))
         receipts = self.export_chain(ledger)
         os.makedirs(os.path.join(self.out, "timings"), exist_ok=True)
-        with open(self.path("timings", "README.md"), "w", encoding="utf-8") as f:
-            f.write("# Timings\n\nThe final run measures nothing here. The timings of the local operations are made with\n"
-                    "tools/measure_local_timing.py, over at least 1,000 trials, from the repository root:\n\n"
-                    f"    N_RUNS=1000 TIMING_OUT={os.path.relpath(os.path.join(self.out, 'timings', 'metrics_local.json'), REPO)} "
-                    "python3 tools/measure_local_timing.py\n\n"
-                    "It reports the median, the mean, the minimum and the maximum of the credential check, the identity\n"
-                    "verification of Algorithm 5.1, the signature recovery, the decision rule and the request path.\n"
-                    "The gas, the fee and the latency of every transaction of this run are in ../chain/receipts.csv.\n")
+        self.state["closing_checks"] = {}
+        self.check_mints(receipts)
+        self.measure_submit_confirmation()
+        self.measure_gas(receipts)
+        self.write_timings_readme()
         line, tests = self.run_tests() if with_tests else ("the test suite was not run", {})
         self.check_build("closing")                # the files are still those of the first start, or README.md says which are not
         self.state["tests"] = line
@@ -2180,8 +3158,12 @@ class Run:
         counts = counts or count_results(summary_rows(scenarios, self.state["results"]))
         build = self.state.get("build") or build_identity()
         changes = self.state.get("build_changes", [])
-        lines = ["# Evidence of the final run of the HALAH prototype", "",
-                 f"Started {self.state['started']}. Chain {self.chain_id} ({'Sepolia' if self.sepolia else 'not Sepolia'}).",
+        lines = ["# Evidence of the final run of the HALAH prototype", ""]
+        if self.state.get("rehearsal"):
+            lines += ["REHEARSAL. This folder is a rehearsal on a local test chain, not the final run: test wallets of the run "
+                      "tool signed in place of the MetaMask accounts of Layan's case and of the Refusals account "
+                      "(decision D4). parties.json names every stand-in.", ""]
+        lines += [f"Started {self.state['started']}. Chain {self.chain_id} ({'Sepolia' if self.sepolia else 'not Sepolia'}).",
                  f"Build at the first start: {build_words(build)} (the files and their checksums: run_state.json, \"build\")."]
         if changes:
             lines += ["THE BUILD CHANGED DURING THE RUN. This folder holds the work of more than one build:"]
@@ -2190,7 +3172,13 @@ class Run:
                       for c in changes]
         else:
             lines += ["The files of the build were the same at every start" + (" and at the closing." if self.state.get("closed") else " so far.")]
-        lines += [f"ConsentSBTv4 {self.token.address}, ConsentDecisionVerifier {self.verifier.address} (all four contracts: chain/contracts.json).", "",
+        lines += [f"ConsentSBTv4 {self.token.address}, ConsentDecisionVerifier {self.verifier.address} (all four contracts: chain/contracts.json).",
+                  "The owner of the contracts is the application's account only. The parties sign with their own wallets: "
+                  "the parties of the scenario consents with test wallets of the tool, the parties of Layan's case by hand "
+                  "in MetaMask" + (" (in this rehearsal: test wallets standing in for them)" if self.state.get("rehearsal") else "")
+                  + f"; parties.json names each by address and did:key. Refused transactions of S5-08 to S5-10 from the "
+                  f"Refusals account {self.parties.refusals_address or '(not given)'}: chain/refusals.json.",
+                  f"Hand steps recorded: {len(self.state.get('hand_steps') or [])} (run_state.json, \"hand_steps\").", "",
                   "Stages:"]
         lines += [f"- stage {n}: started {s.get('started', '-')}, ended {s.get('ended', 'not ended')}" for n, s in sorted(self.state["stages"].items())]
         lines += [f"- the time of the chain was moved by {m['seconds']} seconds at {m['at']} ({m['why']})" for m in self.state["time_moves"]]
@@ -2198,7 +3186,17 @@ class Run:
                       f"of {len(scenarios)}." + ("" if self.state.get("closed") else " The run is not closed yet."),
                   f"Automated test suite: {tests or self.state.get('tests') or 'not run yet'}.",
                   time_source_words(self.state.get("time_sources")),
-                  f"Transactions with a receipt: {len(receipts) if receipts is not None else 'see chain/receipts.csv'}.", "",
+                  f"Transactions with a receipt: {len(receipts) if receipts is not None else 'see chain/receipts.csv'}."]
+        checks = self.state.get("closing_checks") or {}
+        lines += [f"Check of the closing, {name}: {'passed' if c['passed'] else 'FAILED'} ({c['detail']})" for name, c in checks.items()]
+        lines += ["",
+                  "The verification tool (verification/): the header line 'What is checked' states the checks in the words of "
+                  "Chapter 5, point 13 and Chapter 7, point 5. A line [OK] is a check that passed, [XX] a check that failed, "
+                  "[--] information that is not a check. An [XX] line names, among others: a token on the contract that E "
+                  "names no consent for (decision K_token_not_in_E: the closing run then fails); an ONCHAIN_MINT row whose "
+                  "transaction is not found or reverted; a mint receipt sent to another contract than ConsentSBTv4 of the "
+                  "run. Each token was also checked right after its mint, before any revocation could delete its opening "
+                  "(verification/tokens/). No file holds the RPC URL: the endpoint is named by its scheme and host only.", "",
                   "| File | What it holds |", "|---|---|",
                   "| summary/summary.md, .csv, .json | one line for each scenario: class, expected and observed decision and deny code, result, evidence |",
                   "| screens/ | one screenshot for each step that has a screen, named by scenario |",
@@ -2211,12 +3209,17 @@ class Run:
                   "| chain/events.json | the decoded events of those receipts |",
                   "| chain/calls.json | every call that sent nothing: the attacks on the contracts and the refused proofs |",
                   "| links.md, links.csv | one explorer link for each contract and each transaction |",
-                  "| verification/verify_poc.txt | the output of the independent verification tool over the database of the run |",
+                  "| chain/refusals.json | the refused transactions of the Refusals account (S5-08 to S5-10): hash, block, status 0, gas, reason |",
+                  "| chain/mints.json | every mint in order: token, block, gas, submit and confirm times, the result of its check at the mint |",
+                  "| verification/tokens/ | each token checked right after its mint (text and JSON of tools/verify_poc.verify_token) |",
+                  "| verification/verify_poc.txt, verify_poc.json | the output of the independent verification tool over the database of the run, closing run |",
                   "| tests/ | the output of the automated test suite of the same build |",
-                  "| timings/README.md | the commands for the timing runs, which the final run does not make |",
+                  "| timings/ | README.md (the commands of Table 5.8), submit_confirmation.json, gas_sequence.json, gas_depth.json, gas_of_the_run.json |",
+                  "| parties.json | every party by label, address and did:key, and the Refusals account; no key |",
                   "| preflight.txt, preflight.json | the read-only checks before anything was sent |",
                   "| run_state.json | the state of the run: the build, stages, consent identifiers, what each scenario observed. It holds no key |",
-                  "| app/ | the stores of the run (database, vault, key store, status list, log). Not evidence to publish |"]
+                  "| app/ | the stores of the run (database, vault, key store, credential store, status list, log). Not evidence to publish |",
+                  "| private/ | the keys of the test wallets of the run, owner only, covered by its own .gitignore. Never to publish or commit |"]
         with open(self.path("README.md"), "w", encoding="utf-8") as f:
             f.write("\n".join(lines) + "\n")
 
@@ -2255,15 +3258,42 @@ def preflight(run, signer, stage):
     say("Verification key", "zk/build matches the deployed Groth16 verifier")
     say("Tokens issued so far", read["consent_count"])
     say("Block of the token deployment", deploy_block_words(os.environ.get("CONTRACT_V4_DEPLOY_BLOCK")))
-    valid = {did: identity_service.verify_identity(did, role=role).valid
-             for did, role in [(f"did:parent:{x}", "guardian") for x in "ABCDE"] + [(CLINICIAN, "doctor"), (REGISTRAR, "doctor")]}
-    revoked_in_the_run = "S5-11:" in run.state["done"]
-    needed = [did for did, good in valid.items() if not good and did != "did:parent:E" and not (did == "did:parent:D" and revoked_in_the_run)]
-    if needed:
-        raise Stop(f"No valid demonstration credential for {', '.join(needed)} (Algorithm 5.1): the scenarios need them.")
-    say("Credentials valid by Algorithm 5.1", ", ".join(did for did, good in valid.items() if good))
-    if not valid["did:parent:E"]:
-        say("did:parent:E", "no valid credential: scenario S5-03 will be reported NOT RUN")
+    if identity_service.CHAIN_ID != run.chain_id:
+        raise Stop(f"The signatures of the run are made for chain {identity_service.CHAIN_ID} (CHAIN_ID) and the endpoint answers "
+                   f"for chain {run.chain_id}: set CHAIN_ID={run.chain_id}.")
+    if not run.state["consents"] and not run.state["stages"].get("1") and read["consent_count"] != 0:
+        raise Stop(f"ConsentSBTv4 holds {read['consent_count']} tokens before the first start of the run: the run is made on fresh "
+                   "contracts (decision D18), so that every token of the contract is a token of the run. Deploy the four contracts "
+                   "again (python3 -m blockchain.deploy_v4) and name a new folder.")
+    owner = str(read["owner"]).lower()
+    parties = run.parties
+    used = [label for label, e in parties.entries.items() if str(e.get("address") or "").lower() == owner]
+    if used or str(parties.refusals_address or "").lower() == owner:
+        raise Stop(f"The owner of the contracts is the application's account only, and the scenario list gives its address to "
+                   f"{', '.join(used) or 'the Refusals account'}.")
+    say("Parties", f"{sum(1 for e in parties.entries.values() if not e['metamask'])} with test wallets of the tool (private/), "
+                   f"{sum(1 for e in parties.entries.values() if e['metamask'])} of Layan's case "
+                   + ("standing in for MetaMask (REHEARSAL)" if parties.rehearsal else "by hand in MetaMask") + " (parties.json)")
+    if os.path.exists(run.credentials_path):
+        say("Credentials of the run", f"issued {(run.state.get('credentials') or {}).get('issued_at', 'at stage 1')} "
+                                      f"({os.path.relpath(run.credentials_path, run.out)})")
+    else:
+        say("Credentials of the run", "issued at the start of stage 1, to the did:key identifiers of the parties")
+    if run.refusals is None:
+        raise Stop("The run does not start without the key of the Refusals account (decision D20).")
+    refusals, price_now = run.refusals.address, w3.eth.gas_price
+    if refusals.lower() == owner:
+        raise Stop("The Refusals account is the owner of the contracts: its transactions would not be refused.")
+    if not parties.rehearsal and refusals.lower() != str(parties.refusals_address or "").lower():
+        raise Stop(f"The key typed is the key of {refusals}, and the Refusals account of the scenario list is "
+                   f"{parties.refusals_address}.")
+    need = REFUSALS_SENT * REFUSAL_GAS * price_now
+    held = w3.eth.get_balance(refusals)
+    say("Refusals account", f"{refusals}, {w3.from_wei(held, 'ether'):.6f} ETH (the three refused transactions need at most "
+                            f"{w3.from_wei(need, 'ether'):.6f} ETH at this price)")
+    if stage == 1 and held < need:
+        raise Stop(f"The Refusals account {refusals} holds {w3.from_wei(held, 'ether'):.6f} ETH, below the "
+                   f"{w3.from_wei(need, 'ether'):.6f} ETH that the three refused transactions may need.")
     balance, price = w3.eth.get_balance(signer), w3.eth.gas_price
     cost = ESTIMATED_GAS * price
     say("Balance of the signer", f"{w3.from_wei(balance, 'ether'):.6f} ETH")
@@ -2293,7 +3323,41 @@ def evidence_folder(args, network):
     return os.path.join(base, f"final_run_{datetime.now():%Y-%m-%d}_{network}")
 
 
-def main(argv=None):
+def settings_without_refusals_key(load):
+    """The settings of the run, read by `load` (the import of blockchain/contract.py, which reads the .env file of the
+    repository as the application does), and the key of the Refusals account as the shell gave it. The key is taken out
+    of the environment before the settings are read, so that no child process and not the application inherits it; a
+    key that the settings file gives is refused (decision D20: it is never kept in a file of the repository)."""
+    typed = os.environ.pop(REFUSALS_ENV, None)
+    load()
+    if os.environ.pop(REFUSALS_ENV, None) is not None:
+        raise Stop(f"{REFUSALS_ENV} is in a settings file: the key of the Refusals account is never kept in a file of the "
+                   "repository. Take it out of the file, and set it in the shell of the run or type it at the prompt.")
+    return typed
+
+
+def refusals_key(typed, rehearsal, interactive=None):
+    """The key of the Refusals account as Yasir types it (decision D20): `typed` is the value FINAL_RUN_REFUSALS_KEY had
+    in the environment of the shell, taken out of it before the .env file was read. Without it, the key is asked for at
+    a prompt that does not show it, when the tool runs in a terminal. A rehearsal needs none: a test wallet of the tool
+    stands in for the account. Returns an eth_account LocalAccount, or None in a rehearsal; never prints the key."""
+    from eth_account import Account
+    if rehearsal:
+        return None
+    interactive = sys.stdin.isatty() if interactive is None else interactive
+    if not (typed or "").strip() and interactive:
+        typed = getpass.getpass("Key of the Refusals account (not shown): ")
+    if not (typed or "").strip():
+        raise Stop(f"The run does not start without the key of the Refusals account (decision D20): set {REFUSALS_ENV} in the "
+                   "shell of the Codespace, or start the tool in a terminal, where it asks for the key without showing it. "
+                   "The key is never read from a file of the repository.")
+    try:
+        return Account.from_key(typed.strip())
+    except Exception:
+        raise Stop("The key of the Refusals account is not a usable key.") from None
+
+
+def main(argv=None, ask=input):
     parser = argparse.ArgumentParser(prog="python3 tools/final_run.py", description="The final run of the HALAH prototype.")
     parser.add_argument("--out", help="the evidence folder (default: evidence/final_run_<date>_<network>, or FINAL_RUN_OUT)")
     parser.add_argument("--stage", choices=("1", "2", "3", "close"), help="run this stage (default: the stage that is due)")
@@ -2302,6 +3366,8 @@ def main(argv=None):
                         help="a trial: run stage 3 on the day of the transition (CS-08 is then recorded as failed)")
     parser.add_argument("--accept-build-change", action="store_true",
                         help="continue a run although the files of the build have changed since its first start")
+    parser.add_argument("--rehearsal", action="store_true",
+                        help="a rehearsal on a local test chain: test wallets of the tool sign in place of MetaMask")
     args = parser.parse_args(argv)
     os.chdir(REPO)
     about, scenarios = load_scenarios()
@@ -2310,7 +3376,8 @@ def main(argv=None):
     if unknown:
         raise Stop(f"No scenario of the list is called {', '.join(unknown)}.")
 
-    import blockchain.contract                     # reads the .env file of the repository, as the application does
+    # reads the .env file of the repository, as the application does; the key of the Refusals account is not taken from it
+    typed = settings_without_refusals_key(lambda: __import__("blockchain.contract"))
     missing = missing_settings(os.environ)
     if missing:
         raise Stop(" ".join(missing))
@@ -2319,7 +3386,9 @@ def main(argv=None):
         signer = Account.from_key(os.environ["PRIVATE_KEY"]).address
     except Exception:
         raise Stop("PRIVATE_KEY is not a usable key.") from None
-    # The application is given the settings as they are. The tool itself keeps no key: it sends nothing.
+    refusals = refusals_key(typed, args.rehearsal)
+    typed = None
+    # The application is given the settings as they are. The tool itself keeps no key of the owner.
     application = dict(os.environ)
     del os.environ["PRIVATE_KEY"]
 
@@ -2328,25 +3397,40 @@ def main(argv=None):
         chain_id = Web3(Web3.HTTPProvider(os.environ["RPC_URL"], request_kwargs={"timeout": 30})).eth.chain_id
     except Exception as error:
         raise Stop(f"The chain could not be reached at RPC_URL ({(redact(error).splitlines() or [''])[0][:200]}).") from None
-    out = evidence_folder(args, "sepolia" if chain_id == SEPOLIA else f"chain{chain_id}")
+    if args.rehearsal and not rehearsal_allowed(chain_id, os.environ["RPC_URL"]):
+        raise Stop(f"A rehearsal runs on a local test chain only (chain {', '.join(str(c) for c in LOCAL_CHAINS)} at "
+                   f"{' or '.join(LOCAL_HOSTS)}): test wallets of the tool never sign in place of MetaMask on chain {chain_id}.")
+    out = evidence_folder(args, ("rehearsal_" if args.rehearsal else "") + ("sepolia" if chain_id == SEPOLIA else f"chain{chain_id}"))
     os.makedirs(os.path.join(out, "app"), exist_ok=True)
     with open(os.path.join(out, "app", ".gitignore"), "w", encoding="utf-8") as f:
         f.write("*\n")
-    run = Run(out, about, scenarios)
+    run = Run(out, about, scenarios, rehearsal=args.rehearsal, ask=ask)
+    run.parties.load()
     run.connect()
     run.same_contracts()
+    if args.rehearsal:
+        run.refusals = run.parties.account("Refusals")
+        if run.w3.eth.get_balance(run.refusals.address) == 0:
+            run.fund(run.refusals.address)
+    else:
+        run.refusals = refusals
     # The stores: the application writes the database, the vault and the key store of the run. The tool keeps its own
-    # services away from them, and shares one file with the application, the credential status list.
+    # services away from them, and shares two files with the application: the credential store of the run, which the
+    # issuer writes once at stage 1, and the credential status list.
     database = os.path.join(out, "app", "halah_final.db")
     status_list = os.path.join(out, "app", "credential_status.json")
-    application.update(HALAH_DB_PATH=database, HALAH_STATUS_LIST_PATH=status_list, CHAIN_ID=str(run.chain_id))
-    for name in ("HALAH_VAULT_PATH", "HALAH_KEYSTORE_PATH"):
+    application.update(HALAH_DB_PATH=database, HALAH_STATUS_LIST_PATH=status_list, CHAIN_ID=str(run.chain_id),
+                       HALAH_CREDENTIALS_PATH=run.credentials_path)
+    for name in ("HALAH_VAULT_PATH", "HALAH_KEYSTORE_PATH", REFUSALS_ENV):
         application.pop(name, None)
     os.environ.update(HALAH_DB_PATH=":memory:", HALAH_VAULT_PATH=":memory:", HALAH_KEYSTORE_PATH=":memory:",
                       HALAH_STATUS_LIST_PATH=status_list, CHAIN_ID=str(run.chain_id))
+    run.use_credentials()
 
     stage = args.stage or str(run.due_stage())
     print(f"Evidence folder: {out}")
+    if args.rehearsal:
+        print("REHEARSAL on a local test chain: test wallets of the tool sign in place of the MetaMask accounts.")
     print(f"Stage that is due: {run.due_stage()}" + ("" if args.stage is None else f" (asked for: {args.stage})"))
     lines, facts = preflight(run, signer, int(stage) if stage.isdigit() else 0)
     print("\n".join(lines))
@@ -2363,9 +3447,11 @@ def main(argv=None):
     closing = False
     try:
         url = run.start_application(application)
+        run.url = url
         run.start_browser(url)
         print(f"The application of the run answers at {url} (database {database})")
         run.check_screens()
+        run.collect_did_keys()
         if stage == "close":
             counts, closing = run.close(), True
         else:

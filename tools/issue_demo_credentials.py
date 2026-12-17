@@ -51,10 +51,12 @@ DOCTORS = [("did:hospital:001", "Hospital 001", "AU", [LAYAN, SCENARIOS, TRANSIT
            ("did:hospital:005", "Hospital 005", "AU", [SCENARIOS])]
 
 
-def _guardian(subject, wards):
-    """The credential of a guardian: its wards, and the date of birth of each ward that has one."""
+def _guardian(subject, wards, birth_dates=None):
+    """The credential of a guardian: its wards, and the date of birth of each ward that has one (BIRTH_DATES, or
+    `birth_dates` when it is given)."""
+    dates = BIRTH_DATES if birth_dates is None else birth_dates
     return issue_credential(subject, "guardian", guardian_of=wards,
-                            ward_birth_dates={w: BIRTH_DATES[w] for w in wards if w in BIRTH_DATES})
+                            ward_birth_dates={w: str(dates[w]) for w in wards if w in dates})
 
 
 def demo_credentials():
@@ -63,11 +65,15 @@ def demo_credentials():
            [issue_credential(d, "doctor", org, context=context, treating_clinician_of=treats) for d, org, context, treats in DOCTORS]
 
 
-def wallet_credentials(wallets):
+def wallet_credentials(wallets, birth_dates=None):
     """The credentials of the parties whose wallets have did:key identifiers (decision D3). `wallets` maps a
     demonstration identifier of GUARDIANS or DOCTORS to the did:key of that party's wallet, and the party's credential
-    is issued to the did:key with the same role and claims. Raises ValueError for an identifier this tool does not
-    issue, or a value that is not the did:key of a secp256k1 key, the kind of key a wallet signs with."""
+    is issued to the did:key with the same role and claims. `birth_dates` (patient -> date of birth) replaces
+    BIRTH_DATES in the guardians' credentials: tools/final_run.py issues the credentials of its run at stage 1 with the
+    date of birth of Layan and of the transition patient set relative to the time of the run, so that the transition at
+    majority happens inside the run, while the committed demonstration file keeps the dates of BIRTH_DATES. Raises
+    ValueError for an identifier this tool does not issue, or a value that is not the did:key of a secp256k1 key, the
+    kind of key a wallet signs with."""
     from services import did_resolver
     known = {g for g, _ in GUARDIANS} | {d for d, *_ in DOCTORS}
     unknown = sorted(set(wallets) - known)
@@ -80,7 +86,7 @@ def wallet_credentials(wallets):
                 raise ValueError
         except Exception:
             raise ValueError(f"the wallet of {party} is not the did:key of a secp256k1 key: {did!r}") from None
-    return [_guardian(wallets[g], wards) for g, wards in GUARDIANS if g in wallets] + \
+    return [_guardian(wallets[g], wards, birth_dates) for g, wards in GUARDIANS if g in wallets] + \
            [issue_credential(wallets[d], "doctor", org, context=context, treating_clinician_of=treats)
             for d, org, context, treats in DOCTORS if d in wallets]
 
