@@ -28,6 +28,8 @@ assemble_witness(statement, consent_tree, revocation_tree)
 prove_decision(statement, consent_tree, revocation_tree)
                                                      Algorithm 7.2: assemble the witness, run the prover,
                                                      return the proof and the public inputs
+run_prover(inputs, depth)                            the prover step of Algorithm 7.2 on circuit inputs as
+                                                     they are, with no check before it: the circuit decides
 generate_decision_proof(consent, consent_tree, revocation_tree, ...)   Algorithms 7.1 and 7.2 in one call
 verify_decision_proof(proof)                         local verification with the verification key
 solidity_calldata(proof)                             (a, b, c, public signals) for the verifier contract
@@ -239,8 +241,24 @@ def prove_decision(statement, consent_tree, revocation_tree, check=True):
     failed = [name for name in PREDICATES if not predicates[name]]
     if check and failed:
         raise DecisionProofError(failed)
-    name = circuit_name(consent_tree.depth)
-    if not decision_available(consent_tree.depth):
+    result = run_prover(inputs, consent_tree.depth, failed)
+    result["audit"] = dict(statement["audit"])
+    return result
+
+
+def run_prover(inputs, depth=TREE_DEPTH, failed=()):
+    '''Second part of Algorithm 7.2: the Groth16 prover of the circuit of this tree depth on the circuit inputs
+    as they are given. Nothing is checked before the prover, so the circuit alone decides whether a proof
+    exists: a witness that does not satisfy one of its constraints gives no proof. prove_decision calls it
+    with the witness of assemble_witness, and the tests call it with the witness of a dishonest prover.
+
+    failed   the predicates already known not to hold, carried by the DecisionProofError of a refusal.
+
+    Raises ProofUnavailable when the circuit is not built, and DecisionProofError when no proof is made.
+    The result holds mode, scheme, circuit, proof, publicSignals, public (the public inputs by name) and tag.'''
+    failed = list(failed)
+    name = circuit_name(depth)
+    if not decision_available(depth):
         raise ProofUnavailable("the decision circuit %s is not built: run zk/build_decision.sh" % name)
     # a prover that fails, cannot be started, does not answer in time or prints no proof gives no proof
     try:
@@ -256,10 +274,9 @@ def prove_decision(statement, consent_tree, revocation_tree, check=True):
         raise DecisionProofError(failed, (str(error).splitlines() or ["node failed"])[-1]) from None
     except (ValueError, KeyError, IndexError, TypeError) as error:
         raise DecisionProofError(failed, "the prover printed no proof: %s" % error) from None
-    return {"mode": "groth16", "scheme": "%s, tree depth %d" % (SCHEME, consent_tree.depth), "circuit": name,
+    return {"mode": "groth16", "scheme": "%s, tree depth %d" % (SCHEME, int(depth)), "circuit": name,
             "proof": proof, "publicSignals": signals,
-            "public": dict(zip(PUBLIC_SIGNALS, signals)), "tag": tag,
-            "audit": dict(statement["audit"])}
+            "public": dict(zip(PUBLIC_SIGNALS, signals)), "tag": tag}
 
 
 def generate_decision_proof(consent, consent_tree, revocation_tree, requester_did=None, role=CONSENT_ROLE,

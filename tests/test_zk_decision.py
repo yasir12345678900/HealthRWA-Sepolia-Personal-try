@@ -674,6 +674,98 @@ def test_circuit_gives_no_proof_for_an_opening_with_a_widened_scope():
     assert _circuit_line(refused.value) == "consentRoot === issued.root;"
 
 
+# ---- the dishonest prover (Chapter 7, point 7) ---------------------------------------------------------
+# The server is the prover. Here it does not assemble the witness as assemble_witness does: it changes the circuit
+# inputs itself and gives them to the prover step of Algorithm 7.2 (run_prover) with no check before it, so the circuit
+# alone decides. Each witness below must give no proof, and the test names the constraint of zk/halah_decision.circom
+# that refuses it.
+
+def _dishonest(zd, inputs):
+    """The refusal of the circuit for circuit inputs changed by the prover. No proof results, and no predicate of the
+    statement is named, because nothing was checked before the prover."""
+    with pytest.raises(zd.DecisionProofError) as refused:
+        zd.run_prover(inputs, 16)
+    assert refused.value.failed == [] and "line:" in refused.value.detail
+    return refused.value
+
+
+def test_dishonest_prover_gets_no_proof_for_a_revoked_consent_from_a_revocation_path_at_another_position():
+    """A revoked consent, and a position j of the revocation tree whose leaf is 0 (the next consent, which is live). The
+    prover holds a true non-revocation path at j, and the circuit takes the position of the revocation leaf from the
+    same index bits as the position of c in the consent tree (families 2 and 3). Kept at the index of the consent, the
+    path of j does not lead to the revocation root; moved to j, the index no longer holds c in the consent tree."""
+    from services import merkle_service as ms
+    zd = _need_circuit()
+    consent, tree, revocations = _issued()
+    i = tree.index_of(consent.commitment)
+    revocations.revoke(i)
+    statement = zd.build_statement(consent, zd.tree_roots(tree, revocations), **_request())
+    inputs, predicates = zd.assemble_witness(statement, tree, revocations)
+    assert [name for name in zd.PREDICATES if not predicates[name]] == ["NOT_REVOKED"]
+    j = i + 1
+    elsewhere = revocations.path(j)
+    assert elsewhere["leaf"] == 0 and revocations.path(i)["leaf"] == 1
+    assert ms.root_from_path(0, j, elsewhere["siblings"]) == int(inputs["revocationRoot"])    # a true zero leaf at j
+    other_path = [str(node) for node in elsewhere["siblings"]]
+    # the index of the consent, with the revocation path of j
+    refused = _dishonest(zd, dict(inputs, revocationPath=other_path))
+    assert _circuit_line(refused) == "revocationRoot === live.root;"
+    # the index j for both trees, with the consent path of c and with the consent path of j
+    for consent_path in (inputs["consentPath"], [str(node) for node in tree.path(j)["siblings"]]):
+        refused = _dishonest(zd, dict(inputs, leafIndex=str(j), revocationPath=other_path, consentPath=consent_path))
+        assert _circuit_line(refused) == "consentRoot === issued.root;"
+
+
+def test_dishonest_prover_gets_no_proof_for_a_window_altered_under_the_original_commitment():
+    """A request after the end of the window and one before its start. The prover keeps the leaf index and the consent
+    path of the original commitment and moves the end (or the start) of the window in the opening to the time of the
+    request, so that the window holds t (family 4). The changed opening hashes to another commitment, which is not the
+    leaf of the path: the membership constraint refuses it (families 1 and 2)."""
+    from services import commitment_service as cs
+    zd = _need_circuit()
+    consent, tree, revocations = _issued()
+    for t, end in ((T0 + 30 * DAY + 1, "expiry"), (T0 - 1, "notBefore")):
+        statement = zd.build_statement(consent, zd.tree_roots(tree, revocations), **_request(now_ts=t))
+        inputs, predicates = zd.assemble_witness(statement, tree, revocations)
+        assert [name for name in zd.PREDICATES if not predicates[name]] == ["WINDOW"]
+        altered = dict(inputs, **{end: str(t)})                          # the index and both paths are those of c
+        assert int(altered["notBefore"]) <= int(altered["t"]) == t <= int(altered["expiry"])        # the window now holds t
+        assert altered["leafIndex"] == str(tree.index_of(consent.commitment))
+        assert cs.open_commitment(dict(consent.commitment_opening, **{end: str(t)})) != int(consent.commitment, 16)
+        refused = _dishonest(zd, altered)
+        assert _circuit_line(refused) == "consentRoot === issued.root;", end
+
+
+def test_dishonest_prover_gets_no_proof_for_a_tag_that_opens_to_another_requester():
+    """The valid request of did:hospital:001, with the public tag replaced by the tag of did:hospital:002 under the same
+    nonce. Kept with the committed requester, the tag does not open to it (family 7); with the requester of the opening
+    replaced by did:hospital:002 as well, the tag opens, but the opening no longer hashes to the leaf (families 1 and 2)."""
+    from services import commitment_service as cs
+    zd = _need_circuit()
+    consent, tree, revocations = _issued()
+    statement = zd.build_statement(consent, zd.tree_roots(tree, revocations), **_request())
+    inputs, predicates = zd.assemble_witness(statement, tree, revocations)
+    assert all(predicates[name] for name in zd.PREDICATES)
+    other = "did:hospital:002"
+    tag = cs.request_tag(other, NONCE)[0]
+    assert cs.open_tag(tag, other, NONCE) and not cs.open_tag(tag, DOCTOR, NONCE)
+    refused = _dishonest(zd, dict(inputs, tag=str(tag)))
+    assert _circuit_line(refused) == "tag === opened.out;"
+    refused = _dishonest(zd, dict(inputs, tag=str(tag), requester=str(cs.to_field(other))))
+    assert _circuit_line(refused) == "consentRoot === issued.root;"
+
+
+def test_dishonest_prover_gets_no_proof_for_a_time_of_more_than_64_bits():
+    """The valid request with the public time t set to 2^64, one more than the largest value of 64 bits. The comparators
+    of the window are sound only for values of 64 bits, and the range check of t refuses it before them (family 4)."""
+    zd = _need_circuit()
+    consent, tree, revocations = _issued()
+    statement = zd.build_statement(consent, zd.tree_roots(tree, revocations), **_request())
+    inputs = zd.assemble_witness(statement, tree, revocations)[0]
+    refused = _dishonest(zd, dict(inputs, t=str(2 ** 64)))
+    assert _circuit_line(refused) == "tBits.in <== t;"
+
+
 def test_tampered_public_input_or_proof_is_rejected(proved):
     from services import commitment_service as cs
     zd, _, _, _, proof = proved
