@@ -349,6 +349,10 @@ def test_rehearsal_of_the_chapter_5_stages_on_the_in_memory_chain(rehearsal):
         "S5-12": "TOKEN-PENDING", "CS-06": "REQUESTER-NOT-NAMED"}
     assert observed["CS-06"]["deny_codes"] == ["REQUESTER-NOT-NAMED", "PURPOSE-MISMATCH"]
 
+    # S5-11 kept the mark of its revocation, which a later start of stage 1 reads
+    assert run.state["kept"][r.tool.S5_11_REVOKED] == run.did("did:parent:D")
+    run.issue_credentials()
+
     # D9: the request in the interval between THRESHOLD-MET and the receipt of the mint
     k22 = run.cid("K22")
     actions = [e["action"] for e in run.rows(k22) if e["action"] in ("MINT_SBT", "DATA_ACCESS", "ONCHAIN_MINT")]
@@ -596,3 +600,103 @@ def test_a_refused_transaction_is_sent_after_a_revert_only_and_never_twice(rehea
     assert again is kept and again["status"] == 0 and w3.eth.get_transaction_count(account.address) == first + 1
     assert len(run.state["refusals"]) == 1 and _json(rehearsal.out / "chain" / "refusals.json")[0]["tx_hash"] == entry["tx_hash"]
     assert "signed_transaction" not in _json(rehearsal.out / "chain" / "refusals.json")[0]
+
+
+def test_a_refusal_whose_send_failed_never_shares_its_nonce_with_the_next_one(rehearsal, monkeypatch):
+    """Decision D20, two refusals in one start: the send of S5-08 fails before the node takes it, and S5-09 follows.
+    Nothing is signed for S5-09 while the transaction of S5-08 is kept without its receipt, so the two never hold the
+    same nonce; S5-08 run again sends its kept transaction, and S5-09 then follows at the next nonce. Each scenario
+    has exactly one mined transaction of status 0, and chain/refusals.json never holds a signed transaction."""
+    r, run, w3 = rehearsal, rehearsal.run, rehearsal.chain.w3
+    account, written = run.refusals, rehearsal.out / "chain" / "refusals.json"
+    first = w3.eth.get_transaction_count(account.address)
+    mint = run.token.contract.functions.mintConsent(account.address, 4242)
+    other = run.token.contract.functions.mintConsent(account.address, 4343)
+    send = w3.eth.send_raw_transaction
+    monkeypatch.setattr(w3.eth, "send_raw_transaction", lambda raw: (_ for _ in ()).throw(ConnectionError("the connection was lost")))
+    run.current = "S5-08"
+    with pytest.raises(ConnectionError):
+        run.refused("mintConsent by the Refusals account", mint)       # breaks off before the node took it
+    monkeypatch.setattr(w3.eth, "send_raw_transaction", send)
+    (pending,) = run.state["refusals"]
+    run.current = "S5-09"                                              # the run goes on with the next scenario
+    with pytest.raises(RuntimeError, match=f"was not signed, and nothing was sent: the transaction {pending['tx_hash']} of S5-08"):
+        run.refused("another refused transaction", other)
+    assert run.state["refusals"] == [pending] and w3.eth.get_transaction_count(account.address, "pending") == first
+    # the next start: S5-08 first, with its kept transaction, then S5-09 at the next nonce
+    run.current = "S5-08"
+    one = run.refused("mintConsent by the Refusals account", mint)
+    run.current = "S5-09"
+    two = run.refused("another refused transaction", other)
+    assert one is pending and [run.refusal_outcome(e) for e in (one, two)] == ["REFUSED", "REFUSED"]
+    assert (one["nonce"], two["nonce"]) == (first, first + 1) and one["tx_hash"] != two["tx_hash"]
+    assert w3.eth.get_transaction_count(account.address) == first + 2
+    assert [w3.eth.get_transaction_receipt(e["tx_hash"])["status"] for e in (one, two)] == [0, 0]
+    kept = _json(written)
+    assert [(e["scenario"], e["status"], e["tx_hash"]) for e in kept] == [("S5-08", 0, one["tx_hash"]), ("S5-09", 0, two["tx_hash"])]
+    assert "signed_transaction" not in written.read_text() and "dropped_tx_hash" not in written.read_text()
+
+
+def test_a_kept_refusal_whose_nonce_was_used_is_dropped_and_signed_again(rehearsal, monkeypatch):
+    """Decision D20, a state that an earlier build could leave: S5-08 kept a signed transaction that never reached the
+    node, and S5-09 was mined with the same nonce. The kept transaction can never be mined. S5-08 run again finds no
+    receipt and the nonce used, records the transaction as dropped with its hash and the cause, and signs a new one at
+    the nonce of the account: one mined transaction of status 0 per scenario, distinct nonces, both REFUSED. An error
+    of a send that is not the node saying it holds the transaction stops the attempt, also on a later one."""
+    r, run, w3 = rehearsal, rehearsal.run, rehearsal.chain.w3
+    monkeypatch.setattr(r.tool, "DROPPED_WAIT", 1)
+    account, written = run.refusals, rehearsal.out / "chain" / "refusals.json"
+    first = w3.eth.get_transaction_count(account.address)
+    mint = run.token.contract.functions.mintConsent(account.address, 4242)
+    other = run.token.contract.functions.mintConsent(account.address, 4343)
+    send = w3.eth.send_raw_transaction
+    lost = lambda raw: (_ for _ in ()).throw(ConnectionError("the connection was lost"))
+    monkeypatch.setattr(w3.eth, "send_raw_transaction", lost)
+    run.current = "S5-08"
+    with pytest.raises(ConnectionError):
+        run.refused("mintConsent by the Refusals account", mint)
+    (pending,) = run.state["refusals"]
+    with pytest.raises(ConnectionError):                               # a later attempt: the same error is not accepted
+        run.refused("mintConsent by the Refusals account", mint)
+    assert run.state["refusals"] == [pending] and pending["status"] is None and pending["signed_transaction"]
+    monkeypatch.setattr(w3.eth, "send_raw_transaction", send)
+    # the other refusal mined at the same nonce, as before the check of sign_refusal: its record is put aside for it
+    lost_hash, lost_signed = pending["tx_hash"], pending.pop("signed_transaction")
+    run.current = "S5-09"
+    two = run.refused("another refused transaction", other)
+    pending["signed_transaction"] = lost_signed
+    assert two["status"] == 0 and two["nonce"] == pending["nonce"] == first
+    run.write_refusals()                                               # the pending record is written without it
+    assert "signed_transaction" not in written.read_text() and [e["status"] for e in _json(written)] == [None, 0]
+    # S5-08 again: no receipt and the nonce used, so it is dropped and a new one is signed, once
+    run.current = "S5-08"
+    one = run.refused("mintConsent by the Refusals account", mint)
+    assert one is pending and one["dropped_tx_hash"] == lost_hash and "another transaction with its nonce" in one["dropped_because"]
+    assert one["tx_hash"] != lost_hash and (one["nonce"], one["status"], run.refusal_outcome(one)) == (first + 1, 0, "REFUSED")
+    assert run.refusal_outcome(two) == "REFUSED" and w3.eth.get_transaction_count(account.address) == first + 2
+    assert [w3.eth.get_transaction_receipt(e["tx_hash"])["status"] for e in (one, two)] == [0, 0]
+    with pytest.raises(Exception):
+        w3.eth.get_transaction_receipt(lost_hash)                      # the dropped one was never mined
+    again = run.refused("mintConsent by the Refusals account", mint)   # and a further attempt sends nothing
+    assert again is one and w3.eth.get_transaction_count(account.address) == first + 2 and len(run.state["refusals"]) == 2
+    kept = _json(written)
+    assert sorted((e["scenario"], e["status"], e["nonce"]) for e in kept) == [("S5-08", 0, first + 1), ("S5-09", 0, first)]
+    assert "signed_transaction" not in written.read_text()
+    assert any("was never mined and cannot be" in remark for remark in run.state["results"]["S5-08"]["notes"])
+
+
+def test_stage_1_starts_again_after_s5_11_broke_off_past_its_revocation(rehearsal):
+    """S5-11 marks the revocation of guardian D's credential in the state of the run before the issuer revokes it, so a
+    later start of stage 1 accepts that one credential as not valid, also when S5-11 broke off before its end; without
+    the mark a revoked credential of the run stops stage 1."""
+    from services import credential_status
+    r, run = rehearsal, rehearsal.run
+    run.state["stages"]["1"] = {"started": "rehearsal"}
+    run.issue_credentials()
+    revoked = run.did("did:parent:D")
+    credential_status.revoke_credential(revoked)
+    with pytest.raises(r.tool.Stop, match="No valid credential of the run for did:parent:D"):
+        run.issue_credentials()
+    run.state["kept"][r.tool.S5_11_REVOKED] = revoked                  # what s5_11 keeps before it revokes
+    run.issue_credentials()
+    assert "S5-11:" not in run.state["done"]

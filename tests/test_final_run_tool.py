@@ -526,6 +526,17 @@ def test_application_of_the_run_is_started_without_the_file_watcher(tool, listed
     url = _run(tool, listed, tmp_path).start_application({})
     (used,) = started                                                 # the run starts the application with that command
     assert used[used.index("--server.fileWatcherType") + 1] == "none" and url.endswith(used[used.index("--server.port") + 1])
+    # --port: the application answers at the port that was named, so that a forwarded port stays the same at every start
+    import socket
+    with socket.socket() as free:
+        free.bind(("127.0.0.1", 0))
+        port = free.getsockname()[1]
+    assert _run(tool, listed, tmp_path / "named").start_application({}, port) == f"http://127.0.0.1:{port}"
+    assert started[-1][started[-1].index("--server.port") + 1] == str(port)
+    with socket.socket() as taken:                                    # a port in use stops the start with a plain sentence
+        taken.bind(("127.0.0.1", 0))
+        with pytest.raises(tool.Stop, match="is in use: name another one with --port"):
+            _run(tool, listed, tmp_path / "taken").start_application({}, taken.getsockname()[1])
 
 
 def test_parametrized_test_is_counted_by_its_cases_in_the_summary(tool, listed, tmp_path):

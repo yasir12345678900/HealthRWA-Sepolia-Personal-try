@@ -33,8 +33,10 @@ the transition at majority fall inside the run (tools/issue_demo_credentials.py,
 transactions of S5-08, S5-09 and S5-10 are sent from the Refusals account, a second funded account whose key is typed
 by hand when the run starts: in the variable FINAL_RUN_REFUSALS_KEY of the shell, or at a prompt that does not show it.
 It is never read from a file of the repository, never printed and never written to the evidence, and the run does not
-start without it. In a rehearsal (--rehearsal, on a local test chain only) test wallets of the tool stand in for the
-MetaMask accounts and for the Refusals account, and README.md of the evidence says so on its first lines.
+start without it. For the steps made by hand the browser that holds MetaMask opens the application on localhost (in a
+Codespace, through a port forwarded by VS Code on the desktop; --port keeps the same port at every start). In a
+rehearsal (--rehearsal, on a local test chain only) test wallets of the tool stand in for the MetaMask accounts and for
+the Refusals account, and README.md of the evidence says so on its first lines.
 
 The application holds the owner key and sends every transaction of the issuance, the revocations and the
 verifications. The tool sends the refused transactions of the Refusals account and nothing else; the other attacks on
@@ -130,7 +132,12 @@ ESTIMATED_GAS = 15_000_000
 # A refused transaction of the Refusals account is sent with this gas limit, so that no estimate (which the node refuses
 # for a call that reverts) is needed; the three of them are paid from that account.
 REFUSAL_GAS = 300_000
+DROPPED_WAIT = 30           # seconds a receipt is waited for before a kept refusal whose nonce is used counts as dropped
+# what a node answers when it is sent a transaction that it holds already, or whose nonce is used
+NODE_HOLDS_IT = ("already known", "alreadyknown", "known transaction", "already imported", "nonce too low", "oldnonce")
 REFUSALS_SENT = 3
+# The mark, in the state of the run, that S5-11 revoked the credential of guardian D (kept before the revocation).
+S5_11_REVOKED = "S5-11_revoked_did_parent_D"
 # The receipt of a confirmed mint is read again after these pauses (seconds) when the node does not give it, about
 # forty seconds in all: a token is never checked at its mint without the receipt compared with its ONCHAIN_MINT row.
 RECEIPT_WAITS = (0, 2, 5, 10, 20)
@@ -144,6 +151,12 @@ ZERO_ADDRESS = "0x" + "00" * 20
 LOCAL_CHAINS = (1337, 31337, 131277322940537)
 LOCAL_HOSTS = ("127.0.0.1", "localhost", "::1")
 HAND_WAIT = 3600            # seconds the tool waits for a step made by hand
+# How the browser that holds MetaMask reaches the application for the steps made by hand, printed at every start of the run.
+HAND_REACH = ("For the steps made by hand, the browser that holds MetaMask must open the application at this address on "
+              "localhost. In a Codespace, forward the port from VS Code on the desktop (the tab Ports), so that the address "
+              "stays http://127.0.0.1:<port> or http://localhost:<port>; the address of a Codespace opened in the browser "
+              "(*.app.github.dev) is refused by the origin check of the application. Start the tool with --port <port> to "
+              "keep the same port at every start.")
 FIELD_FORMAT = "%Y-%m-%d %H:%M:%S"
 START_MARGIN = 60          # a consent starts this many seconds before the time of the chain at its creation
 MIN_BEFORE_MIDNIGHT = 90   # minutes that stage 1 needs before the midnight on which the transitions fall due
@@ -1218,65 +1231,119 @@ class Run:
         fixed gas limit (REFUSAL_GAS) and the nonce of the account at "pending", and kept in the state of the run with its
         hash before it goes to the node (send_refusal), so that a crash or a receipt that does not come never makes a
         second one: a later attempt of the same scenario sends the same signed transaction again and reads its receipt.
+        While one transaction of the account is kept without its receipt, no other one is signed (sign_refusal): two
+        transactions never hold the same nonce. A kept transaction whose nonce the chain has used for another one can
+        never be mined: it is recorded as dropped, and that attempt signs a new one at the nonce of the account.
         It is mined with status 0 and kept in chain/refusals.json with its hash, block, gas and reason; the reason is read
         again by the same call at the block before it. The key of the account stays in the memory of the tool."""
         kept = [e for e in self.state.setdefault("refusals", []) if e["scenario"] == self.current and e["transaction"] == label]
-        if kept:
+        entry = kept[-1] if kept else None
+        if entry is not None:
             self.remark(f"the transaction '{label}' was not sent a second time: its record of the earlier attempt was used")
-            entry = kept[-1]
             if entry.get("tx_hash") and entry.get("status") is None:       # sent, its receipt not read: the same one again
-                self.send_refusal(entry, function, again=True)
-        else:
+                if not self.send_refusal(entry, function, again=True):
+                    self.remark(f"the transaction {entry['dropped_tx_hash']} of '{label}' was never mined and cannot be: "
+                                f"{entry['dropped_because']}; a new one is signed")
+        # a new transaction: the first attempt, or a record whose transaction was dropped and has none
+        if entry is None or (entry.get("call_refused") and not entry.get("tx_hash")):
             if self.refusals is None:
                 raise NotRun("the key of the Refusals account was not given to this start of the tool")
-            account = self.refusals
-            entry = {"scenario": self.current, "transaction": label, "function": function.fn_name, "from": account.address,
-                     "to": function.address, "call_refused": False, "reason": None, "sent": False, "tx_hash": None,
-                     "status": None, "block_number": None, "gas_used": None, "gas_limit": REFUSAL_GAS, "sent_at": None,
-                     "confirmed_at": None, "reason_at_block": None, **more}
+            account, new = self.refusals, entry is None
+            if new:
+                entry = {"scenario": self.current, "transaction": label, "function": function.fn_name, "from": account.address,
+                         "to": function.address, "call_refused": False, "reason": None, "sent": False, "tx_hash": None,
+                         "status": None, "block_number": None, "gas_used": None, "gas_limit": REFUSAL_GAS, "sent_at": None,
+                         "confirmed_at": None, "reason_at_block": None, **more}
+            refused, reason = False, None
             try:
                 function.call({"from": account.address})
             except Exception as error:
                 if not is_revert(error):
                     raise RuntimeError(f"the call of '{label}' did not answer with a revert, and nothing was sent: "
                                        f"{(redact(error).splitlines() or [''])[0][:200]}") from None
-                entry["call_refused"], entry["reason"] = True, self.v4.revert_reason(error)
-            if entry["call_refused"]:
-                from web3 import Web3
-                with self.v4._send_lock(account.address):
-                    nonce = self.w3.eth.get_transaction_count(account.address, "pending")
-                    signed = account.sign_transaction(function.build_transaction(
-                        {"from": account.address, "nonce": nonce, "chainId": self.w3.eth.chain_id, "gas": REFUSAL_GAS}))
-                    raw = getattr(signed, "raw_transaction", None) or getattr(signed, "rawTransaction")
-                    # kept before it goes to the node: an attempt that breaks off after this line never signs another one
-                    entry.update(sent=True, tx_hash=Web3.to_hex(signed.hash), nonce=nonce,
-                                 signed_transaction=Web3.to_hex(raw), sent_at=datetime.now().isoformat())
-                    self.state["refusals"].append(entry)
-                    self.save()
+                refused, reason = True, self.v4.revert_reason(error)
+            if refused:
+                self.sign_refusal(entry, function, account, reason)
                 self.send_refusal(entry, function)
             else:
-                self.state["refusals"].append(entry)
+                entry.update(call_refused=False, reason=None, sent=False)
+                if new:
+                    self.state["refusals"].append(entry)
                 self.save()
-        write_json(self.path("chain", "refusals.json"), self.state["refusals"])
-        self.evidence("chain/refusals.json")
+        self.write_refusals()
         if entry.get("tx_hash"):
             self.track(tx=entry["tx_hash"], block=entry["block_number"])
         return entry
 
+    def write_refusals(self):
+        """chain/refusals.json: the refused transactions of the run, without the signed transaction that the state of the
+        run keeps while a receipt is not read (the evidence holds the hash, never the raw transaction)."""
+        write_json(self.path("chain", "refusals.json"),
+                   [{k: v for k, v in e.items() if k != "signed_transaction"} for e in self.state.get("refusals", [])])
+        self.evidence("chain/refusals.json")
+
+    def sign_refusal(self, entry, function, account, reason):
+        """Sign the transaction of a refusal at the nonce of the account at "pending" and keep it in the state of the run,
+        with its hash, before it goes to the node. Nothing is signed while another transaction of the account is kept
+        without its receipt (a send that broke off, in any scenario): signed now, this one would take the same nonce, and
+        the kept one could then never be mined. That scenario is run again first, and this one follows at the next nonce."""
+        from web3 import Web3
+        with self.v4._send_lock(account.address):
+            for other in self.state["refusals"]:
+                if other is not entry and other.get("tx_hash") and other.get("status") is None and other.get("signed_transaction"):
+                    raise RuntimeError(f"the transaction '{entry['transaction']}' was not signed, and nothing was sent: the "
+                                       f"transaction {other['tx_hash']} of {other['scenario']} ('{other['transaction']}') was "
+                                       "signed by the Refusals account and its receipt is not read. Start the tool again: "
+                                       f"{other['scenario']} is run again first")
+            nonce = self.w3.eth.get_transaction_count(account.address, "pending")
+            signed = account.sign_transaction(function.build_transaction(
+                {"from": account.address, "nonce": nonce, "chainId": self.w3.eth.chain_id, "gas": REFUSAL_GAS}))
+            raw = getattr(signed, "raw_transaction", None) or getattr(signed, "rawTransaction")
+            # kept before it goes to the node: an attempt that breaks off after this line never signs another one
+            entry.update(call_refused=True, reason=reason, sent=True, tx_hash=Web3.to_hex(signed.hash), nonce=nonce,
+                         signed_transaction=Web3.to_hex(raw), sent_at=datetime.now().isoformat())
+            if not any(e is entry for e in self.state["refusals"]):
+                self.state["refusals"].append(entry)
+            self.save()
+
     def send_refusal(self, entry, function, again=False):
         """Send the signed transaction of a refusal (its record already in the state of the run) and read its receipt.
-        `again` is a later attempt, after one that broke off once the record was kept: the node may hold or have mined
-        that transaction already, and answers that it knows it; its receipt is then read. An error of the first send
-        stops the attempt (the record stays, and the next attempt sends the same transaction). The signed transaction
-        leaves the record once its receipt is read."""
-        try:
-            self.w3.eth.send_raw_transaction(entry["signed_transaction"])
-        except Exception as error:
-            if not again:
-                raise
-            self.say(f"    the node did not take the transaction '{entry['transaction']}' again "
-                     f"({(redact(error).splitlines() or [''])[0][:120]}); its receipt is read")
-        receipt = self.w3.eth.wait_for_transaction_receipt(entry["tx_hash"], timeout=240)
+        An error of the first send stops the attempt (the record stays, and the next attempt sends the same transaction).
+        `again` is a later attempt, after one that broke off once the record was kept. Its receipt is looked for first:
+        the transaction may be mined already. Without a receipt, when the count of the account at "latest" is above the
+        nonce of the transaction, another transaction was mined with that nonce and this one can never be: it is recorded
+        as dropped (its hash and the cause stay in the record), its signed transaction leaves the record, and False is
+        returned so that the caller signs a new one; no second transaction is mined by this. Otherwise it is sent again,
+        and an error of that send is accepted only when the node says that it holds the transaction or that its nonce is
+        used (mined between the two reads); any other error stops the attempt. The signed transaction leaves the record
+        once its receipt is read. Returns True when the receipt was read."""
+        from web3.exceptions import TimeExhausted, TransactionNotFound
+        receipt = None
+        if again:
+            try:
+                receipt = self.w3.eth.get_transaction_receipt(entry["tx_hash"])
+            except TransactionNotFound:
+                receipt = None
+            if receipt is None and self.w3.eth.get_transaction_count(entry["from"], "latest") > int(entry["nonce"]):
+                try:                # the nonce is used: by this transaction (a receipt that comes late), or by another one
+                    receipt = self.w3.eth.wait_for_transaction_receipt(entry["tx_hash"], timeout=DROPPED_WAIT)
+                except TimeExhausted:
+                    entry.update(dropped_tx_hash=entry["tx_hash"], dropped_at=datetime.now().isoformat(), tx_hash=None, sent=False,
+                                 dropped_because=f"the account has mined another transaction with its nonce {entry['nonce']}, "
+                                                 f"and no receipt of it was found in {DROPPED_WAIT} s")
+                    entry.pop("signed_transaction", None)
+                    self.save()
+                    return False
+        if receipt is None:
+            try:
+                self.w3.eth.send_raw_transaction(entry["signed_transaction"])
+            except Exception as error:
+                words = str(getattr(error, "message", None) or error).lower()
+                if not (again and any(known in words for known in NODE_HOLDS_IT)):
+                    raise
+                self.say(f"    the node did not take the transaction '{entry['transaction']}' again "
+                         f"({(redact(error).splitlines() or [''])[0][:120]}); its receipt is read")
+            receipt = self.w3.eth.wait_for_transaction_receipt(entry["tx_hash"], timeout=240)
         entry.update(status=int(receipt["status"]), block_number=int(receipt["blockNumber"]),
                      gas_used=int(receipt["gasUsed"]), confirmed_at=datetime.now().isoformat(),
                      explorer_link=self.explorer("tx", entry["tx_hash"]))
@@ -1287,6 +1354,7 @@ class Run:
         except Exception as error:
             entry["reason_at_block"] = self.v4.revert_reason(error)
         self.save()
+        return True
 
     def refusal_outcome(self, entry):
         """The outcome of a refused transaction: REFUSED when it was mined with status 0 after the call was refused."""
@@ -1349,9 +1417,14 @@ class Run:
         return answer
 
     # ---- the application ---------------------------------------------------------------------------------
-    def start_application(self, environment):
+    def start_application(self, environment, port=None):
+        """Start the application of the run on 127.0.0.1, at `port` when one is given (--port, so that the port forwarded
+        to the browser that holds MetaMask stays the same at every start), else at a free port."""
         with socket.socket() as s:
-            s.bind(("127.0.0.1", 0))
+            try:
+                s.bind(("127.0.0.1", int(port or 0)))
+            except OSError:
+                raise Stop(f"The port {port} of 127.0.0.1 is in use: name another one with --port.") from None
             port = s.getsockname()[1]
         log = open(self.path("app", "streamlit.log"), "a", encoding="utf-8")
         self.app = subprocess.Popen(application_command(port), cwd=REPO, env=environment, stdout=log,
@@ -1571,11 +1644,15 @@ class Run:
                            "not compared with its row, and the token was not checked")
         report.result()
         n = str((row.get("metadata") or {}).get("token_id") or "").replace("SBT-", "")
+        try:                    # what the token would have been checked against, as in every other token JSON
+            chain = verify_poc._chain_data(self.token)
+        except Exception:
+            chain = {"chain_id": self.chain_id}
         result = dict(verify_poc._token_result(consent_id, int(n) if n.isdigit() else None),
                       not_recomputed_because="the receipt of its mint could not be read: the mint was not compared with its "
                                              "ONCHAIN_MINT row",
                       mint=verify_poc._mint_entry(row.get("tx_hash"), row.get("block_number")))
-        summary.update(mode="token", chain_id=self.chain_id, token=result,
+        summary.update(mode="token", **chain, token=result,
                        not_recomputed=[{"consent_id": consent_id, "token": result["token"], "why": result["not_recomputed_because"]}],
                        **report.summary())
         return False
@@ -1974,6 +2051,9 @@ class Run:
         # at the approval: the issuer revokes the credential of one guardian, then that guardian approves
         consent_id, revoked = self.cid("KPEND"), self.did("did:parent:D")
         if identity_service.verify_identity(revoked, role="guardian").valid:
+            # marked before the revocation: a later start of stage 1 then knows why this credential is not valid
+            self.state["kept"][S5_11_REVOKED] = revoked
+            self.save()
             credential_status.revoke_credential(revoked)
         self.screens.approve(consent_id, revoked, self.shot("S5-11_02_guardian_D_revoked_credential_refused"))
         rejected = [e for e in self.rows(consent_id, "SIGN_CONSENT", "REJECTED") if e["actor_did"] == revoked]
@@ -2904,7 +2984,7 @@ class Run:
             if entry["claims_of"]:
                 role = "guardian" if entry["claims_of"].startswith("did:parent:") else "doctor"
                 result = identity_service.verify_identity(self.did(label), role=role)
-                if not result.valid and not (label == "did:parent:D" and "S5-11:" in self.state["done"]):
+                if not result.valid and not (label == "did:parent:D" and self.state["kept"].get(S5_11_REVOKED) == self.did(label)):
                     invalid.append(f"{label} ({identity_service.refusal_words(result)})")
         if invalid:
             raise Stop(f"No valid credential of the run for {', '.join(invalid)} (Algorithm 5.1): the scenarios need them.")
@@ -3502,6 +3582,8 @@ def main(argv=None, ask=input):
                         help="continue a run although the files of the build have changed since its first start")
     parser.add_argument("--rehearsal", action="store_true",
                         help="a rehearsal on a local test chain: test wallets of the tool sign in place of MetaMask")
+    parser.add_argument("--port", type=int,
+                        help="the port of 127.0.0.1 at which the application of the run answers (default: a free port)")
     args = parser.parse_args(argv)
     os.chdir(REPO)
     about, scenarios = load_scenarios()
@@ -3580,10 +3662,12 @@ def main(argv=None, ask=input):
         "The files are the same as at the first start."))
     closing = False
     try:
-        url = run.start_application(application)
+        url = run.start_application(application, args.port)
         run.url = url
         run.start_browser(url)
         print(f"The application of the run answers at {url} (database {database})")
+        if not args.rehearsal:
+            print(HAND_REACH)
         run.check_screens()
         run.collect_did_keys()
         if stage == "close":
