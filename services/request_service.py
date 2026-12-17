@@ -35,7 +35,19 @@ Date: 2026-11-17, 2026-12-12, 2026-12-17
 # order of the table, VI, VA, VL, VT, VP, and the first code of the list is the one shown. The checks that failed are
 # named in failed_checks beside the codes, and the reason beside a code (the Algorithm 5.1 check or the request
 # signature that failed, the reason of a refused count) in deny_reasons.
+#
+# The times of a request with a proof are kept in the proof reference of its DATA_ACCESS record, in the field times
+# (Chapter 7, point 13; decisions D19 and D22), so that the path can be broken into its stages from E alone: identity
+# check, decision, proof generation, submission and confirmation. On the server clock, in Unix seconds: when the signed
+# request reached submit_request and the identity check began (request_received_at), when the identity check ended
+# (identity_checked_at), when the decision and its lifecycle check were made (decision_made_at), when the proof was made
+# (proof_made_at), just before the verification was sent (submitted_at) and just after its receipt (confirmed_at). In
+# milliseconds, on a monotonic clock: the statement with its two roots read, made when the request was prepared
+# (statement_ms), the two trees built again from the chain (trees_ms) and the prover (proving_ms). A request with no
+# proof keeps no times.
 import functools
+import math
+import time as clock                                # "time" names the evidence of the time t in this module
 import uuid
 
 from database import audit_db
@@ -67,6 +79,11 @@ VERIFIED_ELSEWHERE = ("the verifier contract accepted the same public inputs in 
 NOT_SIGNED = "the request is not signed"
 NOT_THIS_REQUEST = "the signed request is not the request submitted"
 SIGNATURE_INVALID = "the signature does not recover to the key of the requester identifier"
+
+# The times kept with a proof in the proof reference, in the order of the path (decisions D19 and D22): "_at" on the
+# server clock in Unix seconds, "_ms" in milliseconds on a monotonic clock.
+PATH_TIMES = ("request_received_at", "identity_checked_at", "decision_made_at")
+PROOF_TIMES = PATH_TIMES + ("statement_ms", "trees_ms", "proving_ms", "proof_made_at", "submitted_at", "confirmed_at")
 
 
 def shown_code(decision):
@@ -302,7 +319,34 @@ def statement_of_this_request(consent, requester, scope, purpose, context, prepa
         return False
 
 
-def _decision_proof(consent, statement, signed):
+def _measured(value, places):
+    """A time that was measured, rounded to `places`, or None for anything that is not a finite number of zero or more:
+    a field that a caller filled with something else is not recorded."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or value < 0:
+        return None
+    return round(float(value), places)
+
+
+def proof_times(path, statement, measured, proof_made_at=None):
+    """The times of a request with a proof, as the proof reference of its DATA_ACCESS record keeps them (Chapter 7,
+    point 13; decisions D19 and D22), with every field of PROOF_TIMES. `path` holds the times of the signed request on
+    the path (PATH_TIMES), `statement` the prepared statement, whose field times holds statement_ms
+    (blockchain_service.request_statement), `measured` the field times of the proof (trees_ms and proving_ms,
+    blockchain_service.prove_statement) and `proof_made_at` the time the proof was made. A time that was not measured is
+    None: submitted_at and confirmed_at until the verification is sent and its receipt returned."""
+    path = path if isinstance(path, dict) else {}
+    prepared = statement.get("times") if isinstance(statement, dict) else None
+    prepared = prepared if isinstance(prepared, dict) else {}
+    measured = measured if isinstance(measured, dict) else {}
+    times = dict.fromkeys(PROOF_TIMES)
+    times.update({name: _measured(path.get(name), 6) for name in PATH_TIMES})
+    times["statement_ms"] = _measured(prepared.get("statement_ms"), 3)
+    times["trees_ms"], times["proving_ms"] = _measured(measured.get("trees_ms"), 3), _measured(measured.get("proving_ms"), 3)
+    times["proof_made_at"] = _measured(proof_made_at, 6)
+    return times
+
+
+def _decision_proof(consent, statement, signed, path=None):
     """The proof condition of Algorithm 6.5 for a request the rule allows: (proof, verifier, reference, answer).
     With ConsentSBTv4 configured the proof is the proof of the signed statement and the verifier is the verifier
     contract. `reference` goes to the DATA_ACCESS record with the proof: it is filled when the contract answers, with
@@ -318,7 +362,13 @@ def _decision_proof(consent, statement, signed):
     transaction then reverts on its tag. The verifier client finds the ConsentVerified event of that copy, with the same
     seven public inputs (DecisionVerifierContract.accepted_elsewhere): the proof condition then holds with the
     transaction of the copy as the reference, and verified_by_another_transaction in the reference says so and keeps the
-    server's own transaction. Anything else that reverts is refused as before."""
+    server's own transaction. Anything else that reverts is refused as before.
+    Once a proof is made, the reference keeps the times of the request in its field times (proof_times; decision D19):
+    `path` holds the times of the signed request on the path, the proof gives those of its trees and its prover, and the
+    answer of the verifier client the times its transaction was sent and its receipt returned (submitted_at and
+    confirmed_at, None when no transaction was sent; for a verification copied first by another account, the times of
+    the server's own transaction). The field times of the proof is taken out of it before it is presented, so the proof
+    and its digest are what they were. A request with no proof keeps no times. In demo mode no times are kept."""
     problem = bc.configuration_problem()
     if problem:
         return None, None, {"error": CHAIN_NOT_USABLE, "detail": problem}, {}
@@ -331,6 +381,7 @@ def _decision_proof(consent, statement, signed):
         return None, None, reference, answer
     try:
         proof = bc.prove_statement(statement)
+        proof_made_at = clock.time()
     except zk_decision_service.ProofUnavailable:
         reference["error"] = NO_CIRCUIT
         return None, None, reference, answer
@@ -346,6 +397,10 @@ def _decision_proof(consent, statement, signed):
     except Exception as error:
         reference.update(error=CHAIN_NOT_READ, detail=safe_text.redact(error)[:200])
         return None, None, reference, answer
+    # the times of this request (decision D19): those of the path and of the proof now, those of the verification once
+    # it is sent. The times of the proof are taken out of it, so the proof presented is the proof as the prover gave it
+    measured = proof.pop("times", None) if isinstance(proof, dict) else None
+    times = reference["times"] = proof_times(path, statement, measured, proof_made_at)
 
     def on_chain(presented):
         try:
@@ -353,6 +408,9 @@ def _decision_proof(consent, statement, signed):
         except Exception as error:
             reference.update(error=CHAIN_NOT_READ, detail=safe_text.redact(error)[:200])
             return False
+        # just before the transaction was sent and just after its receipt (blockchain/contract_v4.py, _sign_and_send)
+        times["submitted_at"] = _measured(answer.get("submitted_at"), 6)
+        times["confirmed_at"] = _measured(answer.get("confirmed_at"), 6)
         if answer.get("accepted") is not True:
             reference["reason_text"] = answer.get("reason_text")
             return False
@@ -403,7 +461,9 @@ def submit_request(consent, requester_did, scope, purpose, context=None, source=
     reason, decision, state, data, modules, proof_verified, proof_reference, decided_at, time_source, audit_event) and
     time, identity, lifecycle, state_check_event, verification (the answer of the verifier contract), proof_error
     (why no proof could be made) and request_signature (the evidence of line 1). deny_code is the first code of the
-    table of Section 6.3.1 that applies, or None; deny_codes holds every one (decision D11)."""
+    table of Section 6.3.1 that applies, or None; deny_codes holds every one (decision D11). The proof reference of a
+    request with a proof keeps the times of the request in its field times (proof_times, decision D19)."""
+    received_at = clock.time()          # the signed request reaches the path, whose first stage is the identity check
     ledger = audit or audit_db
     requester = requester_did if isinstance(requester_did, str) else ""
     scope = request_scope(scope)
@@ -433,6 +493,7 @@ def submit_request(consent, requester_did, scope, purpose, context=None, source=
         identity = ids.record_verification(identity, functools.partial(
             ids.record_identity_evidence, consent_id=consent.consent_id, patient_did=consent.patient_did,
             actor_role="Doctor", audit=audit))
+    identity_checked_at = clock.time()
 
     # Algorithm 6.3: triggers and capacity transitions are evaluated before the decision.
     capacity_service.evaluate_conditions(consent, now, audit=None if audit is None else ledger.log, save=save)
@@ -442,12 +503,15 @@ def submit_request(consent, requester_did, scope, purpose, context=None, source=
                     signature_reason=signed["reason"])
     request = {"requester_did": requester, "request_purpose": purpose, "request_scope": scope, "context": request_context}
     lifecycle, check_event = lifecycle_check(consent, time, matrix=matrix, identity=identity, audit=audit, request=request)
+    decision_made_at = clock.time()
 
     # Chapter 7: after the matrix and before any data are delivered, the proof of the signed statement and its
     # verification. The rule allows only a signed request, so the prepared statement is there.
     proof = verify = reference = answer = None
     if matrix["ALLOW"]:
-        proof, verify, reference, answer = _decision_proof(consent, prepared["statement"], signed)
+        path = {"request_received_at": received_at, "identity_checked_at": identity_checked_at,
+                "decision_made_at": decision_made_at}
+        proof, verify, reference, answer = _decision_proof(consent, prepared["statement"], signed, path)
 
     # Algorithm 6.5: the release from the consent-bound copy and the DATA_ACCESS record.
     out = release_service.release(consent, requester, scope, purpose, request_context, proof=proof, verify_proof=verify,

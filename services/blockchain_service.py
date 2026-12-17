@@ -30,9 +30,15 @@ for each token after the time t of the request was fixed, so the proof came late
 comes before each retry of the on-chain revoke of Algorithm 6.4. The token counts as the token of the consent only when
 it holds the commitment c of the record: a record whose token identifier names another consent's token is never counted
 as revoked.
+2026-12-17 (Chapter 7, point 13; decision D19): the two steps of the decision proof are timed. request_statement keeps
+the time of the statement with its two roots read (statement_ms) in the field times of the statement, and prove_statement
+keeps it, with the time of the two trees built again from the chain (trees_ms) and the time of the prover (proving_ms),
+in the field times of the proof. The times are in milliseconds, measured with a monotonic clock; the request path puts
+them in the proof reference of the DATA_ACCESS record (services/request_service).
 '''
 import logging
 import os
+import time
 log = logging.getLogger("halah.service")
 from datetime import datetime, timedelta
 
@@ -291,14 +297,24 @@ def consent_tree_at(commitments, consent_root):
     return tree
 
 
+def _elapsed_ms(started):
+    '''Milliseconds since `started`, a reading of the monotonic clock (time.perf_counter).'''
+    return round((time.perf_counter() - started) * 1000, 3)
+
+
 def request_statement(consent, requester_did, purpose, context, scope, now_ts):
     '''Algorithm 7.1 for one request, before the requester signs it (decision D5): the statement with the time t of
     the decision (now_ts, the block time in Unix seconds), a fresh nonce for the request tag and the two roots read
-    from the consent contract. The requester signs its public inputs, and prove_statement proves this same statement.'''
+    from the consent contract. The requester signs its public inputs, and prove_statement proves this same statement.
+    The statement keeps in its field times the time it took, the two roots read included (statement_ms, decision D19).
+    The field is not signed and is no part of the proof.'''
     from services import zk_decision_service
-    return zk_decision_service.build_statement(consent, token_client(read_only=True).read_roots,
-                                               requester_did=requester_did, purpose=purpose, context=context,
-                                               scope=scope, now_ts=now_ts)
+    started = time.perf_counter()
+    statement = zk_decision_service.build_statement(consent, token_client(read_only=True).read_roots,
+                                                    requester_did=requester_did, purpose=purpose, context=context,
+                                                    scope=scope, now_ts=now_ts)
+    statement["times"] = {"statement_ms": _elapsed_ms(started)}
+    return statement
 
 
 def prove_statement(statement):
@@ -307,15 +323,27 @@ def prove_statement(statement):
     of the statement only while they are recent: any revoke on the consent contract, or more than eight mints, between
     the reading of the roots and the inclusion of the verification makes the request fail, and it is made again.
     Raises zk_decision_service.DecisionProofError when the statement does not hold (ISSUED after more than eight mints,
-    NOT_REVOKED after a revoke) and ProofUnavailable when the circuit is not built on this machine.'''
+    NOT_REVOKED after a revoke) and ProofUnavailable when the circuit is not built on this machine.
+    The proof keeps in its field times (decision D19) the time of the statement (statement_ms, from the statement, or
+    None when it holds none), of the two trees read and built again from the chain (trees_ms), and of the prover
+    (proving_ms): the witness with the two Merkle paths and the Groth16 prover in its Node process, as the application
+    runs them. The field is for the audit ledger and is no part of the proof that is presented.'''
     from services import zk_decision_service
+    started = time.perf_counter()
     consent_tree, revocation_tree = chain_trees(statement["public"]["consentRoot"])
-    return zk_decision_service.prove_decision(statement, consent_tree, revocation_tree)
+    trees_ms = _elapsed_ms(started)
+    started = time.perf_counter()
+    proof = zk_decision_service.prove_decision(statement, consent_tree, revocation_tree)
+    proving_ms = _elapsed_ms(started)
+    measured = statement.get("times") if isinstance(statement.get("times"), dict) else {}
+    proof["times"] = {"statement_ms": measured.get("statement_ms"), "trees_ms": trees_ms, "proving_ms": proving_ms}
+    return proof
 
 
 def decision_proof(consent, requester_did, purpose, context, scope, now_ts):
     '''Algorithms 7.1 and 7.2 for one request in one call: prove_statement(request_statement(...)). The request path
-    of the application calls the two steps apart, so that the requester signs the statement before it is proved.'''
+    of the application calls the two steps apart, so that the requester signs the statement before it is proved. The
+    proof keeps the times of the statement with its roots, of the trees and of the prover in its field times.'''
     return prove_statement(request_statement(consent, requester_did, purpose, context, scope, now_ts))
 
 

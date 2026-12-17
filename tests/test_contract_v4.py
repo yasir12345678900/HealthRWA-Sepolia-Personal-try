@@ -777,6 +777,38 @@ def test_client_verifies_a_decision_and_reports_each_rejection(chain):
         verifier.verify_decision(mock_proof(fresh), fresh[:6])
 
 
+def test_client_returns_the_time_each_transaction_was_sent_and_confirmed(chain):
+    """Chapter 7, point 13 (decision D19): every transaction of the client is timed where it is sent, just before
+    send_raw_transaction and just after its receipt, on the server clock. The receipt keeps the fields of the node and
+    carries the two times beside them; the mint, the verification (accepted, or refused and sent all the same) and the
+    revoke each return them, and a verification refused by the call, which sends nothing, returns neither."""
+    import time
+    token, verifier = clients(chain)
+    before = time.time()
+    tx_hash, receipt = chain.v4._sign_and_send(chain.w3, token.account, token.contract.functions.mintConsent(
+        consent_address(chain, 9), commitment(9)), gas=GAS)
+    node = chain.w3.eth.get_transaction_receipt(tx_hash)
+    assert {name: value for name, value in receipt.items() if name not in ("submitted_at", "confirmed_at")} == dict(node)
+    assert before <= receipt["submitted_at"] <= receipt["confirmed_at"] <= time.time()
+    minted = token.mint_consent(consent_address(chain, 1), commitment(1))
+    roots = token.read_roots()
+    pub = [token.latest_block_time(), 1, 1, 0x4155, tag(1), roots["consent_root"], roots["revocation_root"]]
+    accepted = verifier.verify_decision(mock_proof(pub), pub)
+    refused = verifier.verify_decision(mock_proof(pub), pub)                                 # the same tag: refused by the call
+    recorded = verifier.verify_decision(mock_proof(pub), pub, record_rejection=True)        # and sent all the same
+    revoked = token.revoke(2)
+    after = time.time()
+    assert minted["status"] == 1 and accepted["accepted"] is True and revoked["status"] == 1
+    assert refused["reason"] == recorded["reason"] == "TAG_ALREADY_SEEN" and recorded["status"] == 0
+    sent = [minted, accepted, recorded, revoked]
+    for r in sent:
+        assert isinstance(r["submitted_at"], float) and isinstance(r["confirmed_at"], float)
+        assert before <= r["submitted_at"] <= r["confirmed_at"] <= after                     # submitted, then confirmed
+    for earlier, later in zip(sent, sent[1:]):
+        assert earlier["confirmed_at"] <= later["submitted_at"]                               # one after the other
+    assert refused["tx_hash"] is None and (refused["submitted_at"], refused["confirmed_at"]) == (None, None)
+
+
 def test_third_party_reverifies_from_the_chain_alone(chain):
     """A reader without a key and without the off-chain record finds the verification, takes the proof from the
     transaction input and checks it against the Groth16 verifier (here the mock) by a call."""

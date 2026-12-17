@@ -477,7 +477,11 @@ def test_tampered_proof_is_refused_by_the_verifier_contract_and_nothing_is_relea
     assert opened == [] and onchain.w3.eth.block_number == blocks     # nothing was decrypted and nothing was sent
     m = out["audit_event"]["metadata"]
     assert m["zk_proof_verified"] is False and m["modules_released"] == [] and m["deny_code"] == "PROOF-FAILED" and m["deny_codes"] == ["PROOF-FAILED"]
-    assert m["proof_reference"]["reference"] == {"reason_text": "proof is not valid"} and "tx_hash" not in m["proof_reference"]
+    reference = m["proof_reference"]["reference"]
+    assert {k: v for k, v in reference.items() if k != "times"} == {"reason_text": "proof is not valid"} and "tx_hash" not in m["proof_reference"]
+    # a proof was made, so the record keeps its times; the call refused it, so no transaction was sent (decision D19)
+    assert set(reference["times"]) == set(request_service.PROOF_TIMES) and reference["times"]["proving_ms"] > 0
+    assert reference["times"]["submitted_at"] is None and reference["times"]["confirmed_at"] is None
     assert set(_code_fields(out["audit_event"])) == {"PROOF-FAILED"} and _code_fields(out["state_check_event"]) == []
 
 
@@ -502,6 +506,8 @@ def test_replayed_proof_is_refused_on_its_tag_and_nothing_is_released_a_second_t
     assert out["verification"]["accepted"] is False and out["verification"]["reason_text"] == "tag already seen"
     assert onchain.w3.eth.block_number == blocks                      # the refusal costs no transaction
     m = out["audit_event"]["metadata"]
-    assert m["modules_released"] == [] and m["proof_reference"]["reference"] == {"reason_text": "tag already seen"}
+    reference = m["proof_reference"]["reference"]
+    assert m["modules_released"] == [] and {k: v for k, v in reference.items() if k != "times"} == {"reason_text": "tag already seen"}
+    assert reference["times"]["submitted_at"] is None and reference["times"]["confirmed_at"] is None     # decision D19
     assert "tx_hash" not in m["proof_reference"] and set(_code_fields(out["audit_event"])) == {"PROOF-FAILED"}
     assert [e["result"] for e in _rows(c.consent_id, "DATA_ACCESS")] == ["GRANTED", "DENIED"]

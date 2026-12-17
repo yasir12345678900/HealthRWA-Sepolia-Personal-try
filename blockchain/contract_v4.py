@@ -32,6 +32,11 @@ The leaves of the two trees are read at one block from the ConsentIssued and Con
 request whatever the number of tokens. A verification whose transaction reverted because a copy of it, sent first by
 another account, was accepted is taken from the ConsentVerified event of that copy (accepted_elsewhere).
 
+2026-12-17 (Chapter 7, point 13; decision D19): every transaction of the client, a mint, a revoke or a verification, is
+timed where it is sent (_sign_and_send): submitted_at just before send_raw_transaction and confirmed_at just after the
+receipt, both on the server clock in Unix seconds, returned with the receipt and in the answer of mint_consent, revoke
+and verify_decision. confirmed_at - submitted_at is the submit-to-confirmation time of the transaction.
+
 Deployment (a real transaction, only when run on purpose). The Poseidon contract exists as bytecode
 only, so the three contracts are deployed from here and not from Remix:
 
@@ -47,8 +52,10 @@ import os
 import secrets
 import sys
 import threading
+import time
 
 from web3 import Web3
+from web3.datastructures import AttributeDict
 from web3.exceptions import ContractLogicError
 from web3.logs import DISCARD
 from eth_utils import keccak, to_checksum_address
@@ -196,7 +203,11 @@ def _sign_and_send(w3, account, fn, gas=None):
     One transaction of an account at a time: the nonce is read at "pending" and the transaction is built, signed and sent
     under the lock of the account (_send_lock), so the next transaction of the same key, from any client and any thread of
     this process, reads its nonce once this one is with the node, and no two of them share a nonce. The receipt is
-    awaited after the lock is let go.'''
+    awaited after the lock is let go.
+    The transaction is timed on the server clock (Unix seconds, decision D19): submitted_at just before it is sent
+    (send_raw_transaction, once it is built and signed) and confirmed_at just after its receipt is returned. Both are
+    returned with the receipt, as two fields of their own beside those of the node. The receipt is polled, so
+    confirmed_at - submitted_at, the submit-to-confirmation time, includes up to one polling interval.'''
     with _send_lock(account.address):
         tx = {"from": account.address, "nonce": w3.eth.get_transaction_count(account.address, "pending"),
               "chainId": w3.eth.chain_id}
@@ -204,9 +215,11 @@ def _sign_and_send(w3, account, fn, gas=None):
             tx["gas"] = int(gas)
         signed = account.sign_transaction(fn.build_transaction(tx))
         raw = getattr(signed, "raw_transaction", None) or getattr(signed, "rawTransaction")
+        submitted_at = time.time()
         tx_hash = w3.eth.send_raw_transaction(raw)
     receipt = w3.eth.wait_for_transaction_receipt(tx_hash, timeout=240)
-    return Web3.to_hex(tx_hash), receipt
+    confirmed_at = time.time()
+    return Web3.to_hex(tx_hash), AttributeDict(dict(receipt, submitted_at=submitted_at, confirmed_at=confirmed_at))
 
 
 def deploy_contract(w3, private_key, name, *args, gas=None):
@@ -303,7 +316,8 @@ class ConsentContractV4(_Client):
         '''Mint the token of a consent to its per-consent address, carrying only the commitment.
 
         Call it once the threshold of approvals is met off chain. The signer must be the owner.
-        Returns the receipt fields, the token identifier, the leaf index of the commitment in the
+        Returns the receipt fields with the times the transaction was sent and its receipt returned (submitted_at,
+        confirmed_at: _sign_and_send), the token identifier, the leaf index of the commitment in the
         consent tree (token identifier - 1) and the new consent root.'''
         commitment = to_field(commitment)
         to_address = to_checksum_address(to_address)
@@ -317,7 +331,8 @@ class ConsentContractV4(_Client):
             log.warning("could not decode ConsentIssued for %s: %s", tx_hash, redact(e))
         block = int(receipt["blockNumber"])
         return {"tx_hash": tx_hash, "status": int(receipt["status"]), "block_number": block,
-                "gas_used": int(receipt["gasUsed"]), "token_id": token_id,
+                "gas_used": int(receipt["gasUsed"]), "submitted_at": receipt["submitted_at"],
+                "confirmed_at": receipt["confirmed_at"], "token_id": token_id,
                 "leaf_index": token_id - 1 if token_id is not None else None,
                 "commitment": commitment, "token_address": to_address,
                 "consent_root": self._root_after(self.consent_root, block) if token_id is not None else None,
@@ -328,12 +343,14 @@ class ConsentContractV4(_Client):
 
     # ---- revocation (Algorithm 6.4, on-chain step) -------------------------
     def revoke(self, token_id):
-        '''Revoke a consent on chain: its flag is set for good and its leaf of the revocation tree becomes 1.'''
+        '''Revoke a consent on chain: its flag is set for good and its leaf of the revocation tree becomes 1. Returns the
+        receipt fields with the times the transaction was sent and its receipt returned (submitted_at, confirmed_at).'''
         tx_hash, receipt = self._send(self.contract.functions.revoke(int(token_id)))
         ok = int(receipt["status"]) == 1
         block = int(receipt["blockNumber"])
         return {"tx_hash": tx_hash, "status": int(receipt["status"]), "block_number": block,
-                "gas_used": int(receipt["gasUsed"]), "token_id": int(token_id),
+                "gas_used": int(receipt["gasUsed"]), "submitted_at": receipt["submitted_at"],
+                "confirmed_at": receipt["confirmed_at"], "token_id": int(token_id),
                 "revocation_root": self._root_after(self.revocation_root, block) if ok else None,
                 "explorer_tx": explorer_tx(tx_hash)}
 
@@ -463,21 +480,24 @@ class DecisionVerifierContract(_Client):
         and returns its reason. With `record_rejection` the refused transaction is sent all the same (with
         a fixed gas limit) and stays on chain as a failed transaction, as evidence of the refusal.
         Returns `accepted`, the reason code on rejection (see REJECTIONS), the receipt fields, the
-        ConsentVerified event and `reference` (the transaction hash) for the audit record.
+        ConsentVerified event and `reference` (the transaction hash) for the audit record, with the times the
+        transaction of this client was sent and its receipt returned (submitted_at, confirmed_at: _sign_and_send), or
+        None for both when no transaction was sent (a refusal of the call without `record_rejection`).
 
         A transaction waits in the public pool before it is mined, and anyone can send a copy of it first: the copy is
         accepted, and the transaction of this client then reverts on its tag. When the call before the transaction
         passed and the transaction reverted, the verification of the same public inputs by another transaction is
         looked for (accepted_elsewhere). When it is found, the answer is `accepted` with that transaction as `reference`
-        and as the receipt fields, and the reverted transaction of this client is kept in `own_transaction`. A tag
-        that was seen before the call is refused as before (TAG_ALREADY_SEEN): that is a replay.'''
+        and as the receipt fields, and the reverted transaction of this client is kept in `own_transaction`; submitted_at
+        and confirmed_at stay those of the transaction of this client. A tag that was seen before the call is refused as
+        before (TAG_ALREADY_SEEN): that is a replay.'''
         if self.account is None:
             raise RuntimeError("this client is read-only: use reverify() to check a proof without a transaction")
         a, b, c, signals = self._arguments(proof, public_signals)
         fn = self.contract.functions.verifyDecision(a, b, c, signals)
         out = {"accepted": False, "reason": None, "reason_text": None, "tx_hash": None, "status": None,
-               "block_number": None, "gas_used": None, "reference": None, "event": None,
-               "public_inputs": dict(zip(PUBLIC_SIGNALS, signals)), "contract": self.address}
+               "block_number": None, "gas_used": None, "submitted_at": None, "confirmed_at": None, "reference": None,
+               "event": None, "public_inputs": dict(zip(PUBLIC_SIGNALS, signals)), "contract": self.address}
         before = int(self.w3.eth.block_number)            # when the call below passes, the tag is not seen at this block
         try:
             fn.call({"from": self.account.address})
@@ -489,7 +509,8 @@ class DecisionVerifierContract(_Client):
         gas = self.gas_limit or (600000 if out["reason"] else None)
         tx_hash, receipt = _sign_and_send(self.w3, self.account, fn, gas=gas)
         out.update({"tx_hash": tx_hash, "status": int(receipt["status"]), "block_number": int(receipt["blockNumber"]),
-                    "gas_used": int(receipt["gasUsed"]), "explorer_tx": explorer_tx(tx_hash)})
+                    "gas_used": int(receipt["gasUsed"]), "submitted_at": receipt["submitted_at"],
+                    "confirmed_at": receipt["confirmed_at"], "explorer_tx": explorer_tx(tx_hash)})
         evs = self.contract.events.ConsentVerified().process_receipt(receipt, errors=DISCARD)
         if out["status"] == 1 and evs:
             out["accepted"] = bool(evs[0]["args"]["result"])

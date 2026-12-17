@@ -961,11 +961,117 @@ def test_proof_reference_of_an_accepted_verification_is_stored_with_the_data_acc
     reference = out["audit_event"]["metadata"]["proof_reference"]
     assert (reference["tx_hash"], reference["block_number"]) == (answer["tx_hash"], answer["block_number"])
     signed = out["audit_event"]["metadata"]["request_signature"]
+    times = reference["reference"]["times"]                           # the times of the request (decision D19)
     assert reference["reference"] == {"nonce": reference["reference"]["nonce"], "signature": signed["signature"],
                                       "signer": signed["signer"], "gas_used": answer["gas_used"], "verifier": wrapper,
-                                      "chain_id": onchain.chain_id}
+                                      "chain_id": onchain.chain_id, "times": times}
+    assert (times["submitted_at"], times["confirmed_at"]) == (round(answer["submitted_at"], 6), round(answer["confirmed_at"], 6))
     assert answer["event"]["t"] == out["time"]["unix"] and out["time"]["source"] == "block-timestamp"
     assert onchain.w3.eth.get_transaction_receipt(reference["tx_hash"])["status"] == 1
+
+
+def _holds_times(value):
+    """Whether a stored value holds a field named times, at any depth."""
+    if isinstance(value, dict):
+        return "times" in value or any(_holds_times(inner) for inner in value.values())
+    if isinstance(value, list):
+        return any(_holds_times(inner) for inner in value)
+    return False
+
+
+def test_granted_request_keeps_the_times_of_its_path_its_proof_and_its_verification(onchain, monkeypatch):
+    """Chapter 7, point 13 (decisions D19 and D22): the DATA_ACCESS record of a granted request keeps, in its proof
+    reference, the times of the path from the identity check to the confirmation of the verification: when the signed
+    request reached the path, when its identity check and its decision ended and when its proof was made, the time of
+    the statement with its two roots, of the two trees built again from the chain and of the prover, and the times the
+    verification was sent and its receipt returned, as the client of the verifier took them. The trees and the prover
+    are timed by blockchain_service.prove_statement itself: only the Groth16 prover is replaced, by the one "proof" that
+    MockDecisionVerifier accepts. The proof presented to the chain, and its digest in the record, hold no time."""
+    from services import blockchain_service as bc, release_service, request_service, zk_decision_service
+    real = bc.prove_statement
+    _mock_verifier(onchain, monkeypatch)
+    mock = bc.prove_statement
+    monkeypatch.setattr(bc, "prove_statement", real)
+    monkeypatch.setattr(zk_decision_service, "prove_decision", lambda statement, consent_tree, revocation_tree: mock(statement))
+    presented, verify = [], bc.verify_decision
+    monkeypatch.setattr(bc, "verify_decision", lambda proof: presented.append(dict(proof)) or verify(proof))
+    c = _consent()
+    _anchored(c)
+    out = _ask(c, source=_source)
+    assert out["outcome"] == "GRANTED" and out["verification"]["accepted"] is True and out["proof_error"] is None
+    check, access = _last(c.consent_id)
+    reference = access["metadata"]["proof_reference"]
+    times = reference["reference"]["times"]
+    assert list(times) == list(request_service.PROOF_TIMES) and all(isinstance(value, float) for value in times.values())
+    assert times["statement_ms"] > 0 and times["trees_ms"] > 0 and times["proving_ms"] > 0
+    path = [times[name] for name in ("request_received_at", "identity_checked_at", "decision_made_at", "proof_made_at",
+                                     "submitted_at", "confirmed_at")]
+    assert path == sorted(path)                                       # the stages in their order: submitted, then confirmed
+    answer = out["verification"]
+    assert (times["submitted_at"], times["confirmed_at"]) == (round(answer["submitted_at"], 6), round(answer["confirmed_at"], 6))
+    assert datetime.fromisoformat(access["timestamp"]).timestamp() >= times["confirmed_at"]    # the record comes after it
+    assert times["trees_ms"] + times["proving_ms"] <= (times["proof_made_at"] - times["decision_made_at"]) * 1000 + 1
+    # the proof as it was presented holds no time, and the digest of the record is the digest of that proof
+    assert len(presented) == 1 and "times" not in presented[0]
+    again = release_service.proof_reference(dict(presented[0], tx_hash=reference["tx_hash"], block_number=reference["block_number"]))
+    assert again["digest"] == reference["digest"]
+    assert not _holds_times(check["metadata"])                        # the STATE_CHECK record keeps none
+
+
+def test_refusal_without_a_proof_keeps_no_times(onchain, monkeypatch):
+    """Decision D19: only a request with a proof keeps times. A request the rule refuses, and a request the rule allows
+    whose proof the prover did not give, are recorded without any, in the DATA_ACCESS and the STATE_CHECK record."""
+    from services import blockchain_service as bc, request_service, zk_decision_service
+    _mock_verifier(onchain, monkeypatch)
+    c = _consent()
+    _anchored(c)
+    refused = _ask(c, purpose="Research", source=_source)            # the consent permits Treatment only
+    assert refused["outcome"] == "DENIED" and refused["decision"]["ALLOW"] is False
+
+    def no_proof(statement):
+        raise zk_decision_service.DecisionProofError([], "the prover stopped")
+    monkeypatch.setattr(bc, "prove_statement", no_proof)
+    unproved = _ask(c, source=_source)
+    assert unproved["outcome"] == "DENIED" and unproved["decision"]["ALLOW"] is True and unproved["deny_code"] == "PROOF-FAILED"
+    assert refused["audit_event"]["metadata"]["proof_reference"] is None
+    assert unproved["audit_event"]["metadata"]["proof_reference"] == {
+        "reference": {"error": request_service.PROVER_FAILED, "detail": "the prover stopped"}}
+    for out in (refused, unproved):
+        assert not _holds_times(out["audit_event"]["metadata"]) and not _holds_times(out["state_check_event"]["metadata"])
+
+
+@pytest.fixture(scope="module")
+def generated(tmp_path_factory):
+    """The Groth16 verifier generated from the key of zk/build and compiled (tests/generated_verifier.py), so that a proof
+    the decision circuit makes here is accepted whatever key zk/build holds. Skips without Node, the build, snarkjs or
+    solc 0.8.24."""
+    import generated_verifier
+    return generated_verifier.generate(tmp_path_factory.mktemp("generated_verifier"))
+
+
+def test_granted_request_with_a_real_proof_keeps_its_proving_time(onchain, monkeypatch, generated):
+    """Chapter 7, point 13 (decision D19), with the decision circuit of zk/build: the signed statement is proved by the
+    Groth16 prover as the application runs it and verified on the in-memory chain by ConsentDecisionVerifier wired to the
+    verifier generated from the same key. The DATA_ACCESS record keeps the proving time and the times the verification
+    was sent and its receipt returned."""
+    from services import blockchain_service as bc, request_service
+    w3 = onchain.w3
+    sent = w3.eth.contract(abi=generated["abi"], bytecode=generated["bytecode"]).constructor().transact(
+        {"from": w3.eth.accounts[0], "gas": 6_000_000})
+    groth16 = w3.eth.get_transaction_receipt(sent)["contractAddress"]
+    wrapper, _ = onchain.v4.deploy_contract(w3, onchain.key, "ConsentDecisionVerifier", groth16, onchain.stack["token"])
+    monkeypatch.setattr(bc, "verifier_client", lambda read_only=False: onchain.v4.DecisionVerifierContract(
+        w3=w3, address=wrapper, private_key=None if read_only else onchain.key, read_only=read_only))
+    c = _consent()
+    _anchored(c)
+    out = _ask(c, source=_source)
+    assert out["outcome"] == "GRANTED" and out["verification"]["accepted"] is True and out["verification"]["contract"] == wrapper
+    assert out["audit_event"]["metadata"]["proof_mode"] == "groth16" and list(out["data"]) == ["Observation"]
+    times = out["audit_event"]["metadata"]["proof_reference"]["reference"]["times"]
+    assert list(times) == list(request_service.PROOF_TIMES)
+    assert times["proving_ms"] > 0 and times["trees_ms"] > 0 and times["statement_ms"] > 0
+    assert times["decision_made_at"] <= times["proof_made_at"] <= times["submitted_at"] <= times["confirmed_at"]
+    assert times["trees_ms"] + times["proving_ms"] <= (times["proof_made_at"] - times["decision_made_at"]) * 1000 + 1
 
 
 def test_granted_request_on_sepolia_links_the_verification_transaction(app_test, onchain, monkeypatch):
@@ -1023,7 +1129,7 @@ def test_granted_request_whose_verification_was_copied_first_names_the_other_acc
 
 
 def test_refusal_of_the_verifier_contract_is_named_in_its_own_words_and_nothing_is_released(onchain, monkeypatch):
-    from services import blockchain_service as bc
+    from services import blockchain_service as bc, request_service
     _mock_verifier(onchain, monkeypatch)
     c, other = _consent(), _consent()
     _anchored(c)
@@ -1041,7 +1147,12 @@ def test_refusal_of_the_verifier_contract_is_named_in_its_own_words_and_nothing_
     assert onchain.w3.eth.block_number == blocks + 1                  # the revocation, and no transaction for the refused proof
     m = out["audit_event"]["metadata"]
     assert m["zk_proof_verified"] is False and m["deny_code"] == "PROOF-FAILED" and m["modules_released"] == []
-    assert m["proof_reference"]["reference"] == {"reason_text": "revocation root is not current"} and "tx_hash" not in m["proof_reference"]
+    reference = m["proof_reference"]["reference"]
+    assert {k: v for k, v in reference.items() if k != "times"} == {"reason_text": "revocation root is not current"}
+    assert "tx_hash" not in m["proof_reference"]
+    # a proof was made, so the record keeps its times; the call refused it, so no transaction was sent (decision D19)
+    assert set(reference["times"]) == set(request_service.PROOF_TIMES)
+    assert reference["times"]["submitted_at"] is None and reference["times"]["confirmed_at"] is None
     assert _code_fields(out["audit_event"]) == ["PROOF-FAILED", "PROOF-FAILED"]      # the code shown and the list, nothing else
 
 
