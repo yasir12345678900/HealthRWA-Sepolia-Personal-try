@@ -1,0 +1,113 @@
+HALAH decision circuit: the trusted-setup ceremony (Chapter 7, point 8; decision D17)
+
+Phase one is the public Hermez Powers of Tau of power 14 (16,384 constraints, for the 8,760 of the circuit and its 7
+public inputs), checked against its published blake2b. Phase two is made for the deployed circuit of depth 16 only, by
+at least two independent contributors, each on a machine of their own, and closed with a public random beacon whose
+source is fixed in advance. zk/verify_ceremony.js checks the final key and writes its record into this folder;
+zk/build_decision.sh installs it.
+
+Who does what
+  Coordinator    runs the ceremony in the Codespace of the repository, at the commit whose circuit is final.
+  Contributor 1  and Contributor 2: independent people, each on a machine of their own. Each is named in the record by
+                 role only (a person is named only with their consent).
+  Beacon         a public random value of 32 bytes that nobody can know before Contributor 2 has sent back their key.
+
+Files
+  zk/build/ceremony/   the working files of the coordinator (not tracked): the phase-one file, the r1cs, every key.
+  zk/ceremony/         this file, and once the key is verified: halah_decision_ceremony.json (the record) and
+                       halah_decision_verification_key.json (tracked).
+The hashes snarkjs shows are four lines of four groups of eight hex digits. They are copied as they are shown.
+
+
+BEFORE THE FIRST CONTRIBUTION (coordinator)
+  Fix the beacon and announce it to both contributors: its source, stated so that anyone can read the value later (for
+  example the hash of an Ethereum mainnet block whose number is announced now, a block that comes after the day set for
+  Contributor 2). The source is written down exactly as announced: it goes into the record. The value itself is read
+  only once Contributor 2 has sent back their key.
+
+
+COORDINATOR (from the root of the repository)
+  0. The tools, as zk/build_decision.sh installs them, and snarkjs on the command line:
+       (cd zk && [ -f node_modules/snarkjs/package.json ] || { npm init -y >/dev/null; npm install snarkjs@0.7.4 circomlib@2.0.5 circomlibjs@0.1.7 circom2@0.2.23; })
+       snarkjs() { node "$PWD/zk/node_modules/snarkjs/build/cli.cjs" "$@"; }
+
+  1. Phase one, refused unless its blake2b is the published one:
+       mkdir -p zk/build/ceremony
+       curl -fL -o zk/build/ceremony/powersOfTau28_hez_final_14.ptau https://circom.info/powersOfTau28_hez_final_14.ptau
+       echo "eeefbcf7c3803b523c94112023c7ff89558f9b8e0cf5d6cdcba3ade60f168af4a181c9c21774b94fbae6c90411995f7d854d02ebd93fb66043dbb06f17a831c1  zk/build/ceremony/powersOfTau28_hez_final_14.ptau" | b2sum -c -
+     It must print OK. If it prints FAILED, stop: the file is not the Hermez file.
+
+  2. The r1cs, compiled as zk/build_decision.sh compiles it:
+       ZK="$PWD/zk"; LIB="$(cd -P "$ZK/node_modules/circomlib/.." && pwd)"
+       (cd / && node "$ZK/node_modules/circom2/cli.js" "$ZK/halah_decision.circom" --r1cs --wasm --sym --O2 -o "$ZK/build/ceremony" -l "$LIB")
+       snarkjs r1cs info zk/build/ceremony/halah_decision.r1cs
+     It must show 8760 constraints and 7 public inputs.
+
+  3. The key with no contribution, for Contributor 1:
+       snarkjs groth16 setup zk/build/ceremony/halah_decision.r1cs zk/build/ceremony/powersOfTau28_hez_final_14.ptau zk/build/ceremony/halah_decision_0000.zkey
+       sha256sum zk/build/ceremony/halah_decision_0000.zkey
+     Send halah_decision_0000.zkey to Contributor 1, and its sha256 in a separate message.
+
+  4. When Contributor 1 sends back halah_decision_0001.zkey and their hash, put the file in zk/build/ceremony and run:
+       snarkjs zkey verify zk/build/ceremony/halah_decision.r1cs zk/build/ceremony/powersOfTau28_hez_final_14.ptau zk/build/ceremony/halah_decision_0001.zkey
+       sha256sum zk/build/ceremony/halah_decision_0001.zkey
+     It must end with "ZKey Ok!" and show under "contribution #1" the hash Contributor 1 sent. Send
+     halah_decision_0001.zkey to Contributor 2, and its sha256 in a separate message.
+
+  5. When Contributor 2 sends back halah_decision_0002.zkey and their hash, the same check:
+       snarkjs zkey verify zk/build/ceremony/halah_decision.r1cs zk/build/ceremony/powersOfTau28_hez_final_14.ptau zk/build/ceremony/halah_decision_0002.zkey
+     It must end with "ZKey Ok!" and show the hash of Contributor 2 under "contribution #2".
+
+  6. The beacon, once its value is public (32 bytes in hex, written <BEACON> below):
+       snarkjs zkey beacon zk/build/ceremony/halah_decision_0002.zkey zk/build/ceremony/halah_decision_final.zkey <BEACON> 10 -n="Final Beacon phase2"
+
+  7. Verify the final key and write its record:
+       node zk/verify_ceremony.js record \
+         --r1cs zk/build/ceremony/halah_decision.r1cs \
+         --ptau zk/build/ceremony/powersOfTau28_hez_final_14.ptau \
+         --zkey zk/build/ceremony/halah_decision_final.zkey \
+         --contributor "Contributor 1" "<the hash Contributor 1 sent, as shown>" \
+         --contributor "Contributor 2" "<the hash Contributor 2 sent, as shown>" \
+         --beacon <BEACON> --beacon-iterations 10 --beacon-source "<the source announced before the first contribution>"
+     Every check must show PASS and the last line must be CEREMONY KEY ACCEPTED. The key is refused when its phase one
+     is not the Hermez file, when snarkjs zkey verify refuses it, when it holds fewer than two contributions besides the
+     beacon, when it is not closed by the beacon given, when its delta is gamma, or when a contribution does not have
+     the hash its contributor sent. It writes zk/ceremony/halah_decision_ceremony.json and
+     zk/ceremony/halah_decision_verification_key.json. Send the record to both contributors.
+
+  8. Install the key with PTAU and ZKEY, as zk/build_decision.sh allows:
+       PTAU=zk/build/ceremony/powersOfTau28_hez_final_14.ptau ZKEY=zk/build/ceremony/halah_decision_final.zkey bash zk/build_decision.sh
+       sha256sum zk/build/halah_decision.zkey zk/build/halah_decision_verification_key.json
+     The script verifies the key again, refuses it unless it passes the same checks of the key, and exports
+     contracts/HalahDecisionVerifier.sol. The two sha256 must be those of final_zkey and verification_key in the record.
+     Then rebuild blockchain/abi/HalahDecisionVerifier.json as tools/compile_v4.js says (TC=<toolchain dir> node tools/compile_v4.js).
+     Keep halah_decision_final.zkey: every machine that proves needs it in zk/build as halah_decision.zkey.
+
+  The circuit of depth 8 is for measurement only and is not part of the ceremony: it keeps a development key
+  (DEPTH=8 bash zk/build_decision.sh).
+
+
+CONTRIBUTOR (Contributor 1 first, then Contributor 2; each on a machine of their own, with Node.js 18 or later)
+  1. snarkjs 0.7.4 in an empty folder:
+       mkdir halah-ceremony && cd halah-ceremony
+       npm init -y >/dev/null && npm install snarkjs@0.7.4
+
+  2. Put in this folder the key the coordinator sent (Contributor 1: halah_decision_0000.zkey; Contributor 2:
+     halah_decision_0001.zkey) and compare its sha256 with the one the coordinator sent in the separate message:
+       sha256sum halah_decision_0000.zkey                         (Contributor 2: halah_decision_0001.zkey)
+     On macOS: shasum -a 256 halah_decision_0000.zkey. On Windows: certutil -hashfile halah_decision_0000.zkey SHA256.
+
+  3. Contribute. Do not give -e on the command line; type a long random text when snarkjs asks for it:
+       Contributor 1:  npx snarkjs zkey contribute halah_decision_0000.zkey halah_decision_0001.zkey --name="Contributor 1"
+       Contributor 2:  npx snarkjs zkey contribute halah_decision_0001.zkey halah_decision_0002.zkey --name="Contributor 2"
+     snarkjs mixes the text with random bytes of the machine and does not write either. It shows the Circuit Hash and
+     the Contribution Hash.
+
+  4. Send back to the coordinator the new key (Contributor 1: halah_decision_0001.zkey; Contributor 2:
+     halah_decision_0002.zkey), and in a separate message the Contribution Hash as shown, with a line saying that the
+     random text was not kept. Keep a copy of the hash.
+
+  5. Delete the two keys and close the terminal.
+
+  6. When the coordinator sends the record (zk/ceremony/halah_decision_ceremony.json), check that your Contribution Hash
+     is the hash under your number in phase_two (Contributor 1: number 1; Contributor 2: number 2).

@@ -8,6 +8,9 @@
 #                              for example powersOfTau28_hez_final_14.ptau). Without PTAU a development phase one is made here.
 #   ZKEY=/path/to/final.zkey   the result of a phase two with independent contributors for THIS r1cs and PTAU. It is
 #                              verified against both and used as it is. Without ZKEY two development contributions are made here.
+# A given ZKEY is the key of the ceremony (zk/ceremony/commands.txt; decision D17) and is refused unless PTAU is the Hermez
+# file of power 14, the key holds at least two contributions besides the beacon that closes it, and its delta is not gamma
+# (node zk/verify_ceremony.js check-key): snarkjs zkey verify alone accepts a key with no contribution, which forges proofs.
 # The hashes of the circuit, of both phases and of the keys are written to zk/build/halah_decision_setup.txt.
 #
 #   DEPTH=20 bash zk/build_decision.sh   the same circuit for another tree depth, as halah_decision_d20 (each depth is a
@@ -63,6 +66,11 @@ fi
 # The final key must belong to this r1cs and this phase one, whoever made it. Only then does it replace the key in use.
 TRANSCRIPT="$(snark zkey verify "$NAME.r1cs" "$PHASE1" "$FINAL" 2>&1 | plain)"
 echo "$TRANSCRIPT" | grep -q "ZKey Ok!" || { echo "$TRANSCRIPT"; echo "ZK DECISION BUILD FAILED: the key does not match the circuit and phase one"; exit 1; }
+# A given key must also be the key of the ceremony (decision D17), before it replaces the key in use.
+if [ -n "$ZKEY" ]; then
+  CEREMONY="$(node "$ZK/verify_ceremony.js" check-key --ptau "$PHASE1" --zkey "$FINAL" 2>&1)" \
+    || { echo "$CEREMONY"; echo "ZK DECISION BUILD FAILED: the given key is not the key of the ceremony"; exit 1; }
+fi
 [ "$FINAL" -ef "$NAME.zkey" ] || cp "$FINAL" "$NAME.zkey"
 [ -n "$ZKEY" ] || rm -f "$FINAL"
 quiet snark zkey export verificationkey "$NAME.zkey" "${NAME}_verification_key.json"
@@ -76,5 +84,6 @@ if [ "$DEPTH" = 16 ]; then quiet snark zkey export solidityverifier "$NAME.zkey"
   sha256sum "$NAME.r1cs" "$NAME.zkey" "${NAME}_verification_key.json"
   (cd "$(dirname "$PHASE1")" && sha256sum "$(basename "$PHASE1")")
   echo "zkey verify (circuit hash and the hash of every phase-two contribution):"
-  echo "$TRANSCRIPT"; } > "${NAME}_setup.txt"
+  echo "$TRANSCRIPT"
+  if [ -n "$ZKEY" ]; then echo "key of the ceremony (zk/verify_ceremony.js check-key):"; echo "$CEREMONY"; fi; } > "${NAME}_setup.txt"
 echo "ZK DECISION BUILD OK: $NAME, depth $DEPTH, $CONSTRAINTS constraints, phase one: $PHASE1_LABEL, phase two: $PHASE2_LABEL"
