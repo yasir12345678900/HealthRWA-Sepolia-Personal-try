@@ -109,7 +109,10 @@ def test_sign_with_wallet_returns_the_signature_of_the_typed_data_to_the_server(
             account, sent = calls[-1]["params"]
             assert account == held.address.lower() and json.loads(sent) == typed      # the typed data of the service
             assert page.get_by_label("Signature of the approval (0x...)").input_value() == signature
-            assert page.get_by_text(f"wallet identifier {signer}").count() == 1       # the did:key of the signer
+            # the did:key of the signer; the caption can be drawn again while the page settles after the answer of the wallet,
+            # so it is awaited like the lines above before it is counted
+            page.get_by_text(f"wallet identifier {signer}").wait_for(timeout=60000)
+            assert page.get_by_text(f"wallet identifier {signer}").count() == 1
             # a browser without a wallet: nothing is signed, and the page says why
             bare = browser.new_page()
             bare.goto(url)
