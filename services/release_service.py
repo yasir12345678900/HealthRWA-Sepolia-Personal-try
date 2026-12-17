@@ -222,10 +222,12 @@ def failed_checks(matrix, proof_failed=False, copy_failed=False, lifecycle_faile
 
 
 def record_again(consent, consent_store=None):
-    """The consent record read again from the consent store immediately before the vault is opened (decision D13).
-    Returns (None, None, record) when the record is not revoked, and (deny code, reason, record) otherwise: REVOKED for a
-    consent revoked since the decision, in the store or in the object of the request (the record that says so is
-    returned), and RECORD-INVALID, with no record, for a record that cannot be read (fail closed)."""
+    """The consent record read again from the Controller's consent store immediately before the vault is opened
+    (decision D13). Returns (None, None, record) when the record is not revoked, and (deny code, reason, record)
+    otherwise: REVOKED for a consent revoked since the decision, in the store or in the object of the request (the
+    record that says so is returned), and RECORD-INVALID, with no record, for a record that cannot be read (fail
+    closed). The store is the store of the Controller process; a revocation made elsewhere is met by the key store,
+    which holds no key for the consent once it is revoked."""
     store = consent_store or consent_db
     try:
         stored = store.get(consent.consent_id)
@@ -235,7 +237,7 @@ def record_again(consent, consent_store=None):
         return DENY_RECORD_INVALID, "the consent record could not be read again before the release: it is not in the store", None
     for record in (stored, consent):
         # revoked as lifecycle_state reads it: the flag, the recorded state, or a successor after a capacity transition
-        if (getattr(record, "revoked", False) is True or getattr(record, "state", None) == "REVOKED"
+        if (getattr(record, "revoked", False) or getattr(record, "state", None) == "REVOKED"
                 or getattr(record, "successor_id", None)):
             return DENY_REVOKED, "the consent was revoked after the decision, before the release", record
     return None, None, stored

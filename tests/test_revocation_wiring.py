@@ -544,6 +544,11 @@ def test_on_chain_revoke_that_fails_is_retried_until_it_confirms_with_the_keys_d
     done = _rows(c.consent_id, "REVOCATION_COMPLETION")[-1]
     assert done["result"] == "SUCCESS" and done["metadata"]["pending"] == [] and done["metadata"]["onchain"]["attempt"] == 3
     assert any(s.value == f"Revoked on-chain. Tx: {attempts[-1]['tx_hash']}" for s in at.success)
+    # the screen shows what this click deleted and destroyed, as its REVOKE_CONSENT record holds it, and not the
+    # completion, which found nothing left to delete
+    assert first["shredded"]["modules_deleted"] == ["Observation"] and done["metadata"]["shredded"]["keys_destroyed"] == 0
+    assert any(i.value == "Consent-bound copy deleted: Observation. Keys destroyed: 1. Recipients notified: "
+                          f"{', '.join(first['recipients'])}." for i in at.info) and first["recipients"]
     assert not any(x.value.startswith("Still pending") for x in at.caption)
     assert not _stored(c.consent_id)["token_id"] and revocation_service.pending_steps(c.consent_id) == []
     assert f"cr_{c.consent_id}" not in [b.key for b in at.button]

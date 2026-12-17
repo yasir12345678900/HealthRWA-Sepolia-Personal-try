@@ -867,6 +867,49 @@ def test_failed_delivery_of_a_notice_is_recorded_and_completed_later(vault):
         complete_revocation(make_consent(), vault=vault)
 
 
+def test_retried_revoke_reports_what_the_request_and_its_completion_did_together(vault, monkeypatch):
+    """The on-chain revoke fails once and the retry confirms. The request could not delete the copy, and its notice was
+    not delivered: the completion deletes the copy, destroys the keys and delivers the notice. The result of the request
+    adds the two up: every module and key, no copy or key left, no error, and the notice the completion sent."""
+    c = sealed_consent(vault)
+    ask(c, vault)
+    delete, failed, calls, delivered = vault.delete, [], [], []
+
+    def delete_fails_once(consent_id, now=None):
+        if not failed:
+            failed.append(consent_id)
+            raise OSError("the vault is not reachable")
+        return delete(consent_id, now=now)
+    monkeypatch.setattr(vault, "delete", delete_fails_once)
+
+    def onchain_revoke(consent):
+        calls.append(1)
+        if len(calls) == 1:
+            raise ConnectionError("the node did not answer")
+        return chain()(consent)
+
+    def send(notice):
+        if len(calls) == 1:
+            raise ConnectionError("the recipient system is not reachable")
+        delivered.append(notice)
+    out = revoke(c, PATIENT, signed(PATIENT, c), now=NOW, onchain_revoke=onchain_revoke, vault=vault, send=send,
+                 wait=lambda attempt: True)
+    first = rows(c.consent_id, "REVOKE_CONSENT")[-1]["metadata"]
+    done = rows(c.consent_id, "REVOCATION_COMPLETION")[-1]["metadata"]
+    assert first["shredded"]["shredded"] is False and first["shredded"]["errors"] and first["shredded"]["modules_deleted"] == []
+    assert first["notifications"][0]["status"] == "FAILED" and "crypto_shredding" in first["pending"]
+    assert out["result"] == "REVOKED" and out["complete"] is True and out["pending"] == []
+    assert out["shredded"]["shredded"] is True and out["shredded"]["errors"] == []
+    assert (out["shredded"]["copies_remaining"], out["shredded"]["keys_remaining"]) == (0, 0)
+    assert out["shredded"]["modules_deleted"] == first["shredded"]["modules_deleted"] + done["shredded"]["modules_deleted"]
+    assert out["shredded"]["modules_deleted"] == ["Medication", "Observation"]
+    assert out["shredded"]["keys_destroyed"] == first["shredded"]["keys_destroyed"] + done["shredded"]["keys_destroyed"] == 2
+    assert sorted(out["shredded"]["key_ids"]) == sorted(first["shredded"]["key_ids"] + done["shredded"]["key_ids"])
+    assert out["recipients"] == [DOCTOR] and len(delivered) == 1
+    assert out["notifications"] == done["notifications"] and out["notifications"][0]["status"] == "SENT"
+    assert out["notifications"][0]["new"] is True
+
+
 def test_revoking_a_reissued_consent_covers_the_consent_it_replaced(vault):
     old = sealed_consent(vault)
     assert ask(old, vault, scope=old.scope)["outcome"] == GRANTED       # the data was received under the first consent
@@ -1132,6 +1175,13 @@ def test_onchain_revoke_that_fails_n_times_and_then_confirms_ends_revoked_with_n
     done = rows(c.consent_id, "REVOCATION_COMPLETION")[-1]
     assert done["result"] == "SUCCESS" and done["metadata"]["onchain"]["status"] == "SUCCESS" and out["completion_event"] == done
     assert done["metadata"]["time_source"] == "system-clock-fallback"   # no time of the chain is read for the completion
+    # the result of the click keeps the evidence of the click: the copy it deleted, the keys it destroyed and the notice
+    # it sent, as its REVOKE_CONSENT record holds them. The completion found nothing left to delete and sent no notice
+    assert first["shredded"]["keys_destroyed"] == 2 and first["shredded"]["modules_deleted"] == ["Medication", "Observation"]
+    assert done["metadata"]["shredded"]["keys_destroyed"] == 0 and done["metadata"]["shredded"]["modules_deleted"] == []
+    assert out["shredded"] == first["shredded"] and out["shredded"]["shredded"] is True
+    assert out["recipients"] == first["recipients"] == [DOCTOR]
+    assert out["notifications"] == first["notifications"] and out["notifications"][0]["new"] is True
     assert len(delivered) == 1 and revocation_service.pending_steps(c.consent_id) == []
     assert c.token_id is None and revocation_evidence(c, vault=vault)["link_deleted"] is True
 
@@ -1238,8 +1288,9 @@ def test_revocation_between_the_verification_and_the_release_releases_nothing(va
 
 
 def test_record_read_again_refuses_while_the_keys_still_exist_and_fails_closed(vault, monkeypatch):
-    """The record marked REVOKED and the keys not destroyed yet (as a revocation in another process may stand): the
-    record read again is what refuses the release. A record that cannot be read again is refused as well."""
+    """The record marked REVOKED in the Controller's consent store and the keys not destroyed yet (as a revocation
+    stands between its mark and its crypto-shredding): the record read again is what refuses the release. A record that
+    cannot be read again is refused as well."""
     c = sealed_consent(vault)
     request_copy = copy.deepcopy(c)
     verify = release_service._verify
@@ -1267,6 +1318,16 @@ def test_record_read_again_refuses_while_the_keys_still_exist_and_fails_closed(v
     r = ask(d, vault, scope=d.scope, consent_store=Empty())
     assert r["outcome"] == DENIED and r["deny_codes"] == ["RECORD-INVALID"] and r["data"] == {}
     assert ask(d, vault, scope=d.scope)["outcome"] == GRANTED          # read from the consent store: released
+    # revoked is read as lifecycle_state reads it: a flag that is set in any form refuses, in the store or in the request
+    marked = copy.deepcopy(d)
+    marked.revoked = 1
+    assert release_service.record_again(marked)[0] == "REVOKED" and release_service.record_again(d)[0] is None
+
+    class Marked:
+        def get(self, consent_id):
+            return marked
+    r = ask(d, vault, scope=d.scope, consent_store=Marked())
+    assert r["outcome"] == DENIED and r["deny_code"] == "REVOKED" and r["data"] == {}
 
 
 # ---------------------------------------------------------------------------

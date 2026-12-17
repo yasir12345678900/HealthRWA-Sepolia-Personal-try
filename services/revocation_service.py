@@ -316,7 +316,7 @@ def predecessors(consent, consent_store=None):
 # The steps of crypto-shredding
 # ---------------------------------------------------------------------------
 def crypto_shred(consent_id, vault=None, now=None):
-    """Algorithm 6.4, step 3: delete the consent-bound encrypted copy and destroy its keys in the key store.
+    """Algorithm 6.4, step 2: delete the consent-bound encrypted copy and destroy its keys in the key store.
     Returns the evidence of both, with the number of copies and keys that remain, which is zero. The capacity
     transition calls it for the consent it retires. It sends no notice."""
     vault = vault if vault is not None else data_vault.default_vault()
@@ -532,6 +532,24 @@ def _carry_out(consent, now, onchain_revoke, vault, delete_link, send, ledger, s
             "notifications": sent["notifications"], "complete": not pending, "pending": pending}
 
 
+def _shredded_in_all(first, completion):
+    """The crypto-shredding of a revocation request whose on-chain revoke was retried: what the request deleted and
+    destroyed, with what the completion deleted and destroyed after it (nothing, unless the request left a copy or a
+    key), and the state the completion found: whether a copy or a key remains, and the errors."""
+    return dict(completion,
+                modules_deleted=first["modules_deleted"] + [m for m in completion["modules_deleted"]
+                                                            if m not in first["modules_deleted"]],
+                key_ids=first["key_ids"] + [k for k in completion["key_ids"] if k not in first["key_ids"]],
+                keys_destroyed=first["keys_destroyed"] + completion["keys_destroyed"])
+
+
+def _notices_in_all(first, completion):
+    """The notices of a revocation request whose on-chain revoke was retried: each notice the request sent, as the
+    request sent it, and each notice the completion sent itself (new True), which is one the request did not deliver."""
+    earlier = {n["recipient_did"]: n for n in first}
+    return [n if n.get("new") is True else earlier.get(n["recipient_did"], n) for n in completion]
+
+
 def revoke(consent, revoker_did, signature=None, now=None, time_label=None, authenticate=None, onchain_revoke=None,
            vault=None, delete_link=None, send=None, audit=None, consent_store=None, allow_demo_key=None,
            onchain_read=None, wait=None):
@@ -565,7 +583,7 @@ def revoke(consent, revoker_did, signature=None, now=None, time_label=None, auth
     Returns a dict: result (REVOKED, ALREADY_REVOKED or DENIED), revoked, reason, the revoker with role and basis,
     revoked_at, onchain, shredded, link, recipients, notifications, complete, pending and audit_event, and
     completion_event when the on-chain revoke was retried (onchain, link, complete and pending are then those of the
-    completion). A refused request returns result DENIED with the reason, and successor_id names the consent to
+    completion; shredded, recipients and notifications stay those of the request, with what the completion added). A refused request returns result DENIED with the reason, and successor_id names the consent to
     revoke when the consent was replaced. A request refused because the record does not hold the consent its c commits to also returns count,
     the count of Algorithm 5.2 that refused it, and a guardian refused by Algorithm 5.1 credential_checks, the checks
     of its credential; the DENIED record in E keeps the same."""
@@ -669,8 +687,13 @@ def revoke(consent, revoker_did, signature=None, now=None, time_label=None, auth
         # The completion keeps the time of the server clock, labelled as such: no time of the chain is read here.
         done = complete_revocation(consent, onchain_revoke=onchain_revoke, vault=vault, delete_link=delete_link,
                                    send=send, audit=ledger, consent_store=store, onchain_read=onchain_read, wait=wait)
-        out.update({name: done[name] for name in ("onchain", "shredded", "link", "recipients", "notifications",
-                                                  "complete", "pending")}, completion_event=done["audit_event"])
+        # The completion repeats steps 2 to 5 and finds done what this request did. The result keeps what the request
+        # deleted, destroyed and sent, as its REVOKE_CONSENT record holds it, with what the completion added to it.
+        out.update({name: done[name] for name in ("onchain", "link", "complete", "pending")},
+                   shredded=_shredded_in_all(steps["shredded"], done["shredded"]),
+                   recipients=steps["recipients"] + [r for r in done["recipients"] if r not in steps["recipients"]],
+                   notifications=_notices_in_all(steps["notifications"], done["notifications"]),
+                   completion_event=done["audit_event"])
     return out
 
 
