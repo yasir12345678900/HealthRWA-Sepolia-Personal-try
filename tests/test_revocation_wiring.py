@@ -577,6 +577,102 @@ def test_revoke_whose_receipt_was_lost_is_read_from_the_chain_and_not_sent_again
     assert _rows(c.consent_id, "REVOCATION_COMPLETION")[-1]["result"] == "SUCCESS" and not _stored(c.consent_id)["token_id"]
 
 
+def test_a_record_that_names_the_revoked_token_of_another_consent_is_not_counted_as_revoked(onchain, patients):
+    """'Already revoked' counts only for the token of the consent (decision D13): the chain read before a retry counts a
+    token as revoked only when the token holds the commitment c of the consent. Here the record of consent A is written
+    over to name the token of consent B, which is revoked already. The first attempt reverts, and the read before each
+    retry finds a token that holds another commitment: every attempt is recorded FAILED with that reason, nothing is
+    counted as revoked, no link is deleted, the on-chain revoke stays pending, and A's own token is still valid."""
+    from database import consent_db
+    from services import blockchain_service as bc, revocation_service
+    patient = patients[24]
+    a, b = _consent(patient), _consent(patients[25])
+    own, other = _anchored(a)["token_id"], _anchored(b)["token_id"]
+    assert bc.revoke_onchain(b)["status"] == 1 and onchain.token.check_valid(other) is False
+    a.token_id = f"SBT-{other}"                                       # A's record written over to name B's token
+    consent_db.update(a)
+    held = {name: getattr(a, name) for name in revocation_service.TOKEN_FIELDS}
+    signature, _ = revocation_service.sign_revocation(patient, a.consent_id)
+    t, waits = bc.chain_time(), []
+    out = revocation_service.revoke(a, patient, signature=signature, now=t["time"], time_label=t["source"],
+                                    onchain_revoke=bc.revoke_onchain, onchain_read=bc.revocation_on_chain,
+                                    wait=lambda attempt: waits.append(attempt) or attempt <= 3)
+    assert out["result"] == "REVOKED" and out["shredded"]["shredded"] is True and waits == [2, 3, 4]
+    assert out["complete"] is False and out["pending"] == ["onchain_revoke", "link_deletion"]
+    assert out["onchain"]["status"] == "FAILED" and out["onchain"]["already_revoked"] is False
+    attempts = _rows(a.consent_id, "ONCHAIN_REVOKE")
+    assert [e["result"] for e in attempts] == ["FAILED"] * 3 and all(e["tx_hash"] is None for e in attempts)
+    assert not any(e["metadata"]["already_revoked"] for e in attempts)
+    assert "already revoked" in attempts[0]["metadata"]["error"]      # the first attempt sent B's token: it reverts
+    assert all(e["metadata"]["error"] == "the token the record names holds another commitment than the commitment c of the "
+                                         "consent, so it is not counted as the token of the consent"
+               and e["metadata"]["read_before"] is None and e["metadata"]["submitted_at"] is None for e in attempts[1:])
+    assert {name: getattr(a, name) for name in revocation_service.TOKEN_FIELDS} == held          # no link is deleted
+    stored = _stored(a.consent_id)
+    assert stored["token_id"] == f"SBT-{other}" and stored["token_address"] and stored["commitment"]
+    assert revocation_service.pending_steps(a.consent_id) == ["onchain_revoke", "link_deletion"]
+    assert _rows(a.consent_id, "REVOCATION_COMPLETION")[-1]["result"] == "PENDING"
+    assert onchain.token.check_valid(own) is True                     # A's own token is not revoked, and not said to be
+
+
+def test_the_chain_read_before_a_retry_names_the_token_of_the_consent_only(onchain, monkeypatch, patients):
+    """blockchain_service.revocation_on_chain, the read before a retry (decision D13): the revoked flag of the token of
+    the consent, with the transaction of its ConsentRevoked event; tx_hash and block_number are None when the node does
+    not serve the query of the event; and a token that holds another commitment than the c of the consent is never
+    counted: the read raises with the reason."""
+    from services import blockchain_service as bc
+    a, b = _consent(patients[26]), _consent(patients[27])
+    own, other = _anchored(a)["token_id"], _anchored(b)["token_id"]
+    assert bc.revocation_on_chain(a) == {"revoked": False, "tx_hash": None, "block_number": None}
+    sent = bc.revoke_onchain(a)
+    assert bc.revocation_on_chain(a) == {"revoked": True, "tx_hash": sent["tx_hash"], "block_number": sent["block_number"]}
+
+    def no_events():
+        raise ConnectionError("the node does not serve the query of events")
+    monkeypatch.setattr(bc, "deploy_block", no_events)               # the query of the ConsentRevoked event fails
+    assert bc.revocation_on_chain(a) == {"revoked": True, "tx_hash": None, "block_number": None}
+    a.token_id = f"SBT-{other}"                                       # A's record names B's token, valid or revoked
+    with pytest.raises(RuntimeError, match="the token the record names holds another commitment than the commitment c"):
+        bc.revocation_on_chain(a)
+    assert bc.revoke_onchain(b)["status"] == 1
+    with pytest.raises(RuntimeError, match="the token the record names holds another commitment than the commitment c"):
+        bc.revocation_on_chain(a)
+    a.token_id = f"SBT-{own}"
+    a.commitment = b.commitment                                       # and a record whose c is written over as well
+    with pytest.raises(RuntimeError, match="the token the record names holds another commitment than the commitment c"):
+        bc.revocation_on_chain(a)
+
+
+def test_revoke_whose_receipt_was_lost_and_whose_event_cannot_be_read_is_shown_without_a_transaction(app_test, onchain,
+                                                                                                      monkeypatch, patients):
+    """'Already revoked' read from the chain when the node does not serve the query of the ConsentRevoked event: the
+    attempt is recorded as confirmed without a transaction, and the screen says so without a Tx (decision D13)."""
+    from services import blockchain_service as bc
+    patient = patients[28]
+    c = _consent(patient)
+    token = _anchored(c)["token_id"]
+    working, sent = bc.revoke_onchain, []
+
+    def receipt_lost(consent):
+        sent.append(working(consent))                                 # the transaction is mined
+        raise TimeoutError("the receipt of the transaction did not arrive in time")
+
+    def no_events():
+        raise ConnectionError("the node does not serve the query of events")
+    monkeypatch.setattr(bc, "revoke_onchain", receipt_lost)
+    monkeypatch.setattr(bc, "deploy_block", no_events)
+    waits = _no_pause(monkeypatch)
+    at = _click(_patient_screen(app_test, patient), key=f"rv_{c.consent_id}")
+    assert len(sent) == 1 and waits == [2] and onchain.token.check_valid(token) is False
+    attempts = _rows(c.consent_id, "ONCHAIN_REVOKE")
+    assert [e["result"] for e in attempts] == ["FAILED", "SUCCESS"]
+    found = attempts[-1]
+    assert (found["tx_hash"], found["block_number"], found["metadata"]["already_revoked"]) == (None, None, True)
+    assert any(s.value == "Revoked on-chain: the chain already holds the token as revoked." for s in at.success)
+    assert not any("Tx:" in s.value for s in at.success)
+    assert _rows(c.consent_id, "REVOCATION_COMPLETION")[-1]["result"] == "SUCCESS" and not _stored(c.consent_id)["token_id"]
+
+
 @pytest.mark.parametrize("when", ["before the verification", "after the verification"])
 def test_revocation_during_the_request_path_releases_nothing(when, app_test, onchain, monkeypatch, patients):
     """Chapter 6 point 14: a revocation that lands during the request path, after the decision. Before the verification
@@ -664,6 +760,9 @@ def test_revoke_while_the_anchoring_job_runs_stays_pending_and_the_job_revokes_t
     assert minted["result"] == "SUCCESS" and onchain.token.consent_count() == 1
     assert onchain.token.check_valid(token) is False and onchain.token.consent_of(token)["revoked"] is True
     assert [e["result"] for e in _rows(c.consent_id, "ONCHAIN_REVOKE")] == ["FAILED", "SUCCESS"]
+    # the job read the chain before its retry (decision D13): the token of the consent, not revoked yet, so it was sent
+    sent = _rows(c.consent_id, "ONCHAIN_REVOKE")[-1]["metadata"]
+    assert (sent["read_before"], sent["already_revoked"], sent["attempt"]) == ({"revoked": False}, False, 2) and sent["submitted_at"]
     done = _rows(c.consent_id, "REVOCATION_COMPLETION")[-1]
     assert done["result"] == "SUCCESS" and done["metadata"]["pending"] == [] and done["metadata"]["onchain"]["status"] == "SUCCESS"
     assert done["metadata"]["time_source"] == "block-timestamp" and done["metadata"]["link"]["status"] == "DELETED"

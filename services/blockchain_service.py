@@ -27,7 +27,9 @@ file that is there and cannot be read is named by configuration_problem like any
 one request (chain_trees), and must give the two roots of the contract at that block. Before, consents(i) was read once
 for each token after the time t of the request was fixed, so the proof came later with every token issued.
 2026-12-17 (decision D13): revocation_on_chain reads whether the token of a consent is revoked, the chain read that
-comes before each retry of the on-chain revoke of Algorithm 6.4.
+comes before each retry of the on-chain revoke of Algorithm 6.4. The token counts as the token of the consent only when
+it holds the commitment c of the record: a record whose token identifier names another consent's token is never counted
+as revoked.
 '''
 import logging
 import os
@@ -173,13 +175,35 @@ def revocation_on_chain(consent, lookback_blocks=60000):
     '''The chain read before a retry of the on-chain revoke (Algorithm 6.4, decision D13): whether the ConsentSBTv4
     token of the consent is revoked (the flag the token stores), and, for a revoked token, the transaction and block of
     its ConsentRevoked event when the node serves that query (tx_hash and block_number are None when it does not).
-    "Already revoked" counts as success, so a revoke whose receipt was lost is not sent a second time. None for a
-    consent without a token on ConsentSBTv4. An error of the chain is raised: the attempt then fails and is retried.'''
+    "Already revoked" counts as success, so a revoke whose transaction was mined and whose receipt was lost is not sent a
+    second time. A transaction that is still pending is not seen by this read: the token reads as not revoked, and the
+    revoke sent again reverts with "already revoked" once the first is mined, at the cost of its gas, and the next read
+    then finds the token revoked.
+    The token counts as the token of the consent only when it holds the commitment c of the record. The token
+    identifier is a field of the record, which the server can rewrite, and c is the term the guardians' approvals bind
+    (decisions SEC1 and D10); the record keeps c until the revoke confirms (revocation_service.TOKEN_FIELDS). A token
+    that holds another commitment, or a record that holds no c, raises revocation_service.TokenOfAnotherConsent with the
+    reason: the attempt fails, is recorded with that reason and stays pending, and the token is never counted as
+    revoked. None for a consent without a token on ConsentSBTv4. An error of the chain is raised: the attempt then
+    fails and is retried.'''
+    from services import revocation_service          # imported here: the reason is the one revocation_service records
     if not has_chain_token(consent):
         return None
     token = int(str(consent.token_id)[4:])
+    try:
+        expected = chain_v4.to_field(getattr(consent, "commitment", None))
+    except (TypeError, ValueError):
+        # the reason is kept in E, which names neither the token identifier nor its address
+        raise revocation_service.TokenOfAnotherConsent(
+            "the record holds no commitment c that the token it names can be compared with, so the token is not counted "
+            "as the token of the consent") from None
     client = token_client(read_only=True)
-    out = {"revoked": client.consent_of(token)["revoked"] is True, "tx_hash": None, "block_number": None}
+    stored = client.consent_of(token)                 # the whole token, read once: its commitment and its revoked flag
+    if stored["commitment"] != expected:
+        raise revocation_service.TokenOfAnotherConsent(
+            "the token the record names holds another commitment than the commitment c of the consent, so it is not "
+            "counted as the token of the consent")
+    out = {"revoked": stored["revoked"] is True, "tx_hash": None, "block_number": None}
     if out["revoked"]:
         try:
             first = max(deploy_block(), client.w3.eth.block_number - lookback_blocks, 0)

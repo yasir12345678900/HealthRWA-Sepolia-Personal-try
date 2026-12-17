@@ -59,15 +59,17 @@ The three limits of the claim, in the words of Section 6.2.4:
 #   2. marks the consent REVOKED, so that no decision allows a request while the next steps run, then deletes the
 #      consent-bound encrypted copy and destroys its keys in the key store, before anything is sent to the chain
 #   3. submits the on-chain revoke through the callable the caller gives, and records the attempt in E with the time
-#      it was submitted
+#      the attempt was made
 #   4. deletes the off-chain link between the token and the patient, and the opening of the commitment
 #   5. reads from E every requester who received data under the consent and sends each a notice
 #   6. records the revoking party, the time and the notifications in E. No record of E is changed or removed.
 #   7. while the on-chain revoke has not confirmed, retries it until it confirms, with no limit on the number of
 #      attempts. Before each retry E and then the chain are read: a revoke E records as confirmed is not sent again,
 #      and a token the chain already holds as revoked counts as confirmed (contracts/ConsentSBTv4.sol refuses a second
-#      revoke with "already revoked"). Every attempt that fails is recorded. Once the revoke confirms, the link to the
-#      token is deleted and a REVOCATION_COMPLETION record is written.
+#      revoke with "already revoked"), but only when the token holds the commitment c of the record: the token
+#      identifier is a field of the record, and a token of another consent is never counted (TokenOfAnotherConsent).
+#      Every attempt that fails is recorded. Once the revoke confirms, the link to the token is deleted and a
+#      REVOCATION_COMPLETION record is written.
 # A consent that was re-issued at a capacity transition is one consent to the patient. Steps 2, 4 and 5 therefore
 # cover the consents that the revoked consent replaced as well: their copies and keys, their openings and links, and
 # the requesters who received data under them.
@@ -158,6 +160,14 @@ class CannotSubmit(RuntimeError):
     mint of the consent is not confirmed yet, or the token found on chain could not be recorded. Nothing is sent, so
     there is nothing to retry: the attempt is recorded FAILED with the reason and the step stays pending, and
     complete_revocation() (or the anchoring job, when the mint arrives) submits it."""
+
+
+class TokenOfAnotherConsent(RuntimeError):
+    """Raised by the chain read before a retry (onchain_read, blockchain_service.revocation_on_chain) when the token the
+    record names is not the token of the consent: it holds another commitment than the commitment c of the record, or
+    the record holds no c to compare it with. The token identifier is a field of the record, which the server can
+    rewrite, so "already revoked" counts only for a token that holds the c the guardians' approvals bind. The attempt is
+    recorded FAILED with the reason, nothing is counted as revoked, the link is kept and the step stays pending."""
 
 
 # The on-chain revoke is retried until it confirms (decision D13), with no limit on the number of attempts. Between
@@ -360,14 +370,17 @@ def _submit_onchain(consent, onchain_revoke, ledger, onchain_read=None):
     """Algorithm 6.4, step 3: one attempt of the on-chain revoke, through the injected callable, and its record in E.
     The callable takes the consent and returns the receipt of the transaction as a dict: status (1 on success),
     tx_hash, block_number, gas_used and, when the contract keeps a revocation tree, revocation_root, the root
-    after the revoke. The record in E holds the receipt, the attempt and the time it was submitted (submitted_at, the
-    clock of the rows of E), and neither the token identifier nor its address.
+    after the revoke. The record in E holds the receipt, the attempt and the time the attempt was made (submitted_at, the
+    clock of the rows of E, taken just before the callable is called: an attempt that fails before anything reaches the
+    node, such as a reverted estimate of gas, has one as well), and neither the token identifier nor its address.
     An attempt that follows an earlier one (a failed attempt E records) is a retry, and the chain is read before it
     through onchain_read (decision D13): a callable (consent) -> {"revoked": bool, "tx_hash",
     "block_number"}, or None when it cannot tell for this token. A token the chain holds as revoked is not revoked a
     second time: the attempt is recorded as confirmed (already_revoked), with the transaction of its ConsentRevoked event
-    when the read names it. A read that fails fails the attempt, so nothing counts as revoked that the chain did not
-    say is. Returns the outcome; retry is False for an attempt the callable could not submit (CannotSubmit)."""
+    when the read names it. The read counts the token of the consent only, the token that holds the commitment c of the
+    record; a token that holds another commitment raises TokenOfAnotherConsent, and the attempt fails with that reason.
+    A read that fails fails the attempt, so nothing counts as revoked that the chain did not say is. Returns the
+    outcome; retry is False for an attempt the callable could not submit (CannotSubmit)."""
     if _onchain_confirmed(ledger, consent.consent_id):
         return {"status": "ALREADY_CONFIRMED"}
     if onchain_revoke == NO_CHAIN or not getattr(consent, "token_id", None):
@@ -384,6 +397,8 @@ def _submit_onchain(consent, onchain_revoke, ledger, onchain_read=None):
         if is_retry and onchain_read is not None:
             try:
                 read = onchain_read(consent)
+            except TokenOfAnotherConsent:
+                raise           # the chain was read: the token the record names is not the token of this consent
             except Exception as failure:
                 raise RuntimeError(f"the chain could not be read before the retry: {safe_text.redact(failure)[:250]}")
             outcome["read_before"] = None if read is None else {"revoked": read.get("revoked") is True}
