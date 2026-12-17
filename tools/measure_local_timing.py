@@ -13,15 +13,23 @@ submit-to-confirmation times of the transactions come from the evidence of a run
 tools/submit_confirmation.py reads them.
 The decision rule is timed as in tools/collect_metrics.py (evaluate_allow on consent f050c29a, predicates only with a
 DID-syntax checker), so the two files can be compared. Every other row has N trials (--runs, 1,000 by default) and the
-decision rule N x 50, which is 50,000 at the default; tools/collect_metrics.py used 1,000 (N_RUNS = 20, its default,
-in docs/final_check/metrics.json). Consent f050c29a is REVOKED, as it was on 1 October; the state is written to the
-output. A store without that consent gives the first consent it holds, and an empty store a consent made for the
-measurement, approved over its consent identifier as a record made before the commitment (consent_source in the
-output, named in what the signature recovery row includes).
-The measurement stops with a sentence, and writes nothing, when that consent holds no approval signature or when a row
-of Table 5.8 was not measured, so that no row of the table is missing without notice.
-It also times the credential check (one credential), EIP-712 signature recovery (one signature), and the decision
-rule with the credential and signature checks switched on.
+decision rule N x 50, which is 50,000 at the default, the count of tools/collect_metrics.py (N x 50 with its N_RUNS:
+1,000 at its default of 20, in docs/final_check/metrics.json). Consent f050c29a is REVOKED, as it was on 1 October;
+the state is written to the output. A store without that consent gives the first consent it holds, and an empty store
+a consent made for the measurement, approved over its consent identifier as a record made before the commitment
+(consent_source in the output). The rows that use that consent name it in what they include, as consent_source names
+it.
+The measurement stops with a sentence, and writes nothing, when a row of Table 5.8 was not measured, so that no row of
+the table is missing without notice.
+It also times the credential check (one credential), EIP-712 signature recovery (one guardian approval over c), and
+the decision rule with the credential and signature checks switched on.
+2026-12-17 (decision D27, state what each timing includes): the signature recovery row times the check that the
+request path runs today, the one threshold_check (Algorithm 5.2) makes of each recorded approval at every count and at
+every request (decisions D10 and D11): identity_service.approval_verifier over the c the count verifies against, which
+recovers the signer of the version-2 typed data over c. It is never the approval over the consent identifier
+(verify_signature, the older form). When the consent of the store holds no approval over c that the count verifies,
+the row is timed on the consent made for the measurement that the request path rows use, committed and approved over c,
+and signature_consent_source in the output and what the row includes say so.
 Added for the thesis design: the identity verification of Algorithm 5.1 (one participant), the recovery of an approval
 signed over the consent commitment, and the request path of the clinician screen (identity, triggers, decision matrix,
 lifecycle check, the local proof and the release from a sealed copy) on a consent made for the measurement, with a
@@ -81,10 +89,14 @@ TABLE_5_8 = [
      "ward (line 18) matched; line 21 (the evidence written) is not in it, the Guardian screen writes it once the "
      "approval signature has verified. The signed status list is verified once and kept by the process, as in the "
      "application"),
-    ("eip712_recover_s", "EIP-712 signature recovery, one signature over the consent identifier",
-     "verify_signature of one approval of {consent} over its consent identifier (the form of a record made before the "
-     "commitment): the typed data encoded, the signer recovered and compared; the recovery store emptied before each "
-     "trial"),
+    ("eip712_recover_s", "EIP-712 signature recovery, one guardian approval over c",
+     "the check that threshold_check (Algorithm 5.2) makes of one recorded guardian approval at every count and at "
+     "every request (VA, decisions D10 and D11), on {consent}: the verifier of identity_service.approval_verifier over "
+     "the c the count verifies the approvals against, which compares the consent identifier, applies the did:key rule "
+     "of decisions D3 and SEC1, takes the key bound to the guardian (party_address) and runs verify_signature_v2 (the "
+     "version-2 typed data over c encoded, the signer recovered and compared); the recovery store emptied before each "
+     "trial; N trials. An approval over the consent identifier (the form of a record made before the commitment) is "
+     "never timed in this row"),
     ("approval_signature_verification_s", "Approval signature verification, one approval over c",
      "what the Guardian screen does with one approval (Algorithm 5.2): recover_signer_v2 and verify_signature_v2 of "
      "the EIP-712 approval over the consent commitment c against the key bound to the guardian; the recovery store "
@@ -115,12 +127,13 @@ TABLE_5_8 = [
 ]
 OTHER_ROWS = [
     ("decision_rule_s", "Decision rule, predicates only",
-     "evaluate_allow on the consent of the store with a DID-syntax checker, as tools/collect_metrics.py; N x 50 trials"),
+     "evaluate_allow with a DID-syntax checker on {consent}, as tools/collect_metrics.py times it; N x 50 trials (N is "
+     "n_runs, so 50,000 at the default of 1,000), the count of tools/collect_metrics.py, where every other row has N"),
     ("decision_rule_with_credential_and_signature_checks_s", "Decision rule with the credential and signature checks",
-     "evaluate_allow on the consent of the store with verify_vc and verify_signature; the recoveries of its approvals "
-     "are kept by the process after the first trial, as in the application"),
+     "evaluate_allow with verify_vc and verify_signature on {consent}; the recoveries of its approvals are kept by the "
+     "process after the first trial, as in the application; N trials"),
     ("identity_verification_algorithm_5_1_s", "Identity verification (Algorithm 5.1), the requester",
-     "verify_identity of the requester of the consent of the store with the role doctor, without line 21"),
+     "verify_identity with the role doctor of the requester of {consent}, without line 21; N trials"),
     ("eip712_recover_over_commitment_s", "EIP-712 signature recovery, one approval over c",
      "verify_signature_v2 of one approval of the consent of the measurement; the recovery store emptied before each "
      "trial"),
@@ -132,22 +145,46 @@ OTHER_ROWS = [
      "kept by the process after the first request, as in the application"),
 ]
 
-# Where the consent of the store rows comes from (consent_source in the output), and how the signature recovery row
-# names it in what it includes.
+# Where the consent of the store rows comes from (consent_source in the output): the decision rule, the decision rule
+# with the checks and the identity verification of the requester.
 FROM_STORE = "the store"
 MADE_FOR_MEASUREMENT = "made for the measurement (the store holds no consent)"
-CONSENT_NAMED = {FROM_STORE: "the consent of the store (consent_source)",
-                 MADE_FOR_MEASUREMENT: "a consent made for the measurement, as the store holds none (consent_source),"}
+# Where the consent of the signature recovery row comes from (signature_consent_source in the output): the consent of
+# the store when it holds an approval over c that the count verifies, else the consent made for the measurement that
+# the request path rows use, committed and approved over c by its two guardians, with the reason.
+OVER_C_NO_STORE = "made for the measurement and approved over c (the store holds no consent)"
+OVER_C_NO_APPROVAL = "made for the measurement and approved over c (the consent of the store holds no approval over c)"
+OVER_C_NOT_VERIFIED = ("made for the measurement and approved over c (no approval over c of the consent of the store "
+                       "verifies over the c of the count)")
+_MEASUREMENT_CONSENT = ("the consent made for the measurement that the request path rows use, committed and approved "
+                        "over c")
+# How a row names its consent in what it includes ({consent}), the same words for every row that names one.
+CONSENT_NAMED = {FROM_STORE: "the consent of the store",
+                 MADE_FOR_MEASUREMENT: "a consent made for the measurement, as the store holds none, with its "
+                                       "approvals over its consent identifier",
+                 OVER_C_NO_STORE: f"{_MEASUREMENT_CONSENT}, as the store holds no consent",
+                 OVER_C_NO_APPROVAL: f"{_MEASUREMENT_CONSENT}, as the consent of the store holds no approval over c",
+                 OVER_C_NOT_VERIFIED: f"{_MEASUREMENT_CONSENT}, as no approval over c of the consent of the store "
+                                      "verifies over the c of the count"}
+SIGNATURE_ROW = "eip712_recover_s"
 
 
-def described(source):
-    """(key, row, includes) of every row, the rows of Table 5.8 first, with the consent of the signature recovery
-    named as consent_source names it (decision D27)."""
-    return [(key, label, includes.replace("{consent}", CONSENT_NAMED[source]))
+def named(source, field):
+    """The consent of a row in the words of CONSENT_NAMED, with the field of the output that records where it came
+    from."""
+    return f"{CONSENT_NAMED[source]} ({field})"
+
+
+def described(source, signature_source):
+    """(key, row, includes) of every row, the rows of Table 5.8 first, each row that names its consent naming it in the
+    same words (decision D27): the signature recovery as signature_consent_source names it, the other rows as
+    consent_source names it."""
+    return [(key, label, includes.replace("{consent}", named(signature_source, "signature_consent_source")
+                                          if key == SIGNATURE_ROW else named(source, "consent_source")))
             for key, label, includes in TABLE_5_8 + OTHER_ROWS]
 
 
-def table_rows(summary, source):
+def table_rows(summary, source, signature_source):
     """The rows of Table 5.8, in its order, each with what it includes and its figures. A row that was not measured
     stops the measurement: no row of the table can be missing without notice."""
     missing = [key for key, _, _ in TABLE_5_8 if key not in summary]
@@ -155,7 +192,7 @@ def table_rows(summary, source):
         raise Refused(f"the row(s) {', '.join(missing)} of Table 5.8 were not measured; nothing is written")
     table = {key for key, _, _ in TABLE_5_8}
     return [{"row": label, "key": key, "includes": includes, **summary[key]}
-            for key, label, includes in described(source) if key in table]
+            for key, label, includes in described(source, signature_source) if key in table]
 
 
 # ---------------------------------------------------------------------------------------------------------
@@ -489,18 +526,62 @@ def store_consent():
     return cons, MADE_FOR_MEASUREMENT
 
 
+def approval_over_c(consent):
+    """One recorded guardian approval of `consent` and the check that the count of Algorithm 5.2 makes of it at every
+    count and at every request (access_service.threshold_check, decisions D10 and D11): the verifier of
+    identity_service.approval_verifier over the c the count verifies the approvals against (the current c of the
+    record; the stored c of a consent that has ended), with the chain identifier and the key rule the count passes.
+    Returns (signer, signature, check), where check(did, consent_id, signature) is called as threshold_check calls it,
+    or None when the record holds no approval over c that the count verifies. A record without c carries approvals over
+    its consent identifier (the older form), and None is returned for it: that form is never timed as this check."""
+    from services import identity_service
+    from services.access_service import threshold_check
+    from services.did_resolver import canonical_did
+    count = threshold_check(consent)
+    if not count["commitment_recorded"] or count["commitment"] is None:
+        return None
+    counted = set(count["approvals_counted"])
+    entries = getattr(consent, "signature_data", None) or {}
+    check = identity_service.approval_verifier(consent, commitment=count["commitment"])
+    for signer in dict.fromkeys(getattr(consent, "signatures", None) or []):
+        entry = entries.get(signer) if isinstance(signer, str) and isinstance(entries, dict) else None
+        if isinstance(entry, dict) and canonical_did(signer) in counted and check(signer, consent.consent_id,
+                                                                                  entry.get("signature")):
+            return signer, entry.get("signature"), check
+    return None
+
+
+def signature_recovery(cons, source, measurement):
+    """What the row eip712_recover_s times: the consent, the approval and the check of approval_over_c, and where the
+    consent comes from (signature_consent_source). The consent of the store when it holds an approval over c that the
+    count verifies; otherwise `measurement`, the consent made for the measurement that the request path rows use
+    (committed and approved over c), with the reason. Never an approval over the consent identifier."""
+    from services.access_service import guardian_approvals
+    found = approval_over_c(cons) if source == FROM_STORE else None
+    if found is not None:
+        return (cons,) + found, FROM_STORE
+    if source != FROM_STORE:
+        why = OVER_C_NO_STORE
+    elif getattr(cons, "commitment", None) and guardian_approvals(cons):
+        why = OVER_C_NOT_VERIFIED
+    else:
+        why = OVER_C_NO_APPROVAL
+    found = approval_over_c(measurement)
+    if found is None:
+        raise Refused("the consent made for the measurement holds no approval over c that the count verifies, so the "
+                      "row eip712_recover_s of Table 5.8 cannot be measured; nothing is written")
+    return (measurement,) + found, why
+
+
 def measure(n):
-    """Every row, in seconds, with the consent of the store and the patient of the issuance consents."""
+    """Every row, in seconds, with the consent of the store, the consent of the signature recovery row and where it
+    comes from, and the patient of the issuance consents."""
     from services.access_service import evaluate_allow
     from services.identity_service import verify_signature, verify_vc, is_valid_did
     from services import commitment_service, data_vault, identity_service, key_store, request_service, time_source
     from services.consent_service import create_consent
     forget = identity_service._recover_message.cache_clear    # the recoveries kept by the process
     cons, source = store_consent()
-    sd = getattr(cons, "signature_data", {}) or {}
-    if not sd:                                         # fail closed: the row eip712_recover_s is not left out unseen
-        raise Refused(f"consent {cons.consent_id[:8]} ({source}) holds no approval signature (signature_data), so the "
-                      "row eip712_recover_s of Table 5.8 cannot be measured; nothing is written")
     syntax_only = lambda d, role=None, now=None: is_valid_did(d)
     timing = {
         "decision_rule_s": timed(lambda: evaluate_allow(cons, "AU", verify_did=syntax_only), n * 50),
@@ -508,9 +589,6 @@ def measure(n):
         "decision_rule_with_credential_and_signature_checks_s": timed(
             lambda: evaluate_allow(cons, "AU", verify_sig=verify_signature, verify_did=verify_vc), n),
     }
-    g, s = next(iter(sd.items()))
-    timing["eip712_recover_s"] = timed(lambda _: verify_signature(g, cons.consent_id, s.get("signature")), n,
-                                       before=forget)
 
     # A consent made for the measurement, as the form and the guardian screen leave it: committed, approved by both
     # guardians over the commitment, with a token of the local ledger. Nothing of it is stored.
@@ -525,6 +603,15 @@ def measure(n):
         probe.signatures.append(g)
         probe.signature_data[g] = {"scheme": "EIP-712", "version": 2, "signer": addr, "signature": sig}
     probe.token_id = "SBT-LOCAL-" + probe.consent_id[:8]
+
+    # The signature recovery row (Table 5.8): one approval over c checked as threshold_check checks it at every count
+    # and every request, on the consent of the store when it holds one that the count verifies, else on this consent.
+    (signed_consent, g, s, check), signature_source = signature_recovery(cons, source, probe)
+
+    def recovery(_):
+        if not check(g, signed_consent.consent_id, s):
+            raise Refused("the approval over c does not verify")
+    timing["eip712_recover_s"] = timed(recovery, n, before=forget)
 
     class _Ledger:                                     # the rows of the measurement are kept nowhere
         def log(self, **row):
@@ -557,7 +644,7 @@ def measure(n):
 
     issuance, patient = issuance_timings(n, now)
     timing.update(issuance)
-    return timing, cons, source, patient
+    return timing, cons, source, signed_consent, signature_source, patient
 
 
 def main(argv=None):
@@ -585,18 +672,19 @@ def main(argv=None):
         os.environ.pop(name, None)
     env = environment()
     try:
-        timing, cons, source, patient = measure(n)
+        timing, cons, source, signed_consent, signature_source, patient = measure(n)
         summary = {k: summ(v) for k, v in timing.items()}
-        rows = table_rows(summary, source)
+        rows = table_rows(summary, source, signature_source)
     except Refused as stop:
         print(f"The measurement stopped: {stop}.", file=sys.stderr)
         return 1
     res = {"collected_at": datetime.datetime.now(datetime.timezone.utc).isoformat(), "n_runs": n,
            "environment": env,
            "consent_id": cons.consent_id[:8], "consent_state": state_service.lifecycle_state(cons), "consent_source": source,
+           "signature_consent_id": signed_consent.consent_id[:8], "signature_consent_source": signature_source,
            "issuance_patient": patient, "issuance_guardians": {name: list(GUARDIANS[:size]) for name, _, size in CONFIGURATIONS},
            "table_5_8": rows,
-           "includes": {key: includes for key, _, includes in described(source)},
+           "includes": {key: includes for key, _, includes in described(source, signature_source)},
            "timing_summary": summary, "timing": timing}
     os.makedirs(os.path.dirname(out), exist_ok=True)
     with open(out, "w", encoding="utf-8") as f:

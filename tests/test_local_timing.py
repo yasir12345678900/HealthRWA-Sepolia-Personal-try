@@ -2,14 +2,15 @@
 with the machine it ran on. The test runs the script with three trials of each operation and checks that the file holds
 every row, as median, minimum and maximum, the request-path rows it measured before, and the environment. No timing is
 asserted: the figures are what the script measures on the machine that runs it. The script stops with a sentence, and
-writes nothing, when a row of Table 5.8 cannot be measured."""
+writes nothing, when a row of Table 5.8 cannot be measured. The signature recovery row times the check that
+threshold_check makes of one approval over c, never the approval over the consent identifier, and every row that names
+its consent names it in the same words."""
 import json
 import os
 import platform
 import sqlite3
 import subprocess
 import sys
-import types
 
 import pytest
 
@@ -24,6 +25,9 @@ TABLE_ROWS = ["vc_verify_one_credential_s", "identity_verification_guardian_algo
               "issuance_off_chain_2_of_3_s", "issuance_off_chain_3_of_5_s"]
 REQUEST_ROWS = ["decision_rule_s", "decision_rule_with_credential_and_signature_checks_s",
                 "identity_verification_algorithm_5_1_s", "eip712_recover_over_commitment_s", "request_path_without_chain_s"]
+# the rows of the consent of the store, which name it as consent_source does (decision D27)
+STORE_CONSENT_ROWS = ["decision_rule_s", "decision_rule_with_credential_and_signature_checks_s",
+                      "identity_verification_algorithm_5_1_s"]
 ENVIRONMENT = ["processor", "cores", "memory_gib", "operating_system", "python", "node", "git_commit", "date", "statement"]
 
 
@@ -72,11 +76,19 @@ def test_three_runs_give_every_row_of_table_5_8_with_the_environment(tmp_path):
     for key in REQUEST_ROWS:
         assert r["timing_summary"][key]["n"] == (150 if key == "decision_rule_s" else 3), key
         assert r["includes"][key]
-    assert r["consent_source"].startswith("made for the measurement")
-    # the signature recovery names the consent it used as consent_source does; the request path re-verifies the
-    # approvals at each request (VA, decision D11)
+    assert r["consent_source"] == "made for the measurement (the store holds no consent)"
+    # the signature recovery is timed on an approval over c, on the consent made for the measurement that the request
+    # path uses, as the store holds none, and says so; the rows of the store consent name theirs in the same words
+    assert r["signature_consent_source"] == "made for the measurement and approved over c (the store holds no consent)"
+    assert r["signature_consent_id"] != r["consent_id"]
+    assert rows["eip712_recover_s"]["row"] == "EIP-712 signature recovery, one guardian approval over c"
     assert rows["eip712_recover_s"]["includes"] == r["includes"]["eip712_recover_s"]
-    assert "of a consent made for the measurement, as the store holds none (consent_source)" in rows["eip712_recover_s"]["includes"]
+    assert ("on the consent made for the measurement that the request path rows use, committed and approved over c, as "
+            "the store holds no consent (signature_consent_source)") in rows["eip712_recover_s"]["includes"]
+    assert "the check that threshold_check (Algorithm 5.2) makes" in rows["eip712_recover_s"]["includes"]
+    for key in STORE_CONSENT_ROWS:
+        assert ("a consent made for the measurement, as the store holds none, with its approvals over its consent "
+                "identifier (consent_source)") in r["includes"][key], key
     assert "{consent}" not in json.dumps(r["includes"])
     assert "At each request VA verifies every recorded approval again over the current c" in r["includes"]["request_path_without_chain_s"]
 
@@ -124,29 +136,177 @@ def test_the_sentence_says_how_many_tracked_files_changed_from_the_commit():
         "; build 0123456 with 3 tracked files changed, measured on 2026-12-16")
 
 
-def test_a_consent_without_approval_signatures_stops_the_measurement(tmp_path, monkeypatch, capsys):
-    # Fail closed (decision D27): the row eip712_recover_s of Table 5.8 is not left out without notice.
+def _consent_over_c(tool, approvals=2):
+    """A consent as the Patient screen leaves it, committed, with its first `approvals` guardians' approvals over c."""
+    import datetime
+    now = datetime.datetime.now()
+    consent = tool.measurement_consent(tool.ward_of_every_guardian(), tool.GUARDIANS[:2], 2, now)
+    return tool.approved(consent, approvals) if approvals else consent
+
+
+def _consent_over_its_identifier(tool, monkeypatch):
+    """A consent approved over its consent identifier, the form of a record made before the commitment, as the script
+    makes it for an empty store."""
+    from database import consent_db
+    with monkeypatch.context() as m:
+        m.setattr(consent_db, "CONSENTS", {})
+        consent, source = tool.store_consent()
+    assert source == tool.MADE_FOR_MEASUREMENT and not consent.commitment
+    assert all("version" not in entry for entry in consent.signature_data.values())
+    return consent
+
+
+def test_the_signature_row_times_the_check_that_threshold_check_makes_of_an_approval_over_c(monkeypatch):
+    # The row eip712_recover_s times the check the request path runs today (decisions D10, D11 and D27): the verifier
+    # that threshold_check builds with identity_service.approval_verifier over the c of the count, called with the
+    # signer, the consent identifier and the signature as threshold_check calls it, never verify_signature over the
+    # consent identifier.
+    tool = _tool()
+    from services import access_service, identity_service
+    consent = _consent_over_c(tool)
+    real_verifier, real_v2 = identity_service.approval_verifier, identity_service.verify_signature_v2
+    built, calls, v2_calls, older_form = [], [], [], []
+
+    def approval_verifier(consent, commitment=None, chain_id=None, allow_demo_key=None):
+        verify = real_verifier(consent, commitment=commitment, chain_id=chain_id, allow_demo_key=allow_demo_key)
+        built.append((consent.consent_id, commitment, chain_id, allow_demo_key))
+
+        def check(did, consent_id=None, signature=None):
+            calls.append((did, consent_id, signature))
+            return verify(did, consent_id, signature)
+        return check
+
+    def verify_signature_v2(*args, **kwargs):
+        v2_calls.append((args, kwargs))
+        return real_v2(*args, **kwargs)
+    with monkeypatch.context() as m:
+        m.setattr(identity_service, "approval_verifier", approval_verifier)
+        m.setattr(identity_service, "verify_signature_v2", verify_signature_v2)
+        m.setattr(identity_service, "verify_signature", lambda *a, **k: older_form.append(a) or True)
+        count = access_service.threshold_check(consent)
+        assert count["result"] == access_service.APPROVAL_THRESHOLD_MET
+        by_count = (list(built), list(calls), list(v2_calls))
+        del built[:], calls[:], v2_calls[:]
+        (signed_consent, g, s, check), source = tool.signature_recovery(consent, tool.FROM_STORE, _consent_over_c(tool))
+        assert source == tool.FROM_STORE and signed_consent is consent
+        assert s == consent.signature_data[g]["signature"] and g in count["approvals_counted"]
+        # the verifier is built as threshold_check builds it: the same function, over the same c, chain and key rule
+        assert len(by_count[0]) == 1 and built[-1] == by_count[0][0] and built[-1][1] == count["commitment"] is not None
+        del built[:], calls[:], v2_calls[:]
+        assert check(g, signed_consent.consent_id, s) is True        # one trial of the row, as measure() times it
+        assert calls == [(g, consent.consent_id, s)] and calls[0] in by_count[1]
+        assert len(v2_calls) == 1 and v2_calls[0] in by_count[2]      # verify_signature_v2 exactly as in the count
+        assert v2_calls[0][0][2] == count["commitment"]               # over c, with the version-2 typed data
+        assert older_form == []                                       # never the approval over the consent identifier
+    # without the spies: the timed check is the verifier of identity_service.approval_verifier itself, over the c of
+    # the count
+    (_, g, s, check), _ = tool.signature_recovery(consent, tool.FROM_STORE, consent)
+    assert check.__code__ is identity_service.approval_verifier(consent).__code__
+    bound = dict(zip(check.__code__.co_freevars, (cell.cell_contents for cell in check.__closure__)))
+    assert bound["commitment"] == count["commitment"] and bound["consent"] is consent
+    assert bound["chain_id"] is None and bound["allow_demo_key"] is None      # as threshold_check passes them
+    assert check(g, consent.consent_id, s) is True
+
+
+def test_the_signature_row_takes_the_consent_made_for_the_measurement_and_says_why(monkeypatch):
+    tool = _tool()
+    from database import consent_db
+    probe = _consent_over_c(tool)
+    # the store holds a consent with an approval over c that the count verifies: that consent
+    store = _consent_over_c(tool)
+    (signed_consent, *_), source = tool.signature_recovery(store, tool.FROM_STORE, probe)
+    assert signed_consent is store and source == tool.FROM_STORE
+    # a record made before the commitment, approved over its consent identifier: not timed as this row
+    older = _consent_over_its_identifier(tool, monkeypatch)
+    assert tool.approval_over_c(older) is None
+    (signed_consent, *_), source = tool.signature_recovery(older, tool.FROM_STORE, probe)
+    assert signed_consent is probe and source == tool.OVER_C_NO_APPROVAL
+    # a consent with no approval at all
+    (signed_consent, *_), source = tool.signature_recovery(_consent_over_c(tool, approvals=0), tool.FROM_STORE, probe)
+    assert signed_consent is probe and source == tool.OVER_C_NO_APPROVAL
+    # a committed field changed after the approvals: none verifies over the c of the count
+    changed = _consent_over_c(tool)
+    changed.purpose = "Research"
+    (signed_consent, *_), source = tool.signature_recovery(changed, tool.FROM_STORE, probe)
+    assert signed_consent is probe and source == tool.OVER_C_NOT_VERIFIED
+    # the store holds no consent
+    (signed_consent, *_), source = tool.signature_recovery(older, tool.MADE_FOR_MEASUREMENT, probe)
+    assert signed_consent is probe and source == tool.OVER_C_NO_STORE
+    # a consent made for the measurement whose approvals do not verify stops the measurement, nothing is timed
+    broken = _consent_over_c(tool)
+    broken.scope = ["Observation", "Condition"]
+    with pytest.raises(tool.Refused, match="holds no approval over c that the count verifies"):
+        tool.signature_recovery(older, tool.FROM_STORE, broken)
+    assert consent_db.get(probe.consent_id) is None                   # nothing of the measurement is stored
+
+
+def test_a_store_consent_approved_over_its_identifier_gives_the_row_from_the_consent_made_for_the_measurement(
+        tmp_path, monkeypatch):
+    # The consent of the store holds no approval over c (consent f050c29a was approved over its consent identifier on
+    # 1 October): the row is timed on the consent made for the measurement and the output says so; the rows of the
+    # store consent keep that consent and name it, and the decision rule keeps its N x 50 trials.
     tool = _tool()
     for name in tool.CHAIN_SETTINGS:                   # main takes them out of the process; restored after the test
         monkeypatch.delenv(name, raising=False)
     monkeypatch.chdir(ROOT)
-    unsigned = types.SimpleNamespace(consent_id="0f050c29-without-approvals", signature_data={})
-    monkeypatch.setattr(tool, "store_consent", lambda: (unsigned, tool.FROM_STORE))
+    older = _consent_over_its_identifier(tool, monkeypatch)
+    monkeypatch.setattr(tool, "store_consent", lambda: (older, tool.FROM_STORE))
+    real, timed_calls = tool.signature_recovery, []
+
+    def signature_recovery(cons, source, measurement):
+        (signed_consent, g, s, check), why = real(cons, source, measurement)
+
+        def counted(*args):
+            timed_calls.append(args)
+            return check(*args)
+        return (signed_consent, g, s, counted), why
+    monkeypatch.setattr(tool, "signature_recovery", signature_recovery)
     out = tmp_path / "timing.json"
-    assert tool.main(["--runs", "1", "--out", str(out)]) == 1
-    err = capsys.readouterr().err
-    assert "The measurement stopped: consent 0f050c29 (the store) holds no approval signature" in err
-    assert "eip712_recover_s of Table 5.8 cannot be measured; nothing is written." in err
-    assert not out.exists()
+    assert tool.main(["--runs", "2", "--out", str(out)]) == 0
+    r = json.loads(out.read_text())
+    assert r["consent_source"] == tool.FROM_STORE and r["consent_id"] == older.consent_id[:8]
+    assert r["signature_consent_source"] == ("made for the measurement and approved over c (the consent of the store "
+                                             "holds no approval over c)")
+    assert r["signature_consent_id"] != r["consent_id"]
+    row = {row["key"]: row for row in r["table_5_8"]}["eip712_recover_s"]
+    assert ("on the consent made for the measurement that the request path rows use, committed and approved over c, as "
+            "the consent of the store holds no approval over c (signature_consent_source)") in row["includes"]
+    assert row["n"] == 2 and len(timed_calls) == 2                # each trial is one call of the check of the count
+    assert len(set(timed_calls)) == 1 and timed_calls[0][1].startswith(r["signature_consent_id"])
+    for key in STORE_CONSENT_ROWS:
+        assert "the consent of the store (consent_source)" in r["includes"][key], key
+    assert r["timing_summary"]["decision_rule_s"]["n"] == 100
+
+
+def test_every_row_that_names_its_consent_names_it_in_the_same_words_with_its_trial_count():
+    tool = _tool()
+    for source in (tool.FROM_STORE, tool.MADE_FOR_MEASUREMENT):
+        for signature_source in (tool.FROM_STORE, tool.OVER_C_NO_STORE, tool.OVER_C_NO_APPROVAL,
+                                 tool.OVER_C_NOT_VERIFIED):
+            includes = {key: text for key, _, text in tool.described(source, signature_source)}
+            assert "{consent}" not in json.dumps(includes)
+            signature_consent = f"on {tool.CONSENT_NAMED[signature_source]} (signature_consent_source)"
+            assert signature_consent in includes["eip712_recover_s"]
+            for key in STORE_CONSENT_ROWS:
+                assert f"{tool.CONSENT_NAMED[source]} (consent_source)" in includes[key], key
+                assert ("the consent of the store" in includes[key]) == (source == tool.FROM_STORE), key
+    # one consent of the store for every row: the same words in each
+    includes = {key: text for key, _, text in tool.described(tool.FROM_STORE, tool.FROM_STORE)}
+    assert all("the consent of the store (" in includes[key] for key in STORE_CONSENT_ROWS + ["eip712_recover_s"])
+    # the trial counts are kept and stated: the decision rule N x 50, as tools/collect_metrics.py, every other row N
+    assert "N x 50 trials" in includes["decision_rule_s"] and "tools/collect_metrics.py" in includes["decision_rule_s"]
+    for key in ("decision_rule_with_credential_and_signature_checks_s", "identity_verification_algorithm_5_1_s",
+                "eip712_recover_s"):
+        assert "N trials" in includes[key], key
 
 
 def test_a_row_of_table_5_8_that_was_not_measured_stops_the_measurement():
     tool = _tool()
     figures = {"n": 3, "mean_ms": 1.0, "median_ms": 1.0, "min_ms": 1.0, "max_ms": 1.0, "stdev_ms": 0.0}
     summary = {key: dict(figures) for key, _, _ in tool.TABLE_5_8 + tool.OTHER_ROWS}
-    rows = tool.table_rows(summary, tool.FROM_STORE)
+    rows = tool.table_rows(summary, tool.FROM_STORE, tool.FROM_STORE)
     assert [row["key"] for row in rows] == TABLE_ROWS
-    assert "of the consent of the store (consent_source) over its consent identifier" in rows[2]["includes"]
+    assert "on the consent of the store (signature_consent_source): the verifier of" in rows[2]["includes"]
     del summary["eip712_recover_s"]
     with pytest.raises(tool.Refused, match="eip712_recover_s of Table 5.8 were not measured"):
-        tool.table_rows(summary, tool.MADE_FOR_MEASUREMENT)
+        tool.table_rows(summary, tool.MADE_FOR_MEASUREMENT, tool.OVER_C_NO_STORE)
