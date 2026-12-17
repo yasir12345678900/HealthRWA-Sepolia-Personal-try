@@ -5,9 +5,9 @@ Authors: Charles, Yasir, Daniel, Kejia, Yasmin, Farookh
 Date: 2026-11-11, 2026-11-17, 2026-12-16, 2026-12-17
 
 Algorithm 6.4 (thesis Sections 6.2.4, 6.3.5 and 6.4.2). Revocation in HALAH is crypto-shredding in four steps:
-- the deletion of the consent-bound encrypted copy where the store permits deletion, and the destruction of its
-  keys, so that any copy that remains, in a backup or a replica, is unintelligible to every party, the operator
-  included
+- the destruction of the keys of the consent-bound encrypted copy, and the deletion of that copy where the store
+  permits deletion, so that any copy that remains, in a backup or a replica, is unintelligible to every party, the
+  operator included
 - the on-chain revoke, retried until it confirms
 - the deletion of the off-chain link between the token's per-consent address and the patient, so that nothing on
   chain identifies the patient
@@ -56,8 +56,9 @@ The three limits of the claim, in the words of Section 6.2.4:
 # What revoke() does, in the order of Algorithm 6.4 (decision D13: the keys first, then the on-chain revoke):
 #   1. authenticates the revocation request and checks the authority of the revoker: the record against c, the
 #      authority, Algorithm 5.1 for a guardian, and the signature
-#   2. marks the consent REVOKED, so that no decision allows a request while the next steps run, then deletes the
-#      consent-bound encrypted copy and destroys its keys in the key store, before anything is sent to the chain
+#   2. marks the consent REVOKED, so that no decision allows a request while the next steps run, then destroys the
+#      keys of the consent-bound encrypted copy in the key store and deletes the copy, before anything is sent to the
+#      chain. The keys go first: a store of the copies that fails does not keep a key alive
 #   3. submits the on-chain revoke through the callable the caller gives, and records the attempt in E with the time
 #      the attempt was made
 #   4. deletes the off-chain link between the token and the patient, and the opening of the commitment
@@ -77,7 +78,14 @@ The three limits of the claim, in the words of Section 6.2.4:
 # deleted, the opening is deleted, the recipients are notified and the failure is recorded before the first retry.
 # Only the link to the token is kept, because the token is still needed to revoke it on chain. A process that stops
 # while it retries leaves the on-chain revoke pending in E: complete_revocation() ("Complete Revocation" on the
-# Patient screen) submits it again, retried in the same way, and sends no notice twice.
+# Patient screen) submits it again and sends no notice twice. A completion makes one attempt of the on-chain revoke,
+# then deletes the openings and sends the notices that are still owed, and only then retries the revoke until it
+# confirms: a chain that does not answer never holds back a notice.
+# The keys are destroyed before the copy is deleted, each on its own, so a copy that cannot be deleted is left without
+# a key: its deletion stays pending (crypto_shredding) and it opens for nobody. One case remains in which a key is
+# alive when the revoke is submitted: the key store itself cannot destroy the keys. The revoke is still submitted, the
+# consent is REVOKED in the store, so the decision and the release refuse it, the copy is deleted when its store
+# answers, and crypto_shredding stays pending until complete_revocation() destroys the keys.
 #
 # What is deleted in step 4 is the link in the consent record. The audit ledger keeps its records, as the chapter
 # requires, and its ONCHAIN_MINT and ONCHAIN_REVOKE records name the transactions of the token beside the consent.
@@ -315,18 +323,39 @@ def predecessors(consent, consent_store=None):
 # ---------------------------------------------------------------------------
 # The steps of crypto-shredding
 # ---------------------------------------------------------------------------
+def _shred(consent_id, vault, now=None):
+    """Algorithm 6.4, step 2, for one consent: destroy its keys in the key store, and then delete its consent-bound
+    encrypted copy. The keys are destroyed first, and each of the two is tried whatever the other did: a store of the
+    copies that fails does not keep a key alive, and a key store that fails does not keep the copy. Returns the
+    evidence of what was done and the failures (the exceptions), keys first."""
+    evidence = {"consent_id": consent_id, "modules_deleted": [], "copies_remaining": None, "keys_destroyed": 0,
+                "key_ids": [], "keys_remaining": None, "destroyed_at": None}
+    failures = []
+    try:
+        destroyed = vault.key_store.destroy(consent_id, now=now)
+        evidence.update(keys_destroyed=destroyed["keys_destroyed"], key_ids=destroyed["key_ids"],
+                        keys_remaining=destroyed["keys_remaining"], destroyed_at=destroyed["destroyed_at"])
+    except Exception as failure:
+        failures.append(failure)
+    try:
+        deleted = vault.delete(consent_id, now=now)
+        evidence.update(modules_deleted=deleted["modules_deleted"], copies_remaining=deleted["copies_remaining"])
+    except Exception as failure:
+        failures.append(failure)
+    evidence["shredded"] = not failures and evidence["copies_remaining"] == 0 and evidence["keys_remaining"] == 0
+    return evidence, failures
+
+
 def crypto_shred(consent_id, vault=None, now=None):
-    """Algorithm 6.4, step 2: delete the consent-bound encrypted copy and destroy its keys in the key store.
-    Returns the evidence of both, with the number of copies and keys that remain, which is zero. The capacity
+    """Algorithm 6.4, step 2: destroy the keys of the consent-bound encrypted copy in the key store, and delete the
+    copy. The keys are destroyed first (decision D13), so a copy that cannot be deleted is left without a key. Returns
+    the evidence of both, with the number of copies and keys that remain, which is zero. A failure of the key store or
+    of the store of the copies is raised once both were tried, the failure of the key store first. The capacity
     transition calls it for the consent it retires. It sends no notice."""
-    vault = vault if vault is not None else data_vault.default_vault()
-    deleted = vault.delete(consent_id, now=now)
-    destroyed = vault.key_store.destroy(consent_id, now=now)
-    return {"consent_id": consent_id, "modules_deleted": deleted["modules_deleted"],
-            "copies_remaining": deleted["copies_remaining"], "keys_destroyed": destroyed["keys_destroyed"],
-            "key_ids": destroyed["key_ids"], "keys_remaining": destroyed["keys_remaining"],
-            "destroyed_at": destroyed["destroyed_at"],
-            "shredded": deleted["copies_remaining"] == 0 and destroyed["keys_remaining"] == 0}
+    evidence, failures = _shred(consent_id, vault if vault is not None else data_vault.default_vault(), now)
+    if failures:
+        raise failures[0]
+    return evidence
 
 
 def _held(consent, fields):
@@ -434,15 +463,14 @@ def _retried(outcome):
     return outcome.get("status") == "FAILED" and outcome.get("retry") is True
 
 
-def _revoke_on_chain(consent, onchain_revoke, ledger, onchain_read, wait):
-    """Algorithm 6.4, step 3 with its retries (decision D13): the on-chain revoke is submitted, and retried until it
-    confirms, with no limit on the number of attempts. Before each retry `wait` is called with the number of the next
-    attempt (wait_before_retry by default), and the chain is read (_submit_onchain). Every attempt is recorded in E.
-    wait=None makes one attempt only (revoke() records the withdrawal after it and then retries). Returns the outcome
-    of the last attempt, with attempts, the number made by this call."""
-    outcome = _submit_onchain(consent, onchain_revoke, ledger, onchain_read)
-    made = 1 if "attempt" in outcome else 0
-    while wait is not None and _retried(outcome):
+def _retry_on_chain(consent, onchain_revoke, ledger, onchain_read, wait, outcome):
+    """The retries of step 3 of Algorithm 6.4 (decision D13): an on-chain revoke whose attempt `outcome` failed is
+    retried until it confirms, with no limit on the number of attempts. Before each retry `wait` is called with the
+    number of the next attempt (wait_before_retry by default), and the chain is read (_submit_onchain). Every attempt
+    is recorded in E. Returns the outcome of the last attempt, with attempts, the number made by the call of
+    _carry_out."""
+    made = outcome.get("attempts", 0)
+    while _retried(outcome):
         if wait(outcome["attempt"] + 1) is False:          # the process stops: the revoke stays pending in E
             break
         outcome = _submit_onchain(consent, onchain_revoke, ledger, onchain_read)
@@ -450,50 +478,12 @@ def _revoke_on_chain(consent, onchain_revoke, ledger, onchain_read, wait):
     return dict(outcome, attempts=made)
 
 
-# ---------------------------------------------------------------------------
-# Algorithm 6.4
-# ---------------------------------------------------------------------------
-def _request_time(now, time_label):
-    if now is None:
-        return datetime.now(), "system-clock-fallback"
-    return _local(now), time_label or "caller-supplied"
-
-
-def _carry_out(consent, now, onchain_revoke, vault, delete_link, send, ledger, store, onchain_read=None, wait=None):
-    """Steps 2 to 5 of Algorithm 6.4 for a consent that is marked REVOKED: the keys first, then the on-chain revoke
-    (retried until it confirms when `wait` is given, _revoke_on_chain), the link and the notices. Every step can be
-    repeated: a step that is done is not done twice. Returns the outcome of each step and what is still pending."""
-    stamp = now.isoformat()
-    replaced = predecessors(consent, store)
-    lineage = [consent.consent_id] + [c.consent_id for c in replaced]
-    # Step 2: delete the encrypted copy and destroy its keys, for this consent and for the consents it replaced. This
-    # comes before the on-chain revoke (decision D13), so that access ends even if the transaction is delayed.
-    shredded = {"consent_ids": lineage, "modules_deleted": [], "keys_destroyed": 0, "key_ids": [], "errors": []}
-    for consent_id in lineage:
-        try:
-            evidence = crypto_shred(consent_id, vault, now=now)
-            shredded["modules_deleted"] += [m for m in evidence["modules_deleted"] if m not in shredded["modules_deleted"]]
-            shredded["keys_destroyed"] += evidence["keys_destroyed"]
-            shredded["key_ids"] += [k for k in evidence["key_ids"] if k not in shredded["key_ids"]]
-        except Exception as failure:
-            shredded["errors"].append(f"{consent_id}: {str(failure)[:200]}")
-    try:
-        shredded["copies_remaining"] = sum(len(vault.modules(c)) for c in lineage)
-        shredded["keys_remaining"] = sum(len(vault.key_store.key_ids(c)) for c in lineage)
-    except Exception as failure:
-        shredded["copies_remaining"] = shredded["keys_remaining"] = None
-        shredded["errors"].append(str(failure)[:200])
-    shredded["shredded"] = (not shredded["errors"] and shredded["copies_remaining"] == 0
-                            and shredded["keys_remaining"] == 0)
-
-    # Step 3: submit the on-chain revoke, once the keys are destroyed, and retry it until it confirms.
-    onchain = _revoke_on_chain(consent, onchain_revoke, ledger, onchain_read, wait)
-    onchain_done = onchain["status"] in ("SUCCESS", "ALREADY_CONFIRMED", "NOT_APPLICABLE")
-
-    # Step 4: delete the opening of the commitment, and the off-chain link between the token and the patient, for
-    # this consent and for the consents it replaced. An opening is deleted at once. A link to a token is kept while
-    # that token is not revoked on chain, because the revoke needs it. The token of a consent that was replaced is
-    # revoked by the capacity transition, which records it in E.
+def _delete_links(consent, replaced, onchain_done, onchain_revoke, delete_link, ledger, store):
+    """Algorithm 6.4, step 4: delete the opening of the commitment, and the off-chain link between the token and the
+    patient, for the consent and for the consents it replaced. An opening is deleted at once. A link to a token is kept
+    while that token is not revoked on chain (onchain_done for the consent itself), because the revoke needs it. The
+    token of a consent that was replaced is revoked by the capacity transition, which records it in E. It can be
+    repeated: what is deleted is not deleted twice."""
     link = {"status": "DELETED", "deleted": [], "deleted_in_replaced": {}, "kept_for_onchain_revoke": [], "errors": []}
     for member in [consent] + replaced:
         mine = member is consent
@@ -515,10 +505,77 @@ def _carry_out(consent, now, onchain_revoke, vault, delete_link, send, ledger, s
         link["status"] = "FAILED"
     elif link["kept_for_onchain_revoke"]:
         link["status"] = "DEFERRED"
+    return link
+
+
+# The outcomes of the on-chain step after which nothing is left to revoke on chain.
+ONCHAIN_DONE = ("SUCCESS", "ALREADY_CONFIRMED", "NOT_APPLICABLE")
+
+
+# ---------------------------------------------------------------------------
+# Algorithm 6.4
+# ---------------------------------------------------------------------------
+def _request_time(now, time_label):
+    if now is None:
+        return datetime.now(), "system-clock-fallback"
+    return _local(now), time_label or "caller-supplied"
+
+
+def _carry_out(consent, now, onchain_revoke, vault, delete_link, send, ledger, store, onchain_read=None, wait=None):
+    """Steps 2 to 5 of Algorithm 6.4 for a consent that is marked REVOKED: the keys first, then one attempt of the
+    on-chain revoke, the link and the notices. When `wait` is given (a completion), an on-chain revoke that failed is
+    then retried until it confirms (_retry_on_chain), after the openings are deleted and the notices sent, so the
+    retries hold back nothing but the link to the token, which is deleted once the revoke confirms. Every step can be
+    repeated: a step that is done is not done twice. Returns the outcome of each step and what is still pending."""
+    stamp = now.isoformat()
+    replaced = predecessors(consent, store)
+    lineage = [consent.consent_id] + [c.consent_id for c in replaced]
+    # Step 2: destroy the keys of the encrypted copy and delete the copy, for this consent and for the consents it
+    # replaced. This comes before the on-chain revoke (decision D13), so that access ends even if the transaction is
+    # delayed. The keys of a consent are destroyed before its copy is deleted, and a copy that cannot be deleted does
+    # not keep a key alive: the error is reported and the deletion stays pending.
+    shredded = {"consent_ids": lineage, "modules_deleted": [], "keys_destroyed": 0, "key_ids": [], "errors": []}
+    for consent_id in lineage:
+        evidence, failures = _shred(consent_id, vault, now=now)
+        shredded["modules_deleted"] += [m for m in evidence["modules_deleted"] if m not in shredded["modules_deleted"]]
+        shredded["keys_destroyed"] += evidence["keys_destroyed"]
+        shredded["key_ids"] += [k for k in evidence["key_ids"] if k not in shredded["key_ids"]]
+        shredded["errors"] += [f"{consent_id}: {str(failure)[:200]}" for failure in failures]
+    try:
+        shredded["copies_remaining"] = sum(len(vault.modules(c)) for c in lineage)
+        shredded["keys_remaining"] = sum(len(vault.key_store.key_ids(c)) for c in lineage)
+    except Exception as failure:
+        shredded["copies_remaining"] = shredded["keys_remaining"] = None
+        shredded["errors"].append(str(failure)[:200])
+    shredded["shredded"] = (not shredded["errors"] and shredded["copies_remaining"] == 0
+                            and shredded["keys_remaining"] == 0)
+
+    # Step 3: submit the on-chain revoke, once the keys are destroyed. One attempt is made here: the openings and the
+    # notices do not wait for a chain that does not answer.
+    onchain = _submit_onchain(consent, onchain_revoke, ledger, onchain_read)
+    onchain = dict(onchain, attempts=1 if "attempt" in onchain else 0)
+
+    # Step 4: delete the opening of the commitment, and the off-chain link between the token and the patient, for
+    # this consent and for the consents it replaced. A link to a token is kept while that token is not revoked on
+    # chain, because the revoke needs it.
+    link = _delete_links(consent, replaced, onchain["status"] in ONCHAIN_DONE, onchain_revoke, delete_link, ledger, store)
 
     # Step 5: every requester who received data under the consent is read from E and notified.
     sent = notification_service.notify_withdrawal(consent, withdrawn_at=getattr(consent, "revoked_at", None) or stamp,
                                                   send=send, audit=ledger, consent_ids=lineage[1:])
+
+    # Step 3 again, for a completion: the on-chain revoke that failed is retried until it confirms (decision D13),
+    # now that the openings are deleted and the notices sent. Once it confirms, the link to the token is deleted.
+    if wait is not None and _retried(onchain):
+        onchain = _retry_on_chain(consent, onchain_revoke, ledger, onchain_read, wait, onchain)
+        if onchain["status"] in ONCHAIN_DONE:
+            earlier = link
+            link = _delete_links(consent, replaced, True, onchain_revoke, delete_link, ledger, store)
+            link["deleted"] = earlier["deleted"] + [f for f in link["deleted"] if f not in earlier["deleted"]]
+            for consent_id, fields in earlier["deleted_in_replaced"].items():
+                later = link["deleted_in_replaced"].get(consent_id, [])
+                link["deleted_in_replaced"][consent_id] = fields + [f for f in later if f not in fields]
+    onchain_done = onchain["status"] in ONCHAIN_DONE
 
     pending = []
     if not onchain_done:
@@ -562,8 +619,9 @@ def revoke(consent, revoker_did, signature=None, now=None, time_label=None, auth
     authenticate    another authentication, a callable (revoker_did, consent, signature) -> True
     onchain_revoke  callable (consent) -> receipt of the revoke transaction, or NO_CHAIN for a consent that has no
                     token on a chain. Without it the on-chain step is reported as not submitted and stays pending.
-                    It is called after the keys are destroyed. A callable that cannot submit the revoke now raises
-                    CannotSubmit: the step stays pending and is not retried by this call
+                    It is called after the keys are destroyed (if the key store itself cannot destroy them, it is
+                    called all the same and crypto_shredding stays pending). A callable that cannot submit the
+                    revoke now raises CannotSubmit: the step stays pending and is not retried by this call
     vault           the data vault (default: the vault of the Controller). Its key store holds the keys
     delete_link     callable (consent) that deletes a link to the token that is held outside the consent record.
                     It is called once the token is revoked on chain and before the token fields of the record
@@ -583,10 +641,11 @@ def revoke(consent, revoker_did, signature=None, now=None, time_label=None, auth
     Returns a dict: result (REVOKED, ALREADY_REVOKED or DENIED), revoked, reason, the revoker with role and basis,
     revoked_at, onchain, shredded, link, recipients, notifications, complete, pending and audit_event, and
     completion_event when the on-chain revoke was retried (onchain, link, complete and pending are then those of the
-    completion; shredded, recipients and notifications stay those of the request, with what the completion added). A refused request returns result DENIED with the reason, and successor_id names the consent to
-    revoke when the consent was replaced. A request refused because the record does not hold the consent its c commits to also returns count,
-    the count of Algorithm 5.2 that refused it, and a guardian refused by Algorithm 5.1 credential_checks, the checks
-    of its credential; the DENIED record in E keeps the same."""
+    completion; shredded, recipients and notifications stay those of the request, with what the completion added).
+    A refused request returns result DENIED with the reason, and successor_id names the consent to revoke when the
+    consent was replaced. A request refused because the record does not hold the consent its c commits to also
+    returns count, the count of Algorithm 5.2 that refused it, and a guardian refused by Algorithm 5.1
+    credential_checks, the checks of its credential; the DENIED record in E keeps the same."""
     ledger = audit or audit_db
     store = consent_store or consent_db
     vault = vault if vault is not None else data_vault.default_vault()
@@ -704,9 +763,10 @@ def complete_revocation(consent, onchain_revoke=None, now=None, time_label=None,
     Revocation" on the Patient screen). The consent must be revoked already: this function revokes nothing, so it
     needs no revoker, and the Controller may call it on its own. It repeats steps 2 to 5 of Algorithm 6.4, of which a
     step that is done is not done twice: the on-chain revoke is submitted at once, with the chain read first when E
-    records an earlier attempt (onchain_read), and retried until it confirms, `wait` being called before each retry
-    (default: wait_before_retry; one that returns False stops the retries). It records the outcome in E as a
-    REVOCATION_COMPLETION record."""
+    records an earlier attempt (onchain_read). If that attempt fails, the openings are deleted and the notices that
+    are still owed are sent first, and the revoke is then retried until it confirms, `wait` being called before each
+    retry (default: wait_before_retry; one that returns False stops the retries); once it confirms the link to the
+    token is deleted. It records the outcome in E as one REVOCATION_COMPLETION record."""
     if not getattr(consent, "revoked", False):
         raise ValueError("the consent is not revoked, a revocation is made by revoke()")
     ledger = audit or audit_db

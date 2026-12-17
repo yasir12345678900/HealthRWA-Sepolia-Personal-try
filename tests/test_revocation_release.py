@@ -868,9 +868,9 @@ def test_failed_delivery_of_a_notice_is_recorded_and_completed_later(vault):
 
 
 def test_retried_revoke_reports_what_the_request_and_its_completion_did_together(vault, monkeypatch):
-    """The on-chain revoke fails once and the retry confirms. The request could not delete the copy, and its notice was
-    not delivered: the completion deletes the copy, destroys the keys and delivers the notice. The result of the request
-    adds the two up: every module and key, no copy or key left, no error, and the notice the completion sent."""
+    """The on-chain revoke fails once and the retry confirms. The request destroyed the keys but could not delete the
+    copy, and its notice was not delivered: the completion deletes the copy and delivers the notice. The result of the
+    request adds the two up: every module and key, no copy or key left, no error, and the notice the completion sent."""
     c = sealed_consent(vault)
     ask(c, vault)
     delete, failed, calls, delivered = vault.delete, [], [], []
@@ -897,6 +897,10 @@ def test_retried_revoke_reports_what_the_request_and_its_completion_did_together
     first = rows(c.consent_id, "REVOKE_CONSENT")[-1]["metadata"]
     done = rows(c.consent_id, "REVOCATION_COMPLETION")[-1]["metadata"]
     assert first["shredded"]["shredded"] is False and first["shredded"]["errors"] and first["shredded"]["modules_deleted"] == []
+    # the keys were destroyed by the request, before the first attempt, although the copy could not be deleted
+    assert first["shredded"]["keys_destroyed"] == 2 and first["shredded"]["keys_remaining"] == 0
+    assert first["shredded"]["copies_remaining"] == 2 and done["shredded"]["keys_destroyed"] == 0
+    assert done["shredded"]["modules_deleted"] == ["Medication", "Observation"]
     assert first["notifications"][0]["status"] == "FAILED" and "crypto_shredding" in first["pending"]
     assert out["result"] == "REVOKED" and out["complete"] is True and out["pending"] == []
     assert out["shredded"]["shredded"] is True and out["shredded"]["errors"] == []
@@ -904,7 +908,9 @@ def test_retried_revoke_reports_what_the_request_and_its_completion_did_together
     assert out["shredded"]["modules_deleted"] == first["shredded"]["modules_deleted"] + done["shredded"]["modules_deleted"]
     assert out["shredded"]["modules_deleted"] == ["Medication", "Observation"]
     assert out["shredded"]["keys_destroyed"] == first["shredded"]["keys_destroyed"] + done["shredded"]["keys_destroyed"] == 2
-    assert sorted(out["shredded"]["key_ids"]) == sorted(first["shredded"]["key_ids"] + done["shredded"]["key_ids"])
+    # each key is named once: the completion names again the keys the request destroyed, and destroys none
+    assert len(out["shredded"]["key_ids"]) == 2 and out["shredded"]["key_ids"] == first["shredded"]["key_ids"]
+    assert sorted(done["shredded"]["key_ids"]) == sorted(first["shredded"]["key_ids"])
     assert out["recipients"] == [DOCTOR] and len(delivered) == 1
     assert out["notifications"] == done["notifications"] and out["notifications"][0]["status"] == "SENT"
     assert out["notifications"][0]["new"] is True
@@ -1136,6 +1142,68 @@ def test_keys_are_destroyed_before_the_onchain_revoke_is_submitted(vault):
     assert seen == [{new.consent_id: ({}, False, True), old.consent_id: ({}, False, True)}]
 
 
+def test_keys_are_destroyed_before_the_onchain_revoke_even_when_the_copy_cannot_be_deleted(vault, monkeypatch):
+    """The store of the copies fails, the key store answers: the keys are destroyed all the same before anything goes to
+    the chain, so the copy that could not be deleted opens for nobody. The deletion of the copy stays pending."""
+    c = sealed_consent(vault)
+    retained, seen = vault.export_copy(c.consent_id), []
+
+    def vault_down(consent_id, now=None):
+        raise OSError("the vault is not reachable")
+    monkeypatch.setattr(vault, "delete", vault_down)
+
+    def onchain_revoke(consent):                                        # what the key store holds when the revoke is sent
+        seen.append((vault.key_store.key_ids(c.consent_id), vault.key_store.is_destroyed(c.consent_id),
+                     vault.has_copy(c.consent_id)))
+        return chain()(consent)
+    out = revoke(c, PATIENT, signed(PATIENT, c), now=NOW, onchain_revoke=onchain_revoke, vault=vault)
+    assert seen == [({}, True, True)]                                   # no key left, although the copy is still there
+    assert out["result"] == "REVOKED" and out["onchain"]["status"] == "SUCCESS" and out["pending"] == ["crypto_shredding"]
+    shredded = out["shredded"]
+    assert shredded["keys_destroyed"] == 2 and len(shredded["key_ids"]) == 2 and shredded["keys_remaining"] == 0
+    assert shredded["modules_deleted"] == [] and shredded["copies_remaining"] == 2 and shredded["shredded"] is False
+    assert shredded["errors"] == [f"{c.consent_id}: the vault is not reachable"]
+    assert revocation_service.pending_steps(c.consent_id) == ["crypto_shredding"]
+    # the copy that remains is unintelligible: it cannot be opened, and a release is refused
+    with pytest.raises(KeyDestroyedError):
+        vault.open(c.consent_id, ["Observation"])
+    assert ask(c, vault)["deny_code"] == "REVOKED"
+    evidence = revocation_evidence(c, vault=vault, retained_copy=retained)
+    assert evidence["deletion"] is False and evidence["unintelligibility"] is True
+    # Complete Revocation deletes the copy once the vault answers, and finds no key left to destroy
+    monkeypatch.undo()
+    done = complete_revocation(c, onchain_revoke=chain(), vault=vault)
+    assert done["result"] == "COMPLETED" and done["shredded"]["modules_deleted"] == ["Medication", "Observation"]
+    assert done["shredded"]["keys_destroyed"] == 0 and not vault.has_copy(c.consent_id)
+    # the evidence of crypto_shred itself: the keys are destroyed before the failure of the copy store is raised
+    other = sealed_consent(vault)
+    monkeypatch.setattr(vault, "delete", vault_down)
+    with pytest.raises(OSError):
+        revocation_service.crypto_shred(other.consent_id, vault, now=NOW)
+    assert vault.key_store.is_destroyed(other.consent_id) and vault.key_store.key_ids(other.consent_id) == {}
+
+
+def test_copy_is_deleted_and_the_revoke_still_submitted_when_the_key_store_cannot_destroy_the_keys(vault, monkeypatch):
+    """The one case in which a key outlives the submission: the key store itself fails. The copy is deleted, the consent
+    is REVOKED in the store, the revoke is submitted, and the destruction of the keys stays pending."""
+    c = sealed_consent(vault)
+
+    def key_store_down(consent_id, now=None):
+        raise OSError("the key store is not reachable")
+    monkeypatch.setattr(vault.key_store, "destroy", key_store_down)
+    calls = []
+    out = revoke(c, PATIENT, signed(PATIENT, c), now=NOW, onchain_revoke=chain(calls), vault=vault)
+    assert out["result"] == "REVOKED" and calls == ["SBT-41"] and out["pending"] == ["crypto_shredding"]
+    assert out["shredded"]["modules_deleted"] == ["Medication", "Observation"] and out["shredded"]["copies_remaining"] == 0
+    assert out["shredded"]["keys_destroyed"] == 0 and out["shredded"]["keys_remaining"] == 2
+    assert out["shredded"]["errors"] == [f"{c.consent_id}: the key store is not reachable"]
+    assert consent_db.get(c.consent_id).revoked is True and ask(c, vault)["deny_code"] == "REVOKED"
+    monkeypatch.undo()
+    done = complete_revocation(c, onchain_revoke=chain(calls), vault=vault)
+    assert done["result"] == "COMPLETED" and done["shredded"]["keys_destroyed"] == 2 and calls == ["SBT-41"]
+    assert vault.key_store.is_destroyed(c.consent_id)
+
+
 def test_onchain_revoke_that_fails_n_times_and_then_confirms_ends_revoked_with_n_failed_rows(vault):
     c = sealed_consent(vault)
     ask(c, vault)                                                       # the clinician received data: one recipient
@@ -1208,6 +1276,58 @@ def test_onchain_revoke_that_never_confirms_is_left_pending_and_completed_later(
                                onchain_read=lambda consent: reads.append(consent.token_id) or {"revoked": False})
     assert done["result"] == "COMPLETED" and calls == ["SBT-41"] and reads == ["SBT-41"]
     assert done["onchain"]["attempt"] == 4 and c.token_id is None and revocation_service.pending_steps(c.consent_id) == []
+
+
+def test_completion_sends_the_failed_notices_before_it_waits_for_the_chain(vault):
+    """The click delivered no notice and its on-chain revoke failed. A completion with a transport that works and a node
+    still down makes one attempt, delivers the notice, and only then retries the revoke: the notice is delivered before
+    the first wait, however long the chain takes."""
+    c = sealed_consent(vault)
+    ask(c, vault)
+    k, calls, delivered, at_wait = 4, [], [], []
+
+    def onchain_revoke(consent):
+        calls.append(len(delivered))
+        if len(calls) <= 1 + k:                                         # the click, and k attempts of the completion
+            raise ConnectionError("the node did not answer")
+        return chain()(consent)
+
+    def no_transport(notice):
+        raise ConnectionError("the recipient system is not reachable")
+    out = revoke(c, PATIENT, signed(PATIENT, c), now=NOW, onchain_revoke=onchain_revoke, vault=vault, send=no_transport,
+                 wait=stops)
+    assert out["pending"] == ["onchain_revoke", "link_deletion", f"notification:{DOCTOR}"]
+
+    def wait(attempt):
+        at_wait.append((attempt, len(delivered), c.token_id, len(rows(c.consent_id, "REVOCATION_COMPLETION"))))
+        return True
+    done = complete_revocation(c, onchain_revoke=onchain_revoke, vault=vault, send=delivered.append, wait=wait)
+    # the notice was delivered before each wait, the token kept while the revoke was pending, and one record written
+    assert at_wait == [(attempt, 1, "SBT-41", 0) for attempt in range(3, 3 + k)]
+    assert calls == [0, 0] + [1] * k and len(delivered) == 1            # one attempt first, as at the click
+    assert done["result"] == "COMPLETED" and done["pending"] == [] and done["onchain"]["status"] == "SUCCESS"
+    assert done["onchain"]["attempt"] == k + 2 and done["onchain"]["attempts"] == k + 1
+    assert [(n["status"], n["new"]) for n in done["notifications"]] == [("SENT", True)]
+    # once the revoke confirmed the link to the token was deleted, before the one completion record was written
+    assert done["link"]["status"] == "DELETED" and done["link"]["kept_for_onchain_revoke"] == []
+    assert set(done["link"]["deleted"]) == {"token_address", "token_id", "commitment"} and c.token_id is None
+    assert consent_db.get(c.consent_id).token_id is None
+    (record,) = rows(c.consent_id, "REVOCATION_COMPLETION")
+    assert record["result"] == "SUCCESS" and record["metadata"]["link"] == done["link"] and record["metadata"]["pending"] == []
+    assert [e["action"] for e in rows(c.consent_id)][-(k + 3):] == (
+        ["ONCHAIN_REVOKE", "WITHDRAWAL_NOTIFICATION"] + ["ONCHAIN_REVOKE"] * k + ["REVOCATION_COMPLETION"])
+    # a node that stays down: the notice is delivered all the same, and the revoke is left pending
+    other = sealed_consent(vault)
+    ask(other, vault)
+
+    def node_down(consent):
+        raise ConnectionError("the node did not answer")
+    revoke(other, PATIENT, signed(PATIENT, other), now=NOW, onchain_revoke=node_down, vault=vault, send=no_transport, wait=stops)
+    sent = []
+    left = complete_revocation(other, onchain_revoke=node_down, vault=vault, send=sent.append,
+                               wait=lambda attempt: len(sent) == 1 and attempt <= 4)
+    assert len(sent) == 1 and left["pending"] == ["onchain_revoke", "link_deletion"] and other.token_id == "SBT-41"
+    assert left["link"]["status"] == "DEFERRED" and left["onchain"]["attempts"] == 3
 
 
 def test_onchain_revoke_the_chain_already_holds_counts_as_confirmed_and_is_not_sent_again(vault):
