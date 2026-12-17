@@ -625,7 +625,7 @@
     "APPROVE K22 as did:parent:A, signed by its test wallet. Screenshot S5-01_03_guardian_A_1of2.png",
     "S5-12 prepares a request at 1 of 2 on a second page",
     "APPROVE K22 as did:parent:B, signed by its test wallet: THRESHOLD-MET, MINT_SBT, the mint is submitted and the consent is PENDING_TOKEN until its receipt (decision D9). Screenshot S5-01_04_guardian_B_2of2_token.png",
-    "WAIT_ANCHOR K22. Screenshot S5-01_05_guardian_anchored.png",
+    "APPROVE K22 as did:parent:B here when S5-12 broke off before its second approval (nothing is done when the approval is recorded), so that K22 is issued all the same. WAIT_ANCHOR K22. Screenshot S5-01_05_guardian_anchored.png",
     "the check of the token right after its mint (tools/verify_poc.verify_token): verification/tokens/K22_<consent>.txt and .json",
     "contract call: read the mint transaction and consents(token): the input holds the per-consent address and the commitment, the stored commitment equals the commitment of the record, checkValid is true"
    ],
@@ -2353,7 +2353,7 @@
    "what": "Mr Faisal approves: his identity and his guardian credential are verified and his approval leaves the consent pending at 1 of 2.",
    "steps": [
     "APPROVE L as Faisal, by hand: the tool shows the screen and the account (MetaMask account Faisal), takes CS-02_00_guardian_faisal_signing_request.png with the signing step of the screen, and waits until the SIGN_CONSENT row is recorded. Screenshot CS-02_01_guardian_faisal_1of2.png",
-    "the tool keeps a copy of the record of L as it stands at 1 of 2, for CS-04"
+    "the tool keeps a copy of the record of L as it stands at 1 of 2 in app/snapshots/L_record_at_1_of_2.json (a record of the state only: CS-04 reads the record from E)"
    ],
    "expected": "IDENTITY_VERIFICATION VALID for Faisal, SIGN_CONSENT SUCCESS with signature_count 1 over the commitment, signed in MetaMask, no token, state PENDING_SIGNATURE.",
    "expected_check": {

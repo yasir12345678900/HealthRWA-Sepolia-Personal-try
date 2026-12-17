@@ -622,7 +622,8 @@ def _continued(tool, listed, folder, rows, **screens):
     run.trusted = lambda: {"time": datetime(2026, 11, 17, 10, 0, 0), "unix": 1794909600, "source": "block-timestamp"}
     run.screens = _Screens(rows, str(folder / "screens"), **screens)
     run.w3 = None                                                     # no chain: the stand-in mints have no receipt
-    run.verify_at_mint = lambda key, consent_id, row, receipt, name: True   # stands for the check of the token at its mint
+    run.mint_receipt = lambda row: (None, "no chain in this test")    # nothing to read, and no pause between attempts
+    run.verify_at_mint = lambda key, consent_id, row, receipt, name, unread=None: True   # stands for the check at the mint
     return run
 
 
@@ -1027,3 +1028,174 @@ def test_summary_names_the_reason_of_a_refusal_in_the_decision_columns(tool, lis
     tool.write_summary(str(tmp_path), listed.scenarios, results)
     text = open(tmp_path / "summary.md").read()
     assert "| REJECTED (tag already seen) |  | REJECTED (tag already seen) |" in text and "REJECTED (time is too old)" in open(tmp_path / "summary.csv").read()
+
+
+# ---- the preflight, the parties of a continued run and the signing of a test wallet --------------------------------------
+
+SEPOLIA_SETTINGS = {"CONTRACT_V4_ADDRESS": "0x" + "11" * 20, "VERIFIER_ADDRESS": "0x" + "22" * 20, "POSEIDON_ADDRESS": "0x" + "33" * 20,
+                    "GROTH16_VERIFIER_ADDRESS": "0x" + "44" * 20, "CHAIN_ID": "11155111"}
+
+
+def _preflight_run(tool, listed, folder, monkeypatch, owner, consent_count=0, balances=None, refusals=None, chain_id=11155111):
+    """A run before its first start whose chain answers through stubs: the contracts read back `owner` and
+    `consent_count`, and each address holds its balance of `balances` (one ether when it is not named)."""
+    from blockchain import deploy_v4
+    from services import identity_service, zk_decision_service
+    for name, value in SEPOLIA_SETTINGS.items():
+        monkeypatch.setenv(name, value)
+    monkeypatch.setattr(identity_service, "CHAIN_ID", 11155111)
+    monkeypatch.setattr(zk_decision_service, "decision_available", lambda depth=16: True)
+    monkeypatch.setattr(tool, "check_machine", lambda: None)
+    monkeypatch.setattr(tool, "versions", lambda: {"streamlit": tool.MADE_WITH_STREAMLIT})
+    monkeypatch.setattr(deploy_v4, "verification_key_constants", lambda: {})
+    monkeypatch.setattr(deploy_v4, "check_deployment", lambda w3, addresses, signer=None, key_constants=None:
+                        {"owner": owner, "consent_count": consent_count})
+    run = _run(tool, listed, folder)
+    held = dict(balances or {})
+    run.w3 = SimpleNamespace(eth=SimpleNamespace(block_number=1, gas_price=10 ** 9, get_balance=lambda a: held.get(a, 10 ** 18)),
+                             from_wei=lambda value, unit: value / (10 ** 18 if unit == "ether" else 10 ** 9))
+    run.chain_id, run.sepolia, run.refusals = chain_id, chain_id == tool.SEPOLIA, refusals
+    run.trusted = lambda: {"time": datetime.now(), "block_number": 1}
+    return run
+
+
+def test_preflight_refuses_a_refusals_account_that_is_missing_another_unfunded_or_the_owner(tool, listed, monkeypatch, tmp_path):
+    """Decision D20 and package W15: the run does not start without the key of the Refusals account, with the key of
+    another address than the one of the scenario list, with the owner of the contracts as that account or as a party,
+    when that account cannot pay its three refused transactions, on contracts that already hold tokens at the first
+    start, or on another chain than CHAIN_ID names. Nothing is sent: the chain is read through stubs."""
+    from eth_account import Account
+    from services import identity_service
+    signer, owner = "0x" + "99" * 20, Account.create().address
+    listed_refusals = listed.about["accounts"]["Refusals"]["address"]
+    typed = Account.create()                                          # stands for the key Yasir types in the shell
+    run = _preflight_run(tool, listed, tmp_path / "a", monkeypatch, owner)
+    with pytest.raises(tool.Stop, match=r"does not start without the key of the Refusals account \(decision D20\)"):
+        tool.preflight(run, signer, 1)
+    run = _preflight_run(tool, listed, tmp_path / "b", monkeypatch, owner, refusals=typed)
+    with pytest.raises(tool.Stop) as stopped:                         # the key of another address than the listed one
+        tool.preflight(run, signer, 1)
+    assert str(stopped.value) == (f"The key typed is the key of {typed.address}, and the Refusals account of the scenario list "
+                                  f"is {listed_refusals}.")
+    run = _preflight_run(tool, listed, tmp_path / "c", monkeypatch, listed_refusals, refusals=typed)
+    with pytest.raises(tool.Stop, match="application's account only, and the scenario list gives its address to the Refusals account"):
+        tool.preflight(run, signer, 1)
+    faisal = listed.about["identities"]["Faisal"]["address"]
+    run = _preflight_run(tool, listed, tmp_path / "d", monkeypatch, faisal, refusals=typed)
+    with pytest.raises(tool.Stop, match="application's account only, and the scenario list gives its address to Faisal"):
+        tool.preflight(run, signer, 1)
+    run = _preflight_run(tool, listed, tmp_path / "e", monkeypatch, owner, refusals=typed)
+    parent = run.parties.address("did:parent:A")
+    run = _preflight_run(tool, listed, tmp_path / "e", monkeypatch, parent, refusals=typed)
+    with pytest.raises(tool.Stop, match="gives its address to did:parent:A"):        # a test wallet of the run
+        tool.preflight(run, signer, 1)
+    run = _preflight_run(tool, listed, tmp_path / "f", monkeypatch, typed.address, refusals=typed)
+    with pytest.raises(tool.Stop, match="The Refusals account is the owner of the contracts"):
+        tool.preflight(run, signer, 1)
+    run = _preflight_run(tool, listed, tmp_path / "g", monkeypatch, owner, consent_count=3, refusals=typed)
+    with pytest.raises(tool.Stop, match=r"holds 3 tokens before the first start of the run: the run is made on fresh contracts"):
+        tool.preflight(run, signer, 1)
+    # the Refusals account must pay its three refused transactions at stage 1 (REFUSALS_SENT x REFUSAL_GAS x the price)
+    need = tool.REFUSALS_SENT * tool.REFUSAL_GAS * 10 ** 9
+    run = _preflight_run(tool, listed, tmp_path / "h", monkeypatch, owner, refusals=typed, balances={typed.address: need - 1})
+    run.parties.refusals_address = typed.address                      # the key typed is the key of the listed account
+    with pytest.raises(tool.Stop, match=f"The Refusals account {typed.address} holds 0.000900 ETH, below the 0.000900 ETH"):
+        tool.preflight(run, signer, 1)
+    lines, facts = tool.preflight(run, signer, 2)                     # a later stage sends no refused transaction
+    assert facts["Refusals account"].startswith(typed.address)
+    run = _preflight_run(tool, listed, tmp_path / "i", monkeypatch, owner, refusals=typed, balances={typed.address: need})
+    run.parties.refusals_address = typed.address
+    lines, facts = tool.preflight(run, signer, 1)
+    assert facts["Tokens issued so far"] == 0 and facts["Owner of ConsentSBTv4"].startswith(owner)
+    assert not [line for line in lines if typed.key.hex()[-64:] in line]          # the key is never printed
+    # the chain of the endpoint, CHAIN_ID and the chain the signatures are made for must be one chain
+    run = _preflight_run(tool, listed, tmp_path / "j", monkeypatch, owner, refusals=typed, chain_id=31337)
+    with pytest.raises(tool.Stop, match=r"answers for chain 31337 and chain 11155111 is expected \(CHAIN_ID\)"):
+        tool.preflight(run, signer, 1)
+    run = _preflight_run(tool, listed, tmp_path / "k", monkeypatch, owner, refusals=typed)
+    monkeypatch.setattr(identity_service, "CHAIN_ID", 31337)
+    with pytest.raises(tool.Stop, match="The signatures of the run are made for chain 31337 .* set CHAIN_ID=11155111"):
+        tool.preflight(run, signer, 1)
+
+
+def test_main_refuses_a_rehearsal_on_sepolia_or_through_an_endpoint_of_another_machine(tool, monkeypatch, tmp_path):
+    """Decision D4, end to end: python3 tools/final_run.py --rehearsal stops before it creates anything when the chain
+    is Sepolia, a chain that is not a local test chain, or a local test chain reached through another machine. The
+    chain answers through a stub; no settings file is read."""
+    import web3
+    settings = {"RPC_URL": "http://127.0.0.1:8545", "CONTRACT_V4_ADDRESS": "0x" + "11" * 20, "VERIFIER_ADDRESS": "0x" + "22" * 20,
+                "POSEIDON_ADDRESS": "0x" + "33" * 20, "GROTH16_VERIFIER_ADDRESS": "0x" + "44" * 20, "PRIVATE_KEY": "0x" + "55" * 32,
+                "FINAL_RUN_OUT": str(tmp_path / "run")}
+    monkeypatch.chdir(ROOT)
+    monkeypatch.delenv(tool.REFUSALS_ENV, raising=False)
+    monkeypatch.setattr(tool, "settings_without_refusals_key", lambda load: None)
+    for endpoint, chain_id in (("http://127.0.0.1:8545", tool.SEPOLIA), ("https://node.example.org/v3/a-provider-key", 31337),
+                               ("http://127.0.0.1:8545", 1)):
+        for name, value in dict(settings, RPC_URL=endpoint).items():
+            monkeypatch.setenv(name, value)
+
+        class Answers:                                                # the endpoint answers for `chain_id`
+            HTTPProvider = staticmethod(lambda url, request_kwargs=None: url)
+
+            def __init__(self, provider, answer=chain_id):
+                self.eth = SimpleNamespace(chain_id=answer)
+        monkeypatch.setattr(web3, "Web3", Answers)
+        with pytest.raises(tool.Stop) as stopped:
+            tool.main(["--rehearsal"])
+        assert str(stopped.value).startswith("A rehearsal runs on a local test chain only") and str(stopped.value).endswith(
+            f"never sign in place of MetaMask on chain {chain_id}.")
+        assert "a-provider-key" not in str(stopped.value) and not (tmp_path / "run").exists()
+
+
+def test_a_continued_run_checks_again_the_did_key_of_each_metamask_account(tool, listed, tmp_path):
+    """parties.json is a file of the evidence: at a later start the did:key it holds for a MetaMask account is checked
+    again against the public address of the account, as at the first start, before any credential is issued to it."""
+    from eth_account import Account
+    about = json.loads(json.dumps(listed.about))
+    accounts = {name: Account.create() for name in ("Faisal", "Huda")}
+    for name, account in accounts.items():                             # MetaMask accounts of this test, by public address
+        about["identities"][name]["address"] = account.address
+    first = tool.Run(str(tmp_path), about, [], say=lambda line: None)
+    first.parties.load()
+    faisal = first.parties.set_did_key("Faisal", tool.did_key_of(accounts["Faisal"]))
+    assert tool.Run(str(tmp_path), about, [], say=lambda line: None).parties.load().did("Faisal") == faisal
+    path = tmp_path / "parties.json"
+    kept = path.read_text()
+    layan = [label for label in about["patients"] if label.startswith("did:patient:") and about["patients"][label]["signs_with"] != tool.TEST_WALLET][0]
+    for label, did in (("Faisal", tool.did_key_of(accounts["Huda"])), ("Faisal", "did:key:z" + "1" * 40), (layan, "did:patient:another")):
+        changed = json.loads(kept)
+        changed["parties"][label]["did"] = did
+        path.write_text(json.dumps(changed))
+        with pytest.raises(tool.Stop) as stopped:
+            tool.Run(str(tmp_path), about, [], say=lambda line: None).parties.load()
+        assert str(stopped.value).startswith(f"parties.json names {did} for {label}, which is not the identifier of the account")
+    path.write_text(kept)
+    assert tool.Run(str(tmp_path), about, [], say=lambda line: None).parties.load().did("Faisal") == faisal
+
+
+def test_a_test_wallet_signs_no_approval_of_a_consent_that_E_does_not_hold(tool, listed, tmp_path, monkeypatch):
+    """Like a careful wallet, a test wallet of the tool signs an approval only for a consent of E, over its c, or for
+    the re-issue at majority of a consent of E whose patient takes it over (the screen shows the typed data of the
+    prepared successor before it is stored, Algorithm 6.3)."""
+    from services import identity_service as ids
+    run = _run(tool, listed, tmp_path)
+    run.chain_id = ids.CHAIN_ID
+    guardian = run.did("did:parent:A")
+    patient = [label for label, e in listed.about["patients"].items() if label.startswith("did:patient:")
+               and e["signs_with"] == tool.TEST_WALLET and "transition" in e["who"]][0]
+    with pytest.raises(RuntimeError, match="which E does not hold, and it is not the re-issue"):
+        run.sign_for(ids.approval_typed_data(guardian, "a-consent-not-in-E", 7))
+    run.trusted = lambda: {"time": datetime(2027, 1, 2, 9, 0)}
+    records = [{"consent_id": "c-due", "patient_did": patient}, {"consent_id": "c-done", "patient_did": patient, "successor_id": "c-new"},
+               {"consent_id": "c-other", "patient_did": "did:patient:another"}]
+    due = {"c-due": "2027-01-02T00:00:00", "c-done": "2027-01-02T00:00:00", "c-other": "2027-01-02T00:00:00"}
+    monkeypatch.setattr(run, "_read", lambda query, args=(): [r for r in records if not args or r["consent_id"] in args])
+    monkeypatch.setattr(run, "consent", lambda cid: SimpleNamespace(transitions=[{"type": "majority", "due": due[cid]}]))
+    assert run.awaiting_take_over(patient) == ["c-due"] and run.awaiting_take_over(guardian) == []
+    signature = run.sign_for(ids.approval_typed_data(patient, "the-prepared-successor", 7))
+    assert signature.startswith("0x")
+    with pytest.raises(RuntimeError, match="which E does not hold"):  # a guardian signs no approval of a successor
+        run.sign_for(ids.approval_typed_data(guardian, "the-prepared-successor", 7))
+    due["c-due"] = "2027-01-03T00:00:00"                              # before the transition falls due: nothing is signed
+    with pytest.raises(RuntimeError, match="which E does not hold"):
+        run.sign_for(ids.approval_typed_data(patient, "the-prepared-successor", 7))

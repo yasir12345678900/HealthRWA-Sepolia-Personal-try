@@ -131,6 +131,9 @@ ESTIMATED_GAS = 15_000_000
 # for a call that reverts) is needed; the three of them are paid from that account.
 REFUSAL_GAS = 300_000
 REFUSALS_SENT = 3
+# The receipt of a confirmed mint is read again after these pauses (seconds) when the node does not give it, about
+# forty seconds in all: a token is never checked at its mint without the receipt compared with its ONCHAIN_MINT row.
+RECEIPT_WAITS = (0, 2, 5, 10, 20)
 # The labels of the parties in the scenario list (about.identities), which the run maps to the did:key of each wallet.
 CLINICIAN, REGISTRAR = "did:hospital:001", "did:hospital:002"
 NO_CREDENTIAL = "did:hospital:999"           # a clinician wallet whose did:key holds no credential (S5-11)
@@ -542,6 +545,13 @@ def keep_nothing(consent):
     """The store of a service call on a copy: the copy is not written anywhere."""
 
 
+def is_revert(error):
+    """True when a call failed because the contract reverted it ("execution reverted" on both chains, or the logic error
+    of web3), and not for any other cause (a node that did not answer, a connection error, a timeout)."""
+    from web3.exceptions import ContractLogicError
+    return isinstance(error, ContractLogicError) or "execution reverted" in str(getattr(error, "message", None) or error)
+
+
 # ---------------------------------------------------------------------------------------------------------
 # The parties of the run: their wallets, their identifiers and their credentials (decisions D3, D4 and D20)
 # ---------------------------------------------------------------------------------------------------------
@@ -672,7 +682,19 @@ class Parties:
                 known = (json.load(f).get("parties") or {})
         for label, entry in self.entries.items():
             if entry["metamask"] and not self.rehearsal and (known.get(label) or {}).get("did"):
-                entry["did"] = known[label]["did"]
+                did = known[label]["did"]
+                # parties.json is a file of the evidence: the did:key it holds is checked again against the public address
+                # of the account, as set_did_key checked it, before any credential is issued to it; a patient keeps the
+                # identifier of the scenario list
+                from services import did_resolver
+                found = did_key_address(did)
+                if (did != label) if label.startswith("did:patient:") else (
+                        did_resolver.canonical_did(str(did)) != did or found is None
+                        or found.lower() != str(entry["address"]).lower()):
+                    raise Stop(f"parties.json names {did} for {label}, which is not the identifier of the account "
+                               f"{entry['signs_with']} ({entry['address']}): the file was changed. Restore it, or name a "
+                               "new folder with --out.")
+                entry["did"] = did
         self.save()
         return self
 
@@ -828,7 +850,28 @@ class Run:
                 if not (terms["bound"] and same):
                     raise RuntimeError(f"the approval of {record['consent_id']} is not over the commitment of its record, "
                                        "or the record does not hold the terms that c binds: the test wallet does not sign it")
+            elif not self.awaiting_take_over(party):
+                raise RuntimeError(f"the approval names the consent {typed_data['message'].get('consentId')}, which E does not "
+                                   "hold, and it is not the re-issue of a consent of E whose patient takes it over: the test "
+                                   "wallet does not sign it")
         return self.parties.sign(party, typed_data)
+
+    def awaiting_take_over(self, party):
+        """The consents of E whose re-issue at majority `party` may sign before it is stored (Algorithm 6.3: the screen
+        shows the typed data of the prepared successor): consents of the patient `party`, not re-issued yet, with a
+        majority transition due at the time of the chain. The application then checks the successor against its
+        predecessor (capacity_service._successor_mismatch), and the token of the re-issue is checked at its mint."""
+        from services import capacity_service
+        if not str(party).startswith("did:patient:"):
+            return []
+        now = self.trusted()["time"]
+        found = []
+        for row in self._read("SELECT body FROM consents"):
+            if row.get("patient_did") != party or row.get("successor_id"):
+                continue
+            if capacity_service.pending_transitions(self.consent(row["consent_id"]), now):
+                found.append(row["consent_id"])
+        return found
 
     def hand_step(self, label, lines, done, shots=()):
         """A step that Yasir makes by hand in MetaMask (decision D4): the tool says what to do and with which account,
@@ -1169,15 +1212,20 @@ class Run:
 
     def refused(self, label, function, **more):
         """One transaction of the Refusals account that the contract must refuse (decision D20, Table 5.7). The same
-        call is made first: it gives the revert reason, and the transaction is sent only when the call is refused, so a
-        call that the contract would accept is never sent. The transaction is sent with a fixed gas limit (REFUSAL_GAS),
-        mined with status 0, and kept in chain/refusals.json with its hash, block, gas and reason; the reason is read
-        again by the same call at the block before it. A transaction that an earlier attempt of the same scenario sent is
-        not sent a second time. The key of the account stays in the memory of the tool."""
+        call is made first: it gives the revert reason, and the transaction is sent only when the contract reverted the
+        call, so a call that the contract would accept is never sent, and a call that failed for another cause (a node
+        that did not answer, a connection error) stops the scenario with nothing sent. The transaction is signed with a
+        fixed gas limit (REFUSAL_GAS) and the nonce of the account at "pending", and kept in the state of the run with its
+        hash before it goes to the node (send_refusal), so that a crash or a receipt that does not come never makes a
+        second one: a later attempt of the same scenario sends the same signed transaction again and reads its receipt.
+        It is mined with status 0 and kept in chain/refusals.json with its hash, block, gas and reason; the reason is read
+        again by the same call at the block before it. The key of the account stays in the memory of the tool."""
         kept = [e for e in self.state.setdefault("refusals", []) if e["scenario"] == self.current and e["transaction"] == label]
         if kept:
             self.remark(f"the transaction '{label}' was not sent a second time: its record of the earlier attempt was used")
             entry = kept[-1]
+            if entry.get("tx_hash") and entry.get("status") is None:       # sent, its receipt not read: the same one again
+                self.send_refusal(entry, function, again=True)
         else:
             if self.refusals is None:
                 raise NotRun("the key of the Refusals account was not given to this start of the tool")
@@ -1189,30 +1237,63 @@ class Run:
             try:
                 function.call({"from": account.address})
             except Exception as error:
+                if not is_revert(error):
+                    raise RuntimeError(f"the call of '{label}' did not answer with a revert, and nothing was sent: "
+                                       f"{(redact(error).splitlines() or [''])[0][:200]}") from None
                 entry["call_refused"], entry["reason"] = True, self.v4.revert_reason(error)
             if entry["call_refused"]:
-                entry["sent_at"] = datetime.now().isoformat()
-                tx_hash, receipt = self.v4._sign_and_send(self.w3, account, function, gas=REFUSAL_GAS)
-                entry.update(sent=True, tx_hash=tx_hash, status=int(receipt["status"]), block_number=int(receipt["blockNumber"]),
-                             gas_used=int(receipt["gasUsed"]), confirmed_at=datetime.now().isoformat(),
-                             explorer_link=self.explorer("tx", tx_hash))
-                try:
-                    function.call({"from": account.address}, block_identifier=entry["block_number"] - 1)
-                    entry["reason_at_block"] = "the call was not refused at the block before the transaction"
-                except Exception as error:
-                    entry["reason_at_block"] = self.v4.revert_reason(error)
-            self.state["refusals"].append(entry)
-            self.save()
+                from web3 import Web3
+                with self.v4._send_lock(account.address):
+                    nonce = self.w3.eth.get_transaction_count(account.address, "pending")
+                    signed = account.sign_transaction(function.build_transaction(
+                        {"from": account.address, "nonce": nonce, "chainId": self.w3.eth.chain_id, "gas": REFUSAL_GAS}))
+                    raw = getattr(signed, "raw_transaction", None) or getattr(signed, "rawTransaction")
+                    # kept before it goes to the node: an attempt that breaks off after this line never signs another one
+                    entry.update(sent=True, tx_hash=Web3.to_hex(signed.hash), nonce=nonce,
+                                 signed_transaction=Web3.to_hex(raw), sent_at=datetime.now().isoformat())
+                    self.state["refusals"].append(entry)
+                    self.save()
+                self.send_refusal(entry, function)
+            else:
+                self.state["refusals"].append(entry)
+                self.save()
         write_json(self.path("chain", "refusals.json"), self.state["refusals"])
         self.evidence("chain/refusals.json")
         if entry.get("tx_hash"):
             self.track(tx=entry["tx_hash"], block=entry["block_number"])
         return entry
 
+    def send_refusal(self, entry, function, again=False):
+        """Send the signed transaction of a refusal (its record already in the state of the run) and read its receipt.
+        `again` is a later attempt, after one that broke off once the record was kept: the node may hold or have mined
+        that transaction already, and answers that it knows it; its receipt is then read. An error of the first send
+        stops the attempt (the record stays, and the next attempt sends the same transaction). The signed transaction
+        leaves the record once its receipt is read."""
+        try:
+            self.w3.eth.send_raw_transaction(entry["signed_transaction"])
+        except Exception as error:
+            if not again:
+                raise
+            self.say(f"    the node did not take the transaction '{entry['transaction']}' again "
+                     f"({(redact(error).splitlines() or [''])[0][:120]}); its receipt is read")
+        receipt = self.w3.eth.wait_for_transaction_receipt(entry["tx_hash"], timeout=240)
+        entry.update(status=int(receipt["status"]), block_number=int(receipt["blockNumber"]),
+                     gas_used=int(receipt["gasUsed"]), confirmed_at=datetime.now().isoformat(),
+                     explorer_link=self.explorer("tx", entry["tx_hash"]))
+        entry.pop("signed_transaction", None)
+        try:
+            function.call({"from": entry["from"]}, block_identifier=entry["block_number"] - 1)
+            entry["reason_at_block"] = "the call was not refused at the block before the transaction"
+        except Exception as error:
+            entry["reason_at_block"] = self.v4.revert_reason(error)
+        self.save()
+
     def refusal_outcome(self, entry):
         """The outcome of a refused transaction: REFUSED when it was mined with status 0 after the call was refused."""
         if entry.get("sent") and entry.get("status") == 0:
             return "REFUSED"
+        if entry.get("sent") and entry.get("status") is None:
+            return "SENT, ITS RECEIPT NOT READ"
         return "ACCEPTED" if entry.get("sent") else "NOT SENT: THE CALL WAS ACCEPTED"
 
     def read(self, label, function, **more):
@@ -1420,8 +1501,10 @@ class Run:
         """The confirmed mint of a consent of the run: its submit and confirm times from the ledger (the MINT_SBT row, or
         for a re-issue the STATE_CHECK row of the transition of the consent it replaces, as export_chain and
         tools/submit_confirmation.py pair them, decision D27), its gas, and the check of its token right after the mint
-        (verify_at_mint, decisions D25 and K_token_not_in_E), kept in chain/mints.json. A failed check fails the
-        scenario that minted the token and the run."""
+        (verify_at_mint, decisions D25 and K_token_not_in_E), kept in chain/mints.json. The receipt of the mint is read
+        with a few retries (mint_receipt); a row that names no transaction, or a receipt that still cannot be read, is a
+        failed check, never a check from the record alone. A failed check fails the scenario that minted the token and
+        the run."""
         mints = self.state.setdefault("mints", {})
         known = mints.get(consent_id)
         if known and known.get("tx_hash") == row.get("tx_hash") and known.get("verified") is not None:
@@ -1434,12 +1517,7 @@ class Run:
             if start is None and predecessor:
                 start = next((e for e in reversed(ledger[:at]) if e.get("consent_id") == predecessor and e.get("action") == "STATE_CHECK"
                               and ((e.get("metadata") or {}).get("lifecycle") or {}).get("operation") == "TRANSITION"), None)
-            receipt = None
-            if row.get("tx_hash"):
-                try:
-                    receipt = self.w3.eth.get_transaction_receipt(row["tx_hash"])
-                except Exception:
-                    receipt = None
+            receipt, unread = self.mint_receipt(row)
             seconds = None
             if start is not None:
                 try:
@@ -1452,8 +1530,9 @@ class Run:
                      "submitted_row": start.get("action") if start else None, "submitted_at": start.get("timestamp") if start else None,
                      "confirmed_at": row.get("timestamp"), "seconds": seconds,
                      "reconciled_from_chain": bool((row.get("metadata") or {}).get("reconciled_from_chain")),
+                     "receipt_read": receipt is not None, "receipt_not_read_because": unread,
                      "file": f"{key}_{consent_id[:8]}"}
-            known["verified"] = self.verify_at_mint(key, consent_id, row, receipt, known["file"])
+            known["verified"] = self.verify_at_mint(key, consent_id, row, receipt, known["file"], unread=unread)
             mints[consent_id] = known
             self.save()
         write_json(self.path("chain", "mints.json"), sorted(mints.values(), key=lambda m: (m.get("block_number") or 0)))
@@ -1463,19 +1542,61 @@ class Run:
                           f"the mint of {key} has its submit and confirm times": bool(known["submitted_at"] and known["confirmed_at"])})
         return known
 
-    def verify_at_mint(self, key, consent_id, row, receipt, name):
+    def mint_receipt(self, row):
+        """The receipt of the transaction that an ONCHAIN_MINT row names, read again after each pause of RECEIPT_WAITS
+        while the node does not give it (a node that did not answer once). Returns (receipt, None), or (None, why) when
+        the row names no transaction (a row written from the chain after ONCHAIN_LOOKUP FOUND when the node did not give
+        the transaction of the ConsentIssued event) or when the receipt could not be read after the last pause."""
+        tx_hash = row.get("tx_hash") if row else None
+        if not tx_hash:
+            return None, "the ONCHAIN_MINT row names no transaction" + (
+                " (a row written from the chain after ONCHAIN_LOOKUP FOUND)"
+                if ((row or {}).get("metadata") or {}).get("reconciled_from_chain") else "")
+        why = None
+        for pause in RECEIPT_WAITS:
+            time.sleep(pause)
+            try:
+                return self.w3.eth.get_transaction_receipt(tx_hash), None
+            except Exception as error:
+                why = (redact(error).splitlines() or [""])[0][:200]
+        return None, f"the receipt of {tx_hash} could not be read in {len(RECEIPT_WAITS)} attempts ({why})"
+
+    def mint_not_compared(self, consent_id, row, why, out, summary):
+        """The check at the mint of a confirmed mint whose receipt could not be read: one failed line, and the token is
+        not checked from the record alone (verify_token without a receipt does not compare the mint with its row). The
+        JSON names the mint as verify_poc names one whose receipt was not found (token.mint, found false, ok false)."""
+        from tools import verify_poc
+        report = verify_poc._Report(out)
+        report.line(False, f"Consent {consent_id}: the receipt of the ONCHAIN_MINT row could not be read: {why}. The mint was "
+                           "not compared with its row, and the token was not checked")
+        report.result()
+        n = str((row.get("metadata") or {}).get("token_id") or "").replace("SBT-", "")
+        result = dict(verify_poc._token_result(consent_id, int(n) if n.isdigit() else None),
+                      not_recomputed_because="the receipt of its mint could not be read: the mint was not compared with its "
+                                             "ONCHAIN_MINT row",
+                      mint=verify_poc._mint_entry(row.get("tx_hash"), row.get("block_number")))
+        summary.update(mode="token", chain_id=self.chain_id, token=result,
+                       not_recomputed=[{"consent_id": consent_id, "token": result["token"], "why": result["not_recomputed_because"]}],
+                       **report.summary())
+        return False
+
+    def verify_at_mint(self, key, consent_id, row, receipt, name, unread=None):
         """Decision D25 and K_token_not_in_E: the token of a consent checked right after its confirmed mint, before any
         revocation can delete the opening, with tools/verify_poc.verify_token and a read-only token client: c recomputed
         from the opening held in E and compared with the commitment on the token, the approvals verified over it, the
-        receipt against its ONCHAIN_MINT row (its block and status). The run's CHAIN_ID and time zone are those of this
-        process. The text and the JSON go to verification/tokens/<name>.txt and .json. Returns True when every check
-        passed; an error of the check is a failed check, never a pass."""
+        receipt against its ONCHAIN_MINT row (its block and status). verify_token is called only with the receipt and its
+        row: without a receipt (`unread` says why) the check fails (mint_not_compared). The run's CHAIN_ID and time zone
+        are those of this process. The text and the JSON go to verification/tokens/<name>.txt and .json. Returns True when
+        every check passed; an error of the check is a failed check, never a pass."""
         from tools import verify_poc
         lines, summary = [f"Token of {key} (consent {consent_id}), checked right after its mint, "
                           f"{datetime.now().isoformat(timespec='seconds')}, chain {self.chain_id}"], {}
         try:
-            passed = verify_poc.verify_token(self.token, self.record(consent_id), mint=receipt,
-                                             mint_row=row if receipt is not None else None, out=lines.append, summary=summary)
+            if receipt is None or row is None:
+                passed = self.mint_not_compared(consent_id, row or {}, unread or "no receipt was given", lines.append, summary)
+            else:
+                passed = verify_poc.verify_token(self.token, self.record(consent_id), mint=receipt, mint_row=row,
+                                                 out=lines.append, summary=summary)
         except Exception as error:
             passed = False
             lines += [f"  [XX] the check could not be completed: {redact(error)[:300]}", "RESULT: SOME CHECKS FAILED"]
@@ -1681,6 +1802,9 @@ class Run:
 
     def s5_01_mint(self):
         from services import access_service, state_service
+        # the second approval is made by S5-12 in the interval it shows; when S5-12 broke off before it, it is made here,
+        # so that K22 is issued all the same (approve does nothing when the approval is already recorded)
+        self.approve("K22", "did:parent:B", "S5-01_04_guardian_B_2of2_token")
         mint = self.anchored("K22", "S5-01_05_guardian_anchored")
         record = self.consent(self.cid("K22"))
         token = self.token_of("K22")
@@ -2378,6 +2502,7 @@ class Run:
         from services import access_service, state_service
         self.approve("L", "Faisal", "CS-02_01_guardian_faisal_1of2", shot_request="CS-02_00_guardian_faisal_signing_request")
         record = self.consent(self.cid("L"))
+        # a copy of the record at 1 of 2, as a record of the state only: CS-04 reads the record from E
         write_json(self.path("app", "snapshots", "L_record_at_1_of_2.json"), self.record(self.cid("L")))
         self.note(outcome="PENDING" if not record.token_id else "ISSUED",
                   approvals=f"{len(access_service.guardian_approvals(record))}/{record.threshold}",
@@ -2958,16 +3083,22 @@ class Run:
         """Every token of the run was checked at its mint and passed (decisions D25 and K_token_not_in_E), and every mint
         has its submit and confirm times in the evidence (Chapter 5, point 11; decision D27)."""
         mints = self.state.get("mints") or {}
-        failed = [m["key"] for m in mints.values() if m.get("verified") is not True]
+        failed = [m["key"] + ("" if m.get("receipt_read", True) else " (the receipt of its mint was not read)")
+                  for m in mints.values() if m.get("verified") is not True]
         on_chain = [r for r in receipts if r.get("action") == "mint"]
         unchecked = [r["tx_hash"] for r in on_chain if r["tx_hash"] not in {m.get("tx_hash") for m in mints.values()}]
         self.closing_check("every token was checked at its mint", not failed and not unchecked,
                            f"{len(mints)} tokens checked (verification/tokens/)" + (f"; failed: {', '.join(failed)}" if failed else "")
                            + (f"; minted and not checked at the mint: {', '.join(unchecked)}" if unchecked else ""))
         untimed = [r["tx_hash"] for r in on_chain if not (r.get("submitted_at") and r.get("confirmed_at"))]
+        # a mint row written from the chain after ONCHAIN_LOOKUP FOUND (decision ADD2) is confirmed when the token was
+        # found, not when its receipt was read: it is named, and tools/submit_confirmation.py leaves it out of its figures
+        reconciled = [m["key"] for m in mints.values() if m.get("reconciled_from_chain")]
         self.closing_check("every mint has its submit and confirm times", bool(on_chain) and not untimed,
                            f"{len(on_chain)} mints in chain/receipts.csv and chain/mints.json"
-                           + (f"; without both times: {', '.join(untimed)}" if untimed else ""))
+                           + (f"; without both times: {', '.join(untimed)}" if untimed else "")
+                           + (f"; reconciled from the chain after ONCHAIN_LOOKUP FOUND (its confirm time is when the token was "
+                              f"found; not in the submit-to-confirmation figures): {', '.join(reconciled)}" if reconciled else ""))
 
     def measure_submit_confirmation(self):
         """tools/submit_confirmation.py over the evidence of the run, after export_chain (decision D27): the median,
@@ -3196,7 +3327,10 @@ class Run:
                   "names no consent for (decision K_token_not_in_E: the closing run then fails); an ONCHAIN_MINT row whose "
                   "transaction is not found or reverted; a mint receipt sent to another contract than ConsentSBTv4 of the "
                   "run. Each token was also checked right after its mint, before any revocation could delete its opening "
-                  "(verification/tokens/). No file holds the RPC URL: the endpoint is named by its scheme and host only.", "",
+                  "(verification/tokens/), always with the receipt of its mint compared with its ONCHAIN_MINT row: when the "
+                  "row names no transaction, or its receipt could not be read after a few attempts, the file of the token "
+                  "holds the [XX] line 'the receipt of the ONCHAIN_MINT row could not be read' and the token fails its check "
+                  "at the mint. No file holds the RPC URL: the endpoint is named by its scheme and host only.", "",
                   "| File | What it holds |", "|---|---|",
                   "| summary/summary.md, .csv, .json | one line for each scenario: class, expected and observed decision and deny code, result, evidence |",
                   "| screens/ | one screenshot for each step that has a screen, named by scenario |",

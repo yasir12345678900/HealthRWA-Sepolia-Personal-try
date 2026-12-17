@@ -12,7 +12,10 @@ registrar, without the granted request of CS-05, which needs the built circuit):
     consent, each with the count unchanged at 1 of 2 (D21);
   - S5-08, S5-09 and S5-10 are transactions of the Refusals account, mined with status 0, their hashes kept (D20);
   - every token is checked right after its mint with tools/verify_poc.verify_token (D25), every mint has its submit and
-    confirm times (D27), and the gas of the run's own mints is measured from its sequence file at depths 16 and 8 (D28).
+    confirm times (D27), and the gas of the run's own mints is measured from its sequence file at depths 16 and 8 (D28);
+  - a token is never checked at its mint without its receipt compared with its ONCHAIN_MINT row: a receipt that cannot
+    be read fails the token and the closing check of the mints;
+  - a refused transaction is sent only after the contract reverted the same call, and never twice.
 And that the run itself (not a rehearsal) never lets a test wallet sign for a MetaMask account: such a step is made by
 hand, and the tool waits for the application to record it.
 
@@ -491,3 +494,105 @@ def test_closing_runs_the_verification_with_its_json_in_the_evidence_and_no_key(
     assert tool.end_of_run(run, counts, 1, closing=True, say=said.append) == 1
     assert "FAILED: every token was checked at its mint: failed: K22" in said
     assert any(line.startswith("This was a rehearsal on a local test chain") for line in said)
+
+
+def test_a_token_is_never_checked_at_its_mint_without_its_receipt(rehearsal, monkeypatch):
+    """Decision D25 and K_token_not_in_E: the check of a token at its mint compares the mint receipt with its
+    ONCHAIN_MINT row. A receipt that the node gives after a few attempts is read and the check runs with it; a row that
+    names no transaction (a row written from the chain after ONCHAIN_LOOKUP FOUND) or a receipt that cannot be read is a
+    failed check of the token, never a check from the record alone, and the closing check of the mints then fails."""
+    r, run, out = rehearsal, rehearsal.run, rehearsal.out
+    monkeypatch.setattr(r.tool, "RECEIPT_WAITS", (0, 0, 0))
+    run.state["stages"]["1"] = {"started": "rehearsal"}
+    run.issue_credentials()
+    _part(r, "S5-01", "creation and the first approval")
+    _part(r, "S5-12", "")
+    _part(r, "S5-01", "the mint and the token")
+    cid = run.cid("K22")
+    row = run.rows(cid, "ONCHAIN_MINT", "SUCCESS")[-1]
+    assert run.state["mints"][cid]["verified"] is True and run.state["mints"][cid]["receipt_read"] is True
+    eth = run.w3.eth
+    real = eth.get_transaction_receipt
+    asked = []
+
+    def late(tx_hash):                                                 # a node that answers at the third attempt
+        asked.append(tx_hash)
+        if len(asked) < 3:
+            raise RuntimeError("the node did not answer")
+        return real(tx_hash)
+    monkeypatch.setattr(eth, "get_transaction_receipt", late)
+    del run.state["mints"][cid]
+    known = run.mint_done("K22", cid, row)
+    assert len(asked) == 3 and known["verified"] is True and known["receipt_read"] is True and known["gas_used"] > 0
+    # a row that names no transaction: the mint is not compared with its row, and the token fails its check
+    found = dict(row, tx_hash=None, block_number=row["block_number"] + 999, metadata=dict(row["metadata"], reconciled_from_chain=True))
+    assert run.mint_receipt(found) == (None, "the ONCHAIN_MINT row names no transaction (a row written from the chain "
+                                             "after ONCHAIN_LOOKUP FOUND)")
+    known = run.mint_done("K22", cid, found)
+    assert known["verified"] is False and known["receipt_read"] is False
+    # a receipt that the node never gives: the same
+    monkeypatch.setattr(eth, "get_transaction_receipt", lambda tx_hash: (_ for _ in ()).throw(RuntimeError("the node did not answer")))
+    del run.state["mints"][cid]
+    known = run.mint_done("K22", cid, row)
+    assert known["verified"] is False and known["gas_used"] is None
+    assert known["receipt_not_read_because"] == f"the receipt of {row['tx_hash']} could not be read in 3 attempts (the node did not answer)"
+    text = (out / "verification" / "tokens" / f"{known['file']}.txt").read_text()
+    summary = _json(out / "verification" / "tokens" / f"{known['file']}.json")
+    assert f"  [XX] Consent {cid}: the receipt of the ONCHAIN_MINT row could not be read: " in text
+    assert "c recomputed" not in text and "[OK]" not in text and text.rstrip().endswith("RESULT: SOME CHECKS FAILED")
+    assert summary["passed"] is False and summary["token"]["status"] == "FAILED" and summary["token"]["recomputed"] is None
+    assert summary["token"]["mint"] == {"tx_hash": row["tx_hash"], "found": False, "to": None, "block": None, "status": None,
+                                        "ledger_block": row["block_number"], "ok": False}
+    assert [m["verified"] for m in _json(out / "chain" / "mints.json")] == [False]
+    assert run.state["observed"]["S5-01"]["checks"][
+        "the token of K22 passes the check at its mint (c recomputed from the opening held in E)"] is False
+    # the closing check of the mints fails, and names the token
+    monkeypatch.setattr(eth, "get_transaction_receipt", real)
+    receipts = run.export_chain(run.export_ledger())
+    run.state["closing_checks"] = {}
+    run.check_mints(receipts)
+    check = run.state["closing_checks"]["every token was checked at its mint"]
+    assert check["passed"] is False and "failed: K22 (the receipt of its mint was not read)" in check["detail"]
+
+
+def test_a_refused_transaction_is_sent_after_a_revert_only_and_never_twice(rehearsal, monkeypatch):
+    """Decision D20: a transaction of the Refusals account is sent only when the contract reverted the same call, and
+    it is kept with its hash before it goes to the node, so that an attempt that breaks off between the send and the
+    receipt never makes a second one: the next attempt sends the same signed transaction and reads its receipt."""
+    run, w3 = rehearsal.run, rehearsal.chain.w3
+    run.current = "S5-08"
+    account = run.refusals
+    function = run.token.contract.functions.mintConsent(account.address, 4242)
+    first = w3.eth.get_transaction_count(account.address)
+
+    class Unanswered:                                                  # a call that fails for another cause than a revert
+        fn_name, address = "mintConsent", function.address
+
+        def call(self, *args, **kwargs):
+            raise ConnectionError("the node did not answer")
+    with pytest.raises(RuntimeError, match="did not answer with a revert, and nothing was sent"):
+        run.refused("mintConsent by the Refusals account", Unanswered())
+    assert run.state["refusals"] == [] and w3.eth.get_transaction_count(account.address) == first
+    # the connection is lost as the transaction goes to the node: it is kept with its hash all the same
+    send = w3.eth.send_raw_transaction
+    monkeypatch.setattr(w3.eth, "send_raw_transaction", lambda raw: (_ for _ in ()).throw(ConnectionError("the connection was lost")))
+    with pytest.raises(ConnectionError):
+        run.refused("mintConsent by the Refusals account", function)
+    (kept,) = run.state["refusals"]
+    assert (kept["sent"], kept["status"], kept["nonce"], kept["call_refused"]) == (True, None, first, True)
+    assert kept["tx_hash"].startswith("0x") and run.refusal_outcome(kept) == "SENT, ITS RECEIPT NOT READ"
+    signed = kept["signed_transaction"]
+    assert w3.eth.get_transaction_count(account.address) == first
+    # the next attempt sends the same signed transaction, not another one
+    monkeypatch.setattr(w3.eth, "send_raw_transaction", send)
+    entry = run.refused("mintConsent by the Refusals account", function)
+    assert entry is kept and entry["status"] == 0 and "signed_transaction" not in entry and run.refusal_outcome(entry) == "REFUSED"
+    assert w3.eth.get_transaction_count(account.address) == first + 1
+    receipt = w3.eth.get_transaction_receipt(entry["tx_hash"])
+    assert receipt["status"] == 0 and entry["reason"] == entry["reason_at_block"] == "Ownable: caller is not the owner"
+    # an attempt that broke off after the node had taken it: the node holds it already, and nothing new is sent
+    entry.update(status=None, signed_transaction=signed)
+    again = run.refused("mintConsent by the Refusals account", function)
+    assert again is kept and again["status"] == 0 and w3.eth.get_transaction_count(account.address) == first + 1
+    assert len(run.state["refusals"]) == 1 and _json(rehearsal.out / "chain" / "refusals.json")[0]["tx_hash"] == entry["tx_hash"]
+    assert "signed_transaction" not in _json(rehearsal.out / "chain" / "refusals.json")[0]
