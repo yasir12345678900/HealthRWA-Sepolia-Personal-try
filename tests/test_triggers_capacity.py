@@ -3,8 +3,10 @@ Algorithm 6.3), and the passing of authority at eighteen in the case study of La
 Triggers: a trigger holds the consent back until a credentialed clinician attests the event with a signature that is
 bound to the consent, the patient, the event and the chain. Capacity transition: at majority the consent is re-issued
 with the patient as its sole guardian and a threshold of one, signed by the patient, which on chain is a mint and a
-revocation. Every test runs offline at fixed times with the demonstration keys of the test harness. The chain is
-replaced by callables, and one test runs them against the ConsentSBTv3 bytecode on the in-memory chain."""
+revocation; the copy of the old consent and its keys are destroyed at once, and the re-issued consent is sealed from the
+source record as a new snapshot (decision D15). Every test runs offline at fixed times with the demonstration keys of the
+test harness. The chain is replaced by callables, and one test runs them against the ConsentSBTv3 bytecode on the
+in-memory chain."""
 import copy, json, os, uuid
 import pytest
 from datetime import date, datetime, timedelta
@@ -16,7 +18,10 @@ from services import capacity_service as cap
 from services import identity_service as ids
 from services import trigger_service as trg
 from services.access_service import evaluate_allow, guardian_approvals
+from services.data_vault import DataVault
 from services.identity_service import issue_credential, sign_consent, verify_signature, verify_vc
+from services.key_store import KeyDestroyedError, KeyStore
+from services.release_service import release
 
 NOW = datetime(2026, 11, 11, 12, 0, 0)                     # the consent is given, Layan is sixteen
 START, EXPIRY = "2026-11-01T00:00:00", "2029-12-31T23:59:59"
@@ -29,6 +34,10 @@ EVENT = "loss-of-capacity"
 TRIGGER_KEYS = {"id", "kind", "event", "attester_role", "satisfied", "attestation_id"}
 TRANSITION_KEYS = {"id", "kind", "due", "done"}
 ATTESTATION_KEYS = {"id", "event", "attester_did", "signed_at", "signature"}
+# The source record of the treating institution, from which a consent-bound copy is sealed. It is never changed.
+RECORD = {"Observation": [{"code": "8302-2", "description": "Body Height", "value": 167.7, "units": "cm"}],
+          "Medication": [{"description": "Amoxicillin 250 MG Oral Capsule"}],
+          "Condition": [{"description": "Childhood asthma"}], "Procedure": [{"description": "Spirometry"}]}
 
 
 def approve(c, did):
@@ -68,6 +77,27 @@ def rows(consent_id, action=None):
 def stored(consent_id):
     from database import consent_db
     return consent_db.get(consent_id)
+
+
+def source(patient_did, scope):
+    """The source record as the release and the vault read it: the records of the modules asked for."""
+    return {m: copy.deepcopy(RECORD[m]) for m in scope if m in RECORD}
+
+
+def request(c, now, vault, scope=("Observation", "Medication")):
+    """A request of Dr Mitchell through Algorithm 6.5 with a proof the verifier accepts. No source is given, so the
+    release opens the copy the vault holds for the consent, or releases nothing."""
+    return release(c, DR_MITCHELL, list(scope), "Treatment", "AU", proof={"mode": "groth16"},
+                   verify_proof=lambda proof: True, now=now, vault=vault, verify_sig=verify_signature, verify_did=verify_vc)
+
+
+def opens(keys, consent_id, blob):
+    """True when the key store opens a sealed blob kept from the vault (a backup holds the ciphertext, never a key)."""
+    try:
+        keys.decrypt(consent_id, blob["module"], bytes.fromhex(blob["nonce"]), bytes.fromhex(blob["ciphertext"]))
+        return True
+    except KeyDestroyedError:
+        return False
 
 
 class Chain:
@@ -365,13 +395,21 @@ def test_transition_is_scheduled_for_a_minor_patient_only():
     assert len(rows(c.consent_id, "SCHEDULE_TRANSITION")) == 1
     at_21 = consent(patient_birth_date=BORN, majority_age=21)
     assert cap.schedule_majority_transition(at_21, now=NOW)["due"] == "2031-03-14T00:00:00"
-    # no transition: no date of birth, an adult patient, a patient who is the sole guardian already
-    for c in (consent(), consent(patient_birth_date="2000-01-01"), consent(patient_birth_date="2008-11-11"),
-              consent(patient_birth_date=BORN, guardian_dids=[LAYAN], threshold=1)):
+    # no transition: an adult patient, a patient who is the sole guardian already (with or without a date of birth)
+    for c in (consent(patient_birth_date="2000-01-01"), consent(patient_birth_date="2008-11-11"),
+              consent(patient_birth_date=BORN, guardian_dids=[LAYAN], threshold=1),
+              consent(guardian_dids=[LAYAN], threshold=1)):
         assert cap.schedule_majority_transition(c, now=NOW) is None and c.transitions == []
         assert rows(c.consent_id, "SCHEDULE_TRANSITION") == []
     with pytest.raises(ValueError):
         cap.schedule_majority_transition(consent(patient_birth_date="March 2010"), now=NOW)
+    # A consent whose guardian set is not the patient alone is never left without a date of birth, so its guardians
+    # cannot keep their authority for ever (Chapter 6 point 11(b), decision D7): the date comes from the guardians'
+    # credentials, and without it the consent is not created (consent_service.birth_date_from_credentials).
+    from services.consent_service import birth_date_from_credentials
+    without = issue_credential(FATHER, "guardian", guardian_of=[LAYAN])
+    with pytest.raises(ValueError, match="no guardian credential gives the date of birth of this patient"):
+        birth_date_from_credentials(LAYAN, [FATHER, MOTHER], _guardian_claims(without))
 
 
 def test_consent_is_suspended_from_the_day_of_majority():
@@ -688,6 +726,130 @@ def test_failed_revocation_leaves_the_old_consent_retired_and_is_submitted_again
     old2 = minor()
     r = cap.execute_transition(old2, chain.mint, lambda c: {"status": 0, "tx_hash": "0x" + "dd" * 32}, now=BIRTHDAY)
     assert r["status"] == "REVOKE-PENDING" and old2.revoked is True and old2.transitions[0]["done"] is False
+
+
+def test_old_copy_and_its_keys_are_destroyed_at_the_transition_and_the_reissue_is_sealed_from_the_source():
+    """Chapter 6 point 11(c), decision D15: at the transition the copy of the old consent and its keys are destroyed at
+    once, before the revoke of its token is submitted, and the destruction is recorded in the CAPACITY_TRANSITION row.
+    The re-issued consent is sealed from the source record as a new snapshot, under keys of its own. After the
+    transition the old consent has no copy and no key, a ciphertext of it kept before does not open, and the next
+    request on the re-issued consent is granted from its own copy."""
+    keys, chain = KeyStore(), Chain()
+    vault = DataVault(keys)
+    old = minor()
+    vault.seal_from_source(old, source)                                 # the copy sealed when the consent was issued
+    kept = vault.export_copy(old.consent_id)                            # its ciphertext as a backup holds it
+    old_keys = keys.key_ids(old.consent_id)
+    assert len(kept) == 4 and request(old, NOW, vault)["outcome"] == "GRANTED"       # at sixteen, under her parents
+    assert all(opens(keys, old.consent_id, blob) for blob in kept.values())          # before: the key alone opens it
+    at_revoke = []
+
+    def revoke(c):                                                      # what the vault holds when the revoke is sent
+        at_revoke.append((vault.has_copy(c.consent_id), keys.has_key(c.consent_id), keys.is_destroyed(c.consent_id)))
+        return chain.revoke(c)
+    before = len(rows(old.consent_id))
+    r = cap.execute_transition(old, chain.mint, revoke, now=BIRTHDAY, source=source, vault=vault)
+    new = r["successor"]
+    assert r["status"] == "COMPLETED" and chain.calls == [("mint", new.consent_id), ("revoke", "SBT-1")]
+    assert at_revoke == [(False, False, True)]                         # destroyed at once, before the revoke on chain
+    # the old consent has no copy and no key
+    assert not vault.has_copy(old.consent_id) and not keys.has_key(old.consent_id) and keys.key_ids(old.consent_id) == {}
+    assert keys.is_destroyed(old.consent_id)
+    assert keys.destruction_record(old.consent_id)["key_ids"] == [old_keys[mod] for mod in sorted(old_keys)]
+    # a ciphertext of it kept before does not open, read from the backup or put back into the vault
+    assert not any(opens(keys, old.consent_id, blob) for blob in kept.values())
+    # the destruction is recorded in the CAPACITY_TRANSITION row, and the transition writes no other row
+    assert [(e["action"], e["result"]) for e in rows(old.consent_id)[before:]] == [
+        ("ONCHAIN_REVOKE", "SUCCESS"), ("CAPACITY_TRANSITION", "SUCCESS")]
+    m = rows(old.consent_id, "CAPACITY_TRANSITION")[-1]["metadata"]
+    assert m["shredded"] == {"consent_id": old.consent_id, "modules_deleted": sorted(old.scope), "copies_remaining": 0,
+                             "keys_destroyed": 4, "key_ids": [old_keys[mod] for mod in sorted(old_keys)],
+                             "keys_remaining": 0, "destroyed_at": BIRTHDAY.isoformat(), "shredded": True}
+    assert r["shredded"] == m["shredded"]
+    # the re-issued consent is sealed from the source record as a new snapshot, under keys of its own
+    assert r["sealed"]["consent_id"] == new.consent_id and r["sealed"]["modules"] == new.scope
+    assert r["sealed"]["sealed_at"] == BIRTHDAY.isoformat() and m["successor_sealed"] == r["sealed"]
+    assert vault.modules(new.consent_id) == sorted(new.scope) and keys.key_ids(new.consent_id) == r["sealed"]["key_ids"]
+    assert set(keys.key_ids(new.consent_id).values()).isdisjoint(old_keys.values())
+    # the next request on the re-issued consent is granted from the copy sealed at the transition
+    got = request(new, NEXT_DAY, vault)
+    assert got["outcome"] == "GRANTED" and got["data"] == source(LAYAN, ["Observation", "Medication"])
+    assert rows(new.consent_id, "DATA_ACCESS")[-1]["metadata"]["key_references"] == {
+        mod: r["sealed"]["key_ids"][mod] for mod in ("Observation", "Medication")}
+    # the old consent releases nothing, even with its ciphertext put back into the vault
+    vault.import_copy(kept)
+    with pytest.raises(KeyDestroyedError):
+        vault.open(old.consent_id, ["Observation"])
+    denied = request(old, NEXT_DAY, vault)
+    assert denied["outcome"] == "DENIED" and denied["deny_code"] == "REVOKED" and denied["data"] == {}
+
+
+class _KeyStoreDown(KeyStore):
+    """A key store that cannot destroy keys while `down` is set."""
+    down = True
+
+    def destroy(self, consent_id, now=None):
+        if self.down:
+            raise OSError("the key store does not answer")
+        return super().destroy(consent_id, now=now)
+
+
+class _CopiesDown(DataVault):
+    """A store of the copies that cannot delete a copy while `down` is set."""
+    down = True
+
+    def delete(self, consent_id, now=None):
+        if self.down:
+            raise OSError("the store of the copies does not answer")
+        return super().delete(consent_id, now=now)
+
+
+@pytest.mark.parametrize("broken", ["keys", "copies"])
+def test_destruction_that_fails_at_the_transition_submits_no_revoke_and_is_made_again_by_the_next_call(broken):
+    """Decision D15 with a store that fails: the old consent is retired and gives no access, the transition stays open
+    (REVOKE-PENDING, SHRED-FAILED) and the revoke of its token is not submitted. The keys are destroyed before the copy
+    is deleted, each on its own, so a copy that cannot be deleted is left without a key. The next call destroys what is
+    left, then submits the revoke and closes the transition."""
+    keys = _KeyStoreDown() if broken == "keys" else KeyStore()
+    vault = _CopiesDown(keys) if broken == "copies" else DataVault(keys)
+    old, chain = minor(), Chain()
+    vault.seal_from_source(old, source)
+    kept = vault.export_copy(old.consent_id)
+    r = cap.execute_transition(old, chain.mint, chain.revoke, now=BIRTHDAY, source=source, vault=vault)
+    new = r["successor"]
+    assert r["status"] == "REVOKE-PENDING" and r["reason"] == "SHRED-FAILED" and "does not answer" in r["error"]
+    assert chain.calls == [("mint", new.consent_id)]                    # the revoke waits for the destruction
+    assert r["shredded"]["shredded"] is False and r["sealed"]["modules"] == new.scope
+    if broken == "keys":                                               # the copy is deleted, its keys are still held
+        assert not vault.has_copy(old.consent_id) and keys.has_key(old.consent_id)
+    else:                                                              # the keys are destroyed: the copy opens for nobody
+        assert vault.has_copy(old.consent_id) and not keys.has_key(old.consent_id)
+        assert not any(opens(keys, old.consent_id, blob) for blob in kept.values())
+    assert [(e["action"], e["result"]) for e in rows(old.consent_id)][-1:] == [("CAPACITY_TRANSITION", "REVOKE-PENDING")]
+    m = rows(old.consent_id, "CAPACITY_TRANSITION")[-1]["metadata"]
+    assert m["reason"] == "SHRED-FAILED" and m["shredded"] == r["shredded"] and rows(old.consent_id, "ONCHAIN_REVOKE") == []
+    # the old consent is retired and gives no access; the re-issued consent is in force and has its own copy
+    assert old.revoked is True and old.successor_id == new.consent_id and old.transitions[0]["done"] is False
+    assert request(old, NEXT_DAY, vault)["deny_code"] == "REVOKED" and request(new, NEXT_DAY, vault)["outcome"] == "GRANTED"
+    assert cap.outcome_words(r) == ("The consent is re-issued and the old consent gives no access any more. The deletion "
+                                    "of its copy and the destruction of its keys failed, so the revocation of its token "
+                                    "on chain was not submitted: click again to finish both.")
+    # a call while the store still fails changes nothing more and submits nothing
+    assert cap.execute_transition(old, chain.mint, chain.revoke, now=NEXT_DAY, vault=vault)["reason"] == "SHRED-FAILED"
+    assert chain.calls == [("mint", new.consent_id)]
+    # the store answers again: the next call destroys what is left, submits the revoke and closes the transition
+    keys.down = vault.down = False
+    r = cap.execute_transition(old, chain.mint, chain.revoke, now=NEXT_DAY, vault=vault)
+    assert r["status"] == "COMPLETED" and r["successor_id"] == new.consent_id and r["sealed"] is None
+    assert chain.calls == [("mint", new.consent_id), ("revoke", "SBT-1")] and old.transitions[0]["done"] is True
+    assert not vault.has_copy(old.consent_id) and not keys.has_key(old.consent_id) and r["shredded"]["shredded"] is True
+    assert r["shredded"]["keys_destroyed"] == (4 if broken == "keys" else 0)
+    assert r["shredded"]["modules_deleted"] == ([] if broken == "keys" else sorted(old.scope))
+    assert len(r["shredded"]["key_ids"]) == 4 and not any(opens(keys, old.consent_id, blob) for blob in kept.values())
+    assert [(e["action"], e["result"]) for e in rows(old.consent_id)][-2:] == [
+        ("ONCHAIN_REVOKE", "SUCCESS"), ("CAPACITY_TRANSITION", "SUCCESS")]
+    assert rows(old.consent_id, "CAPACITY_TRANSITION")[-1]["metadata"]["shredded"] == r["shredded"]
+    assert len(rows(new.consent_id, "ONCHAIN_MINT")) == 1               # nothing is minted a second time
 
 
 def test_consent_that_was_never_minted_is_reissued_without_a_revocation():

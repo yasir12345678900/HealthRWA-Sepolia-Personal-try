@@ -73,7 +73,8 @@ The three limits of the claim, in the words of Section 6.2.4:
 #      REVOCATION_COMPLETION record is written.
 # A consent that was re-issued at a capacity transition is one consent to the patient. Steps 2, 4 and 5 therefore
 # cover the consents that the revoked consent replaced as well: their copies and keys, their openings and links, and
-# the requesters who received data under them.
+# the requesters who received data under them. The transition destroyed the copy and the keys of the consent it retired
+# already (decision D15), so step 2 finds none of them left and destroys nothing twice.
 # A failed on-chain revoke does not stop the withdrawal. The keys were destroyed before it was submitted, the copy is
 # deleted, the opening is deleted, the recipients are notified and the failure is recorded before the first retry.
 # Only the link to the token is kept, because the token is still needed to revoke it on chain. A process that stops
@@ -351,7 +352,8 @@ def crypto_shred(consent_id, vault=None, now=None):
     copy. The keys are destroyed first (decision D13), so a copy that cannot be deleted is left without a key. Returns
     the evidence of both, with the number of copies and keys that remain, which is zero. A failure of the key store or
     of the store of the copies is raised once both were tried, the failure of the key store first. The capacity
-    transition calls it for the consent it retires. It sends no notice."""
+    transition calls it for the consent it retires, at once and before the revoke of its token is submitted (decision
+    D15, capacity_service.execute_transition). It sends no notice."""
     evidence, failures = _shred(consent_id, vault if vault is not None else data_vault.default_vault(), now)
     if failures:
         raise failures[0]

@@ -2,7 +2,7 @@
 Consent-Bound Data Vault for HALAH
 History Access Link for Authorised Healthcare Version 1
 Authors: Charles, Yasir, Daniel, Kejia, Yasmin, Farookh
-Date: 2026-11-11
+Date: 2026-11-11, 2026-12-17
 '''
 # The consent-bound encrypted copy of the Enforcement Module (thesis Sections 6.2.4 and 6.4.2).
 #
@@ -13,7 +13,8 @@ Date: 2026-11-11
 # - seal() accepts only modules of the consent scope, so no copy and no key exist for a module outside it.
 # - open() is the decryption step of Algorithm 6.5. It asks the key store to decrypt the modules it is given and
 #   no other module. The release service calls it after ALLOW and a verified proof.
-# - delete() removes the copy of a consent. Revocation (Algorithm 6.4) calls it and destroys the keys.
+# - delete() removes the copy of a consent. Revocation (Algorithm 6.4) calls it and destroys the keys, and so does the
+#   capacity transition for the consent it retires (Algorithm 6.3, decision D15).
 # - export_copy() gives the ciphertext as a backup or a replica would hold it, and import_copy() puts such a copy
 #   back. After the keys are destroyed a copy that was kept or put back cannot be opened.
 #

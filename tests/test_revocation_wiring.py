@@ -942,8 +942,13 @@ def test_older_contract_mode_keeps_the_revoke_of_consentsbtv3(app_test, monkeypa
 def test_take_over_in_demo_mode_reissues_a_committed_consent_signed_by_the_patient_over_its_commitment(app_test, patients):
     from database import consent_db
     from services import commitment_service, identity_service as ids
+    from services import data_vault
+    from services.key_store import KeyDestroyedError
     patient = patients[9]
     c = _consent(patient, scope=["Observation", "Medication"], majority_in=-1)
+    vault = data_vault.default_vault()
+    vault.seal_from_source(c, _source)                                # the copy sealed when the consent was issued
+    kept, old_keys = vault.export_copy(c.consent_id), vault.key_store.key_ids(c.consent_id)
     at = _patient_screen(app_test, patient)
     assert any(m.value == "**SUSPENDED**" for m in at.markdown)
     assert any(x.value == f"`{c.consent_id[:8]}...`: the patient has reached the age of majority. "
@@ -961,6 +966,16 @@ def test_take_over_in_demo_mode_reissues_a_committed_consent_signed_by_the_patie
     assert (check["metadata"]["lifecycle"]["target"], check["metadata"]["lifecycle"]["VALID"], check["result"]) == ("REVOKED", True, "SUSPENDED")
     assert check["metadata"]["requested_by"] == patient and transition["result"] == "SUCCESS"
     assert old.revoked and old.revoked_by == "CAPACITY_TRANSITION"
+    # decision D15: the copy of the old consent and its keys were destroyed at the take-over, and the row records it;
+    # the re-issued consent was sealed from the source record of the application, under keys of its own
+    assert not vault.has_copy(c.consent_id) and not vault.key_store.has_key(c.consent_id)
+    assert transition["metadata"]["shredded"]["shredded"] is True and transition["metadata"]["shredded"]["keys_destroyed"] == 2
+    assert transition["metadata"]["shredded"]["key_ids"] == [old_keys[m] for m in sorted(old_keys)]
+    blob = kept["Observation"]
+    with pytest.raises(KeyDestroyedError):                            # the ciphertext kept before does not open
+        vault.key_store.decrypt(c.consent_id, "Observation", bytes.fromhex(blob["nonce"]), bytes.fromhex(blob["ciphertext"]))
+    assert vault.modules(old.successor_id) == ["Medication", "Observation"]
+    assert transition["metadata"]["successor_sealed"]["modules"] == ["Observation", "Medication"]
     # the re-issued consent: the patient alone, threshold one, committed and signed over the commitment
     assert (new.guardian_dids, new.threshold, new.signatures, new.predecessor_id) == ([patient], 1, [patient], c.consent_id)
     assert new.commitment and commitment_service.verify_opening(new.commitment, new.commitment_opening)

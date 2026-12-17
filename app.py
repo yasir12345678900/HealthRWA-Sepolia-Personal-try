@@ -299,10 +299,11 @@ def _take_over(_c, _patient, _t, _successor=None, _signature=None):
     transition to REVOKED, checked and recorded first (Algorithm 6.2, lines 16 to 20). The re-issued consent has the
     patient as its sole guardian and a threshold of one. `_successor` is that consent as _prepared_successor gave it,
     committed like every consent, and `_signature` the patient's signature over its commitment, made in her wallet:
-    it is verified against the wallet address registered for the patient, and nothing is signed here. With
-    ConsentSBTv4 configured the new consent is minted on chain and the old token is revoked on chain. A consent contract
-    that is configured and cannot be used refuses the take-over with the reason: the re-issued consent is not given a
-    token of the local ledger in place of its mint."""
+    it is verified against the wallet address registered for the patient, and nothing is signed here. The re-issued
+    consent is sealed from the source record, and the copy of the old consent and its keys are destroyed before its
+    token is revoked (decision D15). With ConsentSBTv4 configured the new consent is minted on chain and the old token
+    is revoked on chain. A consent contract that is configured and cannot be used refuses the take-over with the reason:
+    the re-issued consent is not given a token of the local ledger in place of its mint."""
     _problem = bc.configuration_problem()
     if _problem:
         return {"status": capacity_service.REFUSED, "reason": _CHAIN_NOT_USABLE, "error": _problem}
@@ -324,7 +325,9 @@ def _take_over(_c, _patient, _t, _successor=None, _signature=None):
         return {"token_id": _old.token_id, "status": 1} if _how == revocation_service.NO_CHAIN else _how(_old)
 
     # The signature is always passed, so the service never signs in the patient's place: a missing one is refused.
-    _prepared = {"signature": _signature or ""}
+    # Decision D15: the re-issued consent is sealed from the source record as a new snapshot, and the copy of the old
+    # consent and its keys are destroyed at once (the vault of the Controller).
+    _prepared = {"signature": _signature or "", "source": repo.query_patient}
     if not getattr(_c, "successor_id", None) and _successor is not None:
         _prepared.update(successor=_successor, verify_sig=identity_service.approval_verifier(_successor))
     if bc.v4_enabled():
