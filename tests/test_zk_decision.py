@@ -707,27 +707,17 @@ def test_proof_survives_later_mints_through_the_recent_roots(proved):
     assert not later.is_known_root(root)                                 # the ninth mint retires it
 
 
-def test_exported_solidity_verifier_accepts_the_proof_on_the_in_memory_chain(proved):
-    """contracts/HalahDecisionVerifier.sol, compiled with solc and deployed on the in-memory chain, accepts the
-    proof of the valid request and rejects it for a changed public input."""
+def test_exported_solidity_verifier_accepts_the_proof_on_the_in_memory_chain(proved, tmp_path):
+    """The Groth16 verifier that snarkjs exports from the key of zk/build, compiled with solc 0.8.24 as
+    blockchain/abi/HalahDecisionVerifier.json is (tests/generated_verifier.py, in a temporary folder) and deployed on the
+    in-memory chain, accepts the proof of the valid request and rejects it for a changed public input. The committed
+    contracts/HalahDecisionVerifier.sol carries the key of the setup ceremony and is neither used nor written here, so the
+    test runs with whatever key zk/build holds; tests/test_contract_v4_groth16.py checks that the two differ in the key
+    only (decision D26)."""
     zd, _, _, _, proof = proved
-    source = os.path.join(ROOT, "contracts", "HalahDecisionVerifier.sol")
-    if not os.path.exists(os.path.join(ZK, "node_modules", "solc", "package.json")) or not os.path.exists(source):
-        pytest.skip("solc or the exported verifier is not present")
     pytest.importorskip("eth_tester")
-    with open(os.path.join(ZK, "build", "halah_decision_verification_key.json")) as f:
-        key = json.load(f)
-    with open(source) as f:
-        text = f.read()
-    if key["vk_alpha_1"][0] not in text or key["IC"][7][0] not in text:
-        pytest.skip("the verifier contract was exported from another setup: run zk/build_decision.sh")
-    script = ('const solc=require("solc"),fs=require("fs");const out=JSON.parse(solc.compile(JSON.stringify({language:"Solidity",'
-              'sources:{"V.sol":{content:fs.readFileSync(process.argv[1],"utf8")}},settings:{optimizer:{enabled:true,runs:200},'
-              'outputSelection:{"*":{"*":["abi","evm.bytecode.object"]}}}})));const c=out.contracts["V.sol"].Groth16Verifier;'
-              'console.log(JSON.stringify({abi:c.abi,bytecode:"0x"+c.evm.bytecode.object}))')
-    r = subprocess.run(["node", "-e", script, source], capture_output=True, text=True, cwd=ZK, timeout=300)
-    assert r.returncode == 0, r.stderr
-    artefact = json.loads(r.stdout)
+    from generated_verifier import generate
+    artefact = generate(tmp_path)
     from web3 import Web3
     from web3.providers.eth_tester import EthereumTesterProvider
     w3 = Web3(EthereumTesterProvider())

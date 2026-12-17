@@ -4,6 +4,8 @@ The artefacts in blockchain/abi/ are built by tools/compile_v4.js (solc 0.8.24).
 values and tree roots that the same script computed OFF CHAIN with circomlibjs, so the tests compare the roots of the
 contract with an off-chain computation without needing Node. The Groth16 verifier of the decision circuit is replaced by
 MockDecisionVerifier, which proves nothing: these tests cover the token and the checks of the wrapper, not the proof.
+The wrapper with real proofs, on the Groth16 verifier generated from the key of zk/build, is tested in
+tests/test_contract_v4_groth16.py (decision D26).
 
 Scenario numbers follow the thesis: A11 is a mint or revoke by a non-owner or a token transfer, A9 a tampered proof or
 public signal. A transaction that must be refused is checked twice: the call reverts with the stated reason, and the same
