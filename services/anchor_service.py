@@ -3,7 +3,9 @@ ledger itself. reconcile(): back-fills a consent that was minted on-chain but ne
 anchor_again(): a mint submitted again ("Anchor now"), after a lookup of the commitment on chain.
 2026-12-12 (decision D9): in on-chain mode a consent becomes ACTIVE when the receipt of its mint is confirmed
 (state_service.token_confirmed). A raised, reverted or missing receipt is recorded FAILED with its reason, the
-job is marked failed, and the record keeps the local identifier, so the consent stays PENDING_TOKEN."""
+job is marked failed, and the record keeps the local identifier, so the consent stays PENDING_TOKEN.
+2026-12-17 (decision D13): the token of a consent revoked while its mint was under way is revoked by the job, retried
+until it confirms, with the chain read before each retry."""
 import logging, os, threading
 from services import blockchain_service as bc
 from services.safe_text import redact      # the text of an error of the chain is kept and logged without the RPC endpoint
@@ -67,12 +69,15 @@ def anchor_async(consent, audit_db, consent_db):
 def _revoke_if_withdrawn(consent):
     """A consent that was revoked while its mint was under way (Algorithm 6.4): the token that the mint issued is
     revoked on chain at once, the link to it is deleted from the record, and the outcome is recorded in the ledger
-    as a REVOCATION_COMPLETION record. The time is the time of the chain."""
+    as a REVOCATION_COMPLETION record. The time is the time of the chain. The keys were destroyed by the revocation
+    already. The revoke is retried in this job until it confirms, with the chain read before each retry (decision
+    D13); a job that stops before it leaves the step pending for Complete Revocation."""
     if not getattr(consent, "revoked", False) or not bc.has_chain_token(consent): return
     try:
         from services import revocation_service
         t = bc.chain_time()
-        revocation_service.complete_revocation(consent, onchain_revoke=bc.revoke_onchain, now=t["time"], time_label=t["source"])
+        revocation_service.complete_revocation(consent, onchain_revoke=bc.revoke_onchain, now=t["time"], time_label=t["source"],
+                                               onchain_read=bc.revocation_on_chain)
     except Exception as e:
         log.warning("the revocation of %s could not be completed after its mint: %s", consent.consent_id, redact(e))
 

@@ -25,12 +25,18 @@ Date: 2026-11-11, 2026-11-17, 2026-12-12, 2026-12-17
 # sealed copy of it and the key store holds no key for it. A revoked consent cannot release anything even if its
 # record were changed back, because its keys are destroyed. This is the data side of the invariant that no
 # REVOKED or EXPIRED consent re-enters ACTIVE.
+#
+# The decision is taken before the proof is made and verified, which takes seconds. A revocation can land in between
+# (Chapter 6 point 14). The revocation destroys the keys before it submits the on-chain revoke (decision D13), so until
+# that revoke confirms the verifier contract may still accept a proof, but no data are released: the consent record is
+# read again from the consent store immediately before the vault is opened, and a consent revoked since the decision
+# is refused with REVOKED. A record that cannot be read again is refused as well (fail closed).
 import hashlib
 import inspect
 import json
 from datetime import datetime
 
-from database import audit_db
+from database import audit_db, consent_db
 from models.access import AccessRequest
 from services import access_service, data_vault, key_store, safe_text
 from services.state_service import lifecycle_state
@@ -206,16 +212,39 @@ def section_codes(codes):
     return [code for code in (codes or []) if not TABLE_CODES or code in TABLE_CODES]
 
 
-def failed_checks(matrix, proof_failed=False, copy_failed=False):
-    """What failed in one request, by name: the predicates of the decision rule that are false, "proof" when no
-    proof was presented or it did not verify, and "copy" when the consent-bound copy could not be opened."""
-    failed = [name for name in ("VI", "VA", "VP", "VT", "VL") if matrix.get(name) is not True]
+def failed_checks(matrix, proof_failed=False, copy_failed=False, lifecycle_failed=False):
+    """What failed in one request, by name: the predicates of the decision rule that are false, VL as well when the
+    record read again before the release is revoked (lifecycle_failed), "proof" when no proof was presented or it did
+    not verify, and "copy" when the consent-bound copy could not be opened."""
+    failed = [name for name in ("VI", "VA", "VP", "VT", "VL")
+              if matrix.get(name) is not True or (name == "VL" and lifecycle_failed)]
     return failed + (["proof"] if proof_failed else []) + (["copy"] if copy_failed else [])
+
+
+def record_again(consent, consent_store=None):
+    """The consent record read again from the consent store immediately before the vault is opened (decision D13).
+    Returns (None, None, record) when the record is not revoked, and (deny code, reason, record) otherwise: REVOKED for a
+    consent revoked since the decision, in the store or in the object of the request (the record that says so is
+    returned), and RECORD-INVALID, with no record, for a record that cannot be read (fail closed)."""
+    store = consent_store or consent_db
+    try:
+        stored = store.get(consent.consent_id)
+    except Exception as error:
+        return DENY_RECORD_INVALID, f"the consent record could not be read again before the release: {str(error)[:200]}", None
+    if stored is None:
+        return DENY_RECORD_INVALID, "the consent record could not be read again before the release: it is not in the store", None
+    for record in (stored, consent):
+        # revoked as lifecycle_state reads it: the flag, the recorded state, or a successor after a capacity transition
+        if (getattr(record, "revoked", False) is True or getattr(record, "state", None) == "REVOKED"
+                or getattr(record, "successor_id", None)):
+            return DENY_REVOKED, "the consent was revoked after the decision, before the release", record
+    return None, None, stored
 
 
 def release(consent, requester_did, request_scope, request_purpose, context="AU", proof=None, verify_proof=None,
             proof_ref=None, now=None, time_label=None, verify_sig=None, verify_did=None, decide=None, vault=None,
-            audit=None, source=None, state_check=True, section_codes_only=False, request_signature=None):
+            audit=None, source=None, state_check=True, section_codes_only=False, request_signature=None,
+            consent_store=None):
     """Algorithm 6.5: judge the request, verify its proof, release the requested modules and record the outcome.
 
     consent           the stored consent the request is made against
@@ -246,6 +275,8 @@ def release(consent, requester_did, request_scope, request_purpose, context="AU"
     request_signature the evidence of the requester's signature of the request (Algorithm 6.1, line 1): signature,
                       signer, verified and reason. When it is given it is kept in the DATA_ACCESS record, of a granted
                       and of a refused request alike
+    consent_store     the consent store the record is read again from before the vault is opened (default:
+                      database.consent_db)
 
     Returns a dict: outcome (GRANTED or DENIED), allow, deny_code (the first code of the table that applies),
     deny_codes (every one, in the order of the table), deny_reasons (the reason recorded beside a code), reason,
@@ -287,10 +318,22 @@ def release(consent, requester_did, request_scope, request_purpose, context="AU"
             step_code = DENY_PROOF_FAILED
             codes.append(step_code)
 
-    # Decrypt, inside the Controller, the modules of the requested scope and no other module.
+    # The consent record is read again immediately before the vault is opened (decision D13): a consent revoked since
+    # the decision, while the proof was made and verified, releases nothing, whatever the chain still says.
     data = {}
-    copy_failed = False
+    copy_failed = lifecycle_failed = False
     if allow and proof_verified:
+        again, why, stored = record_again(consent, consent_store)
+        if again is not None:
+            lifecycle_failed = True
+            step_code = again
+            codes.append(step_code)
+            reason = why
+            if stored is not None:
+                state = _state(stored, now)
+
+    # Decrypt, inside the Controller, the modules of the requested scope and no other module.
+    if allow and proof_verified and not lifecycle_failed:
         try:
             if source is not None and not all(vault.has_copy(consent.consent_id, m) for m in scope):
                 vault.seal_from_source(consent, source, now=now)
@@ -324,7 +367,7 @@ def release(consent, requester_did, request_scope, request_purpose, context="AU"
     if section_codes_only:
         # the checks that failed are named beside the codes
         failed = [] if granted else failed_checks(matrix, proof_failed=allow and proof_verified is not True,
-                                                  copy_failed=copy_failed)
+                                                  copy_failed=copy_failed, lifecycle_failed=lifecycle_failed)
 
     # Record the evaluation and the outcome in E, off chain.
     check_event = None

@@ -375,7 +375,7 @@ def _decision_proof(consent, statement, signed):
 
 
 def submit_request(consent, requester_did, scope, purpose, context=None, source=None, time=None, vault=None,
-                   audit=None, save=None, prepared=None, signature=None):
+                   audit=None, save=None, prepared=None, signature=None, consent_store=None):
     """One submitted access request, from the signature of the request to the DATA_ACCESS record.
 
     consent        the stored consent the request is made against
@@ -396,6 +396,8 @@ def submit_request(consent, requester_did, scope, purpose, context=None, source=
     signature      the requester's signature of its typed data. Without them, or when the signature does not
                    recover to the key bound to the requester identifier over this request, VI is false and the
                    request is refused and recorded (Algorithm 6.1, line 1)
+    consent_store  the consent store the release reads the record from again before it opens the vault (decision
+                   D13; default: the consent store of the Controller)
 
     Returns the dict of release_service.release (outcome, allow, deny_code, deny_codes, deny_reasons, failed_checks,
     reason, decision, state, data, modules, proof_verified, proof_reference, decided_at, time_source, audit_event) and
@@ -451,7 +453,8 @@ def submit_request(consent, requester_did, scope, purpose, context=None, source=
     out = release_service.release(consent, requester, scope, purpose, request_context, proof=proof, verify_proof=verify,
                                   proof_ref=reference, now=now, time_label=time["source"],
                                   decide=lambda *request: dict(matrix), vault=vault, audit=audit, source=source,
-                                  state_check=False, section_codes_only=True, request_signature=signed)
+                                  state_check=False, section_codes_only=True, request_signature=signed,
+                                  consent_store=consent_store)
     out.update(time=time, identity=identity, lifecycle=lifecycle, state_check_event=check_event,
                verification=answer or None, proof_error=(reference or {}).get("error"), request_signature=signed)
     return out

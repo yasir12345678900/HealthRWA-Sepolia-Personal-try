@@ -87,11 +87,12 @@ def issued(guardians=(FATHER, MOTHER), approvers=((FATHER, FATHER_WALLET), (MOTH
     return c
 
 
-def request(c, did, account, ledger=None, onchain_revoke=rev.NO_CHAIN, vault=None, now=NOW):
-    """The revocation request of `did`, signed by `account` in its wallet."""
+def request(c, did, account, ledger=None, onchain_revoke=rev.NO_CHAIN, vault=None, now=NOW, wait=None):
+    """The revocation request of `did`, signed by `account` in its wallet. `wait` is the pause before a retry of the
+    on-chain revoke (decision D13)."""
     typed = rev.revocation_typed_data(did, c.consent_id)
     return rev.revoke(c, did, signature=signed(account, typed), now=now, onchain_revoke=onchain_revoke,
-                      vault=vault if vault is not None else DataVault(KeyStore()), audit=ledger)
+                      vault=vault if vault is not None else DataVault(KeyStore()), audit=ledger, wait=wait)
 
 
 def rows(consent_id, action):
@@ -171,8 +172,11 @@ def test_ended_consent_is_read_against_its_stored_c(monkeypatch):
     the c the guardians approved, and the request is refused."""
     def node_down(consent):
         raise RuntimeError("the node did not answer")
+
+    def stops(attempt):                    # the process stops before the retry (decision D13): the revoke stays pending
+        return False
     c = issued()
-    r = request(c, PATIENT, PATIENT_WALLET, onchain_revoke=node_down)
+    r = request(c, PATIENT, PATIENT_WALLET, onchain_revoke=node_down, wait=stops)
     assert (r["result"], r["pending"]) == ("REVOKED", ["onchain_revoke", "link_deletion"])
     assert c.commitment_opening is None and c.commitment is not None               # the opening is gone, c stays
     check = acc.threshold_check(c)
@@ -181,7 +185,7 @@ def test_ended_consent_is_read_against_its_stored_c(monkeypatch):
     assert (again["result"], again["revoker_role"]) == ("ALREADY_REVOKED", "Guardian") and again["complete"] is True
     # a revoked record whose stored c is written over
     d = issued()
-    request(d, PATIENT, PATIENT_WALLET, onchain_revoke=node_down)
+    request(d, PATIENT, PATIENT_WALLET, onchain_revoke=node_down, wait=stops)
     d.commitment = commitment_service.commitment_hex(12345)
     r = request(d, MOTHER, MOTHER_WALLET, onchain_revoke=rev.NO_CHAIN)
     assert (r["result"], r["reason"]) == ("DENIED", "APPROVAL-NOT-VERIFIED")

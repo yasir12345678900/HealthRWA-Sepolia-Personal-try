@@ -54,7 +54,10 @@ The rows of the ledger and the consent record of the issuance rows are written, 
 database of the measurement's own (a temporary file, deleted at the end), so the database of the application is not
 written. The recovery of a signature is kept by the process once made (identity_service._recover_message): the rows of
 one recovery and the threshold-check rows empty that store before each trial, outside the timing, so each trial
-recovers its signatures, while an issuance run keeps it as the application does within one process."""
+recovers its signatures, while an issuance run keeps it as the application does within one process.
+2026-12-17 (decision D13): the release reads the consent record again from the consent store immediately before it
+opens the vault. The request path row reads it from the store of the measurement in memory, which holds the consent
+made for the measurement."""
 import argparse
 import contextlib
 import datetime
@@ -139,8 +142,9 @@ OTHER_ROWS = [
      "trial"),
     ("request_path_without_chain_s", "Request path without a chain",
      "submit_request of one signed request on the consent of the measurement: the request signature, identity, "
-     "triggers, decision matrix, lifecycle check, the local one-predicate proof and the release from a sealed copy, "
-     "with a ledger, a vault and a store in memory; not the decision-rule proof. At each request VA verifies every "
+     "triggers, decision matrix, lifecycle check, the local one-predicate proof, the consent record read again and "
+     "the release from a sealed copy, with a ledger, a vault and a store in memory; not the decision-rule proof. At "
+     "each request VA verifies every "
      "recorded approval again over the current c (threshold_check, decision D11); the recoveries of the approvals are "
      "kept by the process after the first request, as in the application"),
 ]
@@ -620,6 +624,10 @@ def measure(n):
         def get(self):
             return []
 
+    class _Store:                                      # the record the release reads again before the vault (D13)
+        def get(self, consent_id):
+            return probe if consent_id == probe.consent_id else None
+
     vault = data_vault.DataVault(key_store.KeyStore(None), None)
     vault.seal(probe, {"Observation": [{"code": "8302-2", "value": 170}]})
     g0 = probe.guardian_dids[0]
@@ -632,7 +640,8 @@ def measure(n):
 
     def submit(prepared, signature):
         return request_service.submit_request(probe, probe.requester_did, ["Observation"], "Treatment", prepared=prepared,
-                                              signature=signature, vault=vault, audit=_Ledger(), save=lambda c: None)
+                                              signature=signature, vault=vault, audit=_Ledger(), save=lambda c: None,
+                                              consent_store=_Store())
 
     requests = [signed_request() for _ in range(n + 1)]                 # prepared and signed before the timing starts
     request = lambda: submit(*requests.pop())                           # each signed request is submitted once

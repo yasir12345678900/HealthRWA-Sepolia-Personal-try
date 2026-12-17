@@ -169,9 +169,10 @@ def _show_notes(_key):
 
 def _revoke_not_possible(_why):
     """An on-chain revoke that cannot be submitted now. The step fails with its reason, so the revocation records it
-    as pending and keeps the link to the token until it is done."""
+    as pending and keeps the link to the token until it is done. Nothing is sent, so the click does not retry it
+    (revocation_service.CannotSubmit): Complete Revocation, or the anchoring job when the mint arrives, submits it."""
     def _refuse(_old):
-        raise RuntimeError(_why)
+        raise revocation_service.CannotSubmit(_why)
     return _refuse
 
 
@@ -224,22 +225,28 @@ def _revoke(_c, _did, _t, _sig):
     """One click of Revoke (Algorithm 6.4). The requested transition to REVOKED is checked against the transition
     policy and recorded first (Algorithm 6.2, lines 16 to 20). `_sig` is the revoker's signature of the revocation
     request, made in the revoker's wallet (or None): the service verifies it against the key bound to the revoker,
-    checks the authority of the revoker, submits the on-chain revoke, deletes the consent-bound copy, destroys its
-    keys, deletes the link to the token and notifies every requester who received data. A request that is not signed
-    by that key is refused and recorded. `_t` is the trusted time."""
+    checks the authority of the revoker, deletes the consent-bound copy and destroys its keys, submits the on-chain
+    revoke, deletes the link to the token and notifies every requester who received data, and retries the on-chain
+    revoke until it confirms (decision D13). A request that is not signed by that key is refused and recorded. `_t` is
+    the trusted time."""
     request_service.lifecycle_check(_c, _t, target="REVOKED", requested_by=_did)
     _how = _onchain_revoke(_c)
     if _how == revocation_service.NO_CHAIN:
         return revocation_service.revoke(_c, _did, signature=_sig, now=_t["time"], time_label=_t["source"], onchain_revoke=_how)
     with st.spinner(f"Revoking on {onchain_ui.network_label()} - waiting for block confirmation..."):
-        return revocation_service.revoke(_c, _did, signature=_sig, now=_t["time"], time_label=_t["source"], onchain_revoke=_how)
+        return revocation_service.revoke(_c, _did, signature=_sig, now=_t["time"], time_label=_t["source"], onchain_revoke=_how,
+                                         onchain_read=bc.revocation_on_chain)
 
 
 def _revocation_notes(_r):
     """What a revocation did, as the lines a screen shows: the on-chain revoke, the deletion of the consent-bound
     copy and its keys, the recipients who were notified, and the steps that are still pending."""
     _oc, _sh, _notes = _r["onchain"], _r["shredded"], []
-    if _oc["status"] == "SUCCESS":
+    if _oc["status"] == "SUCCESS" and _oc.get("already_revoked"):
+        # read from the chain before a retry (decision D13): the token was revoked by an earlier transaction
+        _notes.append(("success", "Revoked on-chain: the chain already holds the token as revoked"
+                                  + (f" (Tx: {_oc['tx_hash']}, block {_oc['block_number']})." if _oc.get("tx_hash") else ".")))
+    elif _oc["status"] == "SUCCESS":
         _notes.append(("success", f"Revoked on-chain. Tx: {_oc['tx_hash']}"))
         _notes.append(("caption", f"Block {_oc['block_number']} - gas used {_oc['gas_used']}"
                                   + (" - revocation root updated." if _oc.get("revocation_root") is not None else ".")))
@@ -549,7 +556,8 @@ if role == "Patient":
                 if _cols[3].button("Complete Revocation", key=f"cr_{_c.consent_id}"):
                     with st.spinner(f"Completing the revocation on {onchain_ui.network_label()}..."):
                         _r = revocation_service.complete_revocation(_c, onchain_revoke=_onchain_revoke(_c),
-                                                                    now=_pt["time"], time_label=_pt["source"])
+                                                                    now=_pt["time"], time_label=_pt["source"],
+                                                                    onchain_read=bc.revocation_on_chain)
                     st.session_state["consent_notes"] = ([("success", "Revocation completed.")] if _r["complete"] else []) \
                         + _revocation_notes(_r)
                     st.rerun()

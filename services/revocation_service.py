@@ -5,14 +5,18 @@ Authors: Charles, Yasir, Daniel, Kejia, Yasmin, Farookh
 Date: 2026-11-11, 2026-11-17, 2026-12-16, 2026-12-17
 
 Algorithm 6.4 (thesis Sections 6.2.4, 6.3.5 and 6.4.2). Revocation in HALAH is crypto-shredding in four steps:
-- the on-chain revoke
 - the deletion of the consent-bound encrypted copy where the store permits deletion, and the destruction of its
   keys, so that any copy that remains, in a backup or a replica, is unintelligible to every party, the operator
   included
+- the on-chain revoke, retried until it confirms
 - the deletion of the off-chain link between the token's per-consent address and the patient, so that nothing on
   chain identifies the patient
 - the notification of every requester who received data under the consent, identified from the audit ledger
 The audit record of the revocation is preserved.
+The keys are destroyed first, so that access ends even if the transaction is delayed (Chapter 6 point 10, decision
+D13). Until the on-chain revoke confirms, the verifier contract may still accept a proof for the token, but no data
+are released: the consent is REVOKED, its keys are destroyed, and the release reads the consent record again
+immediately before it opens the vault (services/release_service.py).
 
 The three limits of the claim, in the words of Section 6.2.4:
 1. Revocation ends all future access, but it cannot recall data already delivered to an authorised recipient,
@@ -49,27 +53,35 @@ The three limits of the claim, in the words of Section 6.2.4:
 # credential fails it cannot withdraw the consent; the refusal is recorded with the reason of Algorithm 5.1. Any one
 # guardian whose credential is valid may still revoke alone before majority (Chapter 6 point 15(c)).
 #
-# What revoke() does, in the order of Algorithm 6.4:
+# What revoke() does, in the order of Algorithm 6.4 (decision D13: the keys first, then the on-chain revoke):
 #   1. authenticates the revocation request and checks the authority of the revoker: the record against c, the
 #      authority, Algorithm 5.1 for a guardian, and the signature
-#   2. marks the consent REVOKED, so that no decision allows a request while the next steps run, and submits the
-#      on-chain revoke through the callable the caller gives
-#   3. deletes the consent-bound encrypted copy and destroys its keys in the key store
+#   2. marks the consent REVOKED, so that no decision allows a request while the next steps run, then deletes the
+#      consent-bound encrypted copy and destroys its keys in the key store, before anything is sent to the chain
+#   3. submits the on-chain revoke through the callable the caller gives, and records the attempt in E with the time
+#      it was submitted
 #   4. deletes the off-chain link between the token and the patient, and the opening of the commitment
 #   5. reads from E every requester who received data under the consent and sends each a notice
 #   6. records the revoking party, the time and the notifications in E. No record of E is changed or removed.
-# A consent that was re-issued at a capacity transition is one consent to the patient. Steps 3 to 5 therefore cover
-# the consents that the revoked consent replaced as well: their copies and keys, their openings and links, and the
-# requesters who received data under them.
-# A failed on-chain revoke does not stop the withdrawal. The copy is deleted, the keys are destroyed, the opening
-# is deleted, the recipients are notified and the failure is recorded. Only the link to the token is kept, because
-# the token is still needed to revoke it on chain. complete_revocation() finishes what is pending and sends no
-# notice twice.
+#   7. while the on-chain revoke has not confirmed, retries it until it confirms, with no limit on the number of
+#      attempts. Before each retry E and then the chain are read: a revoke E records as confirmed is not sent again,
+#      and a token the chain already holds as revoked counts as confirmed (contracts/ConsentSBTv4.sol refuses a second
+#      revoke with "already revoked"). Every attempt that fails is recorded. Once the revoke confirms, the link to the
+#      token is deleted and a REVOCATION_COMPLETION record is written.
+# A consent that was re-issued at a capacity transition is one consent to the patient. Steps 2, 4 and 5 therefore
+# cover the consents that the revoked consent replaced as well: their copies and keys, their openings and links, and
+# the requesters who received data under them.
+# A failed on-chain revoke does not stop the withdrawal. The keys were destroyed before it was submitted, the copy is
+# deleted, the opening is deleted, the recipients are notified and the failure is recorded before the first retry.
+# Only the link to the token is kept, because the token is still needed to revoke it on chain. A process that stops
+# while it retries leaves the on-chain revoke pending in E: complete_revocation() ("Complete Revocation" on the
+# Patient screen) submits it again, retried in the same way, and sends no notice twice.
 #
 # What is deleted in step 4 is the link in the consent record. The audit ledger keeps its records, as the chapter
 # requires, and its ONCHAIN_MINT and ONCHAIN_REVOKE records name the transactions of the token beside the consent.
 import copy
 import functools
+import time
 from datetime import date, datetime
 
 from eth_account.messages import encode_typed_data
@@ -139,6 +151,28 @@ def pending_words(pending):
 
 # Passed as onchain_revoke for a consent that has no token on a chain (the demonstration mode without a chain).
 NO_CHAIN = "NO_CHAIN"
+
+
+class CannotSubmit(RuntimeError):
+    """Raised by an on-chain revoke callable that cannot submit the revoke at all now, with the reason: for example the
+    mint of the consent is not confirmed yet, or the token found on chain could not be recorded. Nothing is sent, so
+    there is nothing to retry: the attempt is recorded FAILED with the reason and the step stays pending, and
+    complete_revocation() (or the anchoring job, when the mint arrives) submits it."""
+
+
+# The on-chain revoke is retried until it confirms (decision D13), with no limit on the number of attempts. Between
+# two attempts the process waits about one block of Sepolia.
+RETRY_INTERVAL_SECONDS = 12
+
+
+def wait_before_retry(attempt):
+    """The pause before attempt `attempt` (2, 3, ...) of the on-chain revoke: RETRY_INTERVAL_SECONDS. It returns True,
+    so the revoke is retried until it confirms. A caller may give its own wait: one that returns False stops the
+    retries of that call, as a process that stops does, and the revoke is then left pending in E for
+    complete_revocation()."""
+    time.sleep(RETRY_INTERVAL_SECONDS)
+    return True
+
 
 # The fields of the consent record that hold the opening of a commitment, and the fields that link the patient to
 # the token on chain. The openings are deleted with the revocation. The link is deleted once the token is revoked
@@ -314,34 +348,91 @@ def _onchain_confirmed(ledger, consent_id):
                for e in ledger.get())
 
 
-def _submit_onchain(consent, onchain_revoke, ledger):
-    """Algorithm 6.4, step 2: submit the on-chain revoke through the injected callable and record its receipt.
+def _earlier_attempts(ledger, consent_id):
+    """The attempts of the on-chain revoke of this consent that E records as failed. A capacity transition records the
+    revoke of the token it retires under the consent it retires (capacity_service), and that is not an attempt of this
+    revocation."""
+    return [e for e in ledger.get() if e.get("consent_id") == consent_id and e.get("action") == "ONCHAIN_REVOKE"
+            and e.get("result") == "FAILED" and not (e.get("metadata") or {}).get("capacity_transition")]
+
+
+def _submit_onchain(consent, onchain_revoke, ledger, onchain_read=None):
+    """Algorithm 6.4, step 3: one attempt of the on-chain revoke, through the injected callable, and its record in E.
     The callable takes the consent and returns the receipt of the transaction as a dict: status (1 on success),
     tx_hash, block_number, gas_used and, when the contract keeps a revocation tree, revocation_root, the root
-    after the revoke. The record in E holds the receipt and neither the token identifier nor its address."""
+    after the revoke. The record in E holds the receipt, the attempt and the time it was submitted (submitted_at, the
+    clock of the rows of E), and neither the token identifier nor its address.
+    An attempt that follows an earlier one (a failed attempt E records) is a retry, and the chain is read before it
+    through onchain_read (decision D13): a callable (consent) -> {"revoked": bool, "tx_hash",
+    "block_number"}, or None when it cannot tell for this token. A token the chain holds as revoked is not revoked a
+    second time: the attempt is recorded as confirmed (already_revoked), with the transaction of its ConsentRevoked event
+    when the read names it. A read that fails fails the attempt, so nothing counts as revoked that the chain did not
+    say is. Returns the outcome; retry is False for an attempt the callable could not submit (CannotSubmit)."""
     if _onchain_confirmed(ledger, consent.consent_id):
         return {"status": "ALREADY_CONFIRMED"}
     if onchain_revoke == NO_CHAIN or not getattr(consent, "token_id", None):
         return {"status": "NOT_APPLICABLE"}
     if onchain_revoke is None:
         return {"status": "NOT_SUBMITTED", "error": "no on-chain revoke was given"}
+    earlier = _earlier_attempts(ledger, consent.consent_id)
+    attempt, is_retry = len(earlier) + 1, bool(earlier)
+    outcome = {"status": "FAILED", "tx_hash": None, "block_number": None, "gas_used": None, "revocation_root": None,
+               "error": None, "attempt": attempt, "submitted_at": None, "read_before": None, "already_revoked": False,
+               "retry": True}
     try:
-        receipt = dict(onchain_revoke(consent))
-        ok = receipt.get("status") in (1, True)
-        outcome = {"status": "SUCCESS" if ok else "FAILED", "tx_hash": receipt.get("tx_hash"),
-                   "block_number": receipt.get("block_number"), "gas_used": receipt.get("gas_used"),
-                   "revocation_root": receipt.get("revocation_root"),
-                   "error": None if ok else f"the transaction returned the status {receipt.get('status')!r}"}
+        read = None
+        if is_retry and onchain_read is not None:
+            try:
+                read = onchain_read(consent)
+            except Exception as failure:
+                raise RuntimeError(f"the chain could not be read before the retry: {safe_text.redact(failure)[:250]}")
+            outcome["read_before"] = None if read is None else {"revoked": read.get("revoked") is True}
+        if read is not None and read.get("revoked") is True:
+            # "already revoked" counts as success (decision D13): the chain holds the token as revoked
+            outcome.update(status="SUCCESS", tx_hash=read.get("tx_hash"), block_number=read.get("block_number"),
+                           already_revoked=True)
+        else:
+            outcome["submitted_at"] = datetime.now().isoformat()
+            receipt = dict(onchain_revoke(consent))
+            ok = receipt.get("status") in (1, True)
+            outcome.update(status="SUCCESS" if ok else "FAILED", tx_hash=receipt.get("tx_hash"),
+                           block_number=receipt.get("block_number"), gas_used=receipt.get("gas_used"),
+                           revocation_root=receipt.get("revocation_root"),
+                           error=None if ok else f"the transaction returned the status {receipt.get('status')!r}")
+    except CannotSubmit as failure:
+        outcome.update(status="FAILED", error=safe_text.redact(failure)[:300], submitted_at=None, retry=False)  # nothing sent
     except Exception as failure:
-        outcome = {"status": "FAILED", "tx_hash": None, "block_number": None, "gas_used": None,
-                   "revocation_root": None, "error": safe_text.redact(failure)[:300]}    # without the RPC endpoint
+        outcome.update(status="FAILED", tx_hash=None, block_number=None, gas_used=None, revocation_root=None,
+                       error=safe_text.redact(failure)[:300])                                  # without the RPC endpoint
     ledger.log(actor_did="Blockchain", actor_role="SmartContract", action="ONCHAIN_REVOKE",
                patient_did=consent.patient_did, consent_id=consent.consent_id, result=outcome["status"],
                tx_hash=outcome["tx_hash"] if outcome["status"] == "SUCCESS" else None,
                block_number=outcome["block_number"] if outcome["status"] == "SUCCESS" else None,
                metadata={"gas_used": outcome["gas_used"], "revocation_root": outcome["revocation_root"],
-                         "error": outcome["error"]})
+                         "error": outcome["error"], "attempt": attempt, "submitted_at": outcome["submitted_at"],
+                         "read_before": outcome["read_before"], "already_revoked": outcome["already_revoked"]})
     return outcome
+
+
+def _retried(outcome):
+    """True for an on-chain revoke that failed and is retried: one that was submitted, or whose chain read failed."""
+    return outcome.get("status") == "FAILED" and outcome.get("retry") is True
+
+
+def _revoke_on_chain(consent, onchain_revoke, ledger, onchain_read, wait):
+    """Algorithm 6.4, step 3 with its retries (decision D13): the on-chain revoke is submitted, and retried until it
+    confirms, with no limit on the number of attempts. Before each retry `wait` is called with the number of the next
+    attempt (wait_before_retry by default), and the chain is read (_submit_onchain). Every attempt is recorded in E.
+    wait=None makes one attempt only (revoke() records the withdrawal after it and then retries). Returns the outcome
+    of the last attempt, with attempts, the number made by this call."""
+    outcome = _submit_onchain(consent, onchain_revoke, ledger, onchain_read)
+    made = 1 if "attempt" in outcome else 0
+    while wait is not None and _retried(outcome):
+        if wait(outcome["attempt"] + 1) is False:          # the process stops: the revoke stays pending in E
+            break
+        outcome = _submit_onchain(consent, onchain_revoke, ledger, onchain_read)
+        made += 1
+    return dict(outcome, attempts=made)
 
 
 # ---------------------------------------------------------------------------
@@ -353,17 +444,15 @@ def _request_time(now, time_label):
     return _local(now), time_label or "caller-supplied"
 
 
-def _carry_out(consent, now, onchain_revoke, vault, delete_link, send, ledger, store):
-    """Steps 2 to 5 of Algorithm 6.4 for a consent that is marked REVOKED. Every step can be repeated: a step that
-    is done is not done twice. Returns the outcome of each step and what is still pending."""
+def _carry_out(consent, now, onchain_revoke, vault, delete_link, send, ledger, store, onchain_read=None, wait=None):
+    """Steps 2 to 5 of Algorithm 6.4 for a consent that is marked REVOKED: the keys first, then the on-chain revoke
+    (retried until it confirms when `wait` is given, _revoke_on_chain), the link and the notices. Every step can be
+    repeated: a step that is done is not done twice. Returns the outcome of each step and what is still pending."""
     stamp = now.isoformat()
     replaced = predecessors(consent, store)
     lineage = [consent.consent_id] + [c.consent_id for c in replaced]
-    # Step 2: submit the on-chain revoke.
-    onchain = _submit_onchain(consent, onchain_revoke, ledger)
-    onchain_done = onchain["status"] in ("SUCCESS", "ALREADY_CONFIRMED", "NOT_APPLICABLE")
-
-    # Step 3: delete the encrypted copy and destroy its keys, for this consent and for the consents it replaced.
+    # Step 2: delete the encrypted copy and destroy its keys, for this consent and for the consents it replaced. This
+    # comes before the on-chain revoke (decision D13), so that access ends even if the transaction is delayed.
     shredded = {"consent_ids": lineage, "modules_deleted": [], "keys_destroyed": 0, "key_ids": [], "errors": []}
     for consent_id in lineage:
         try:
@@ -381,6 +470,10 @@ def _carry_out(consent, now, onchain_revoke, vault, delete_link, send, ledger, s
         shredded["errors"].append(str(failure)[:200])
     shredded["shredded"] = (not shredded["errors"] and shredded["copies_remaining"] == 0
                             and shredded["keys_remaining"] == 0)
+
+    # Step 3: submit the on-chain revoke, once the keys are destroyed, and retry it until it confirms.
+    onchain = _revoke_on_chain(consent, onchain_revoke, ledger, onchain_read, wait)
+    onchain_done = onchain["status"] in ("SUCCESS", "ALREADY_CONFIRMED", "NOT_APPLICABLE")
 
     # Step 4: delete the opening of the commitment, and the off-chain link between the token and the patient, for
     # this consent and for the consents it replaced. An opening is deleted at once. A link to a token is kept while
@@ -425,7 +518,8 @@ def _carry_out(consent, now, onchain_revoke, vault, delete_link, send, ledger, s
 
 
 def revoke(consent, revoker_did, signature=None, now=None, time_label=None, authenticate=None, onchain_revoke=None,
-           vault=None, delete_link=None, send=None, audit=None, consent_store=None, allow_demo_key=None):
+           vault=None, delete_link=None, send=None, audit=None, consent_store=None, allow_demo_key=None,
+           onchain_read=None, wait=None):
     """Algorithm 6.4: revoke a consent by crypto-shredding.
 
     consent         the stored consent
@@ -434,7 +528,9 @@ def revoke(consent, revoker_did, signature=None, now=None, time_label=None, auth
     now, time_label the time of the request and the label of its source (services/time_source.py)
     authenticate    another authentication, a callable (revoker_did, consent, signature) -> True
     onchain_revoke  callable (consent) -> receipt of the revoke transaction, or NO_CHAIN for a consent that has no
-                    token on a chain. Without it the on-chain step is reported as not submitted and stays pending
+                    token on a chain. Without it the on-chain step is reported as not submitted and stays pending.
+                    It is called after the keys are destroyed. A callable that cannot submit the revoke now raises
+                    CannotSubmit: the step stays pending and is not retried by this call
     vault           the data vault (default: the vault of the Controller). Its key store holds the keys
     delete_link     callable (consent) that deletes a link to the token that is held outside the consent record.
                     It is called once the token is revoked on chain and before the token fields of the record
@@ -444,11 +540,18 @@ def revoke(consent, revoker_did, signature=None, now=None, time_label=None, auth
     consent_store   the consent store (default: database.consent_db)
     allow_demo_key  None follows identity_service.demo_key_allowed(): with a chain configured a signature made with
                     the key derived from the identifier is refused. False refuses it and True accepts it for one call
+    onchain_read    callable (consent) -> {"revoked", "tx_hash", "block_number"}: the chain read before each retry of
+                    the on-chain revoke (blockchain_service.revocation_on_chain). None reads nothing and submits again
+    wait            callable (attempt) called before each retry of the on-chain revoke (default: wait_before_retry,
+                    which waits RETRY_INTERVAL_SECONDS and retries until the revoke confirms). False stops the retries
 
+    A revoke that has not confirmed after the first attempt is retried once the revocation is recorded, until it
+    confirms (complete_revocation(), which records a REVOCATION_COMPLETION record).
     Returns a dict: result (REVOKED, ALREADY_REVOKED or DENIED), revoked, reason, the revoker with role and basis,
-    revoked_at, onchain, shredded, link, recipients, notifications, complete, pending and audit_event. A refused
-    request returns result DENIED with the reason, and successor_id names the consent to revoke when the consent
-    was replaced. A request refused because the record does not hold the consent its c commits to also returns count,
+    revoked_at, onchain, shredded, link, recipients, notifications, complete, pending and audit_event, and
+    completion_event when the on-chain revoke was retried (onchain, link, complete and pending are then those of the
+    completion). A refused request returns result DENIED with the reason, and successor_id names the consent to
+    revoke when the consent was replaced. A request refused because the record does not hold the consent its c commits to also returns count,
     the count of Algorithm 5.2 that refused it, and a guardian refused by Algorithm 5.1 credential_checks, the checks
     of its credential; the DENIED record in E keeps the same."""
     ledger = audit or audit_db
@@ -527,7 +630,8 @@ def revoke(consent, revoker_did, signature=None, now=None, time_label=None, auth
         consent.revoked, consent.state = True, "REVOKED"
         consent.revoked_at, consent.revoked_by = stamp, revoker_did
         store.update(consent)
-    steps = _carry_out(consent, now, onchain_revoke, vault, delete_link, send, ledger, store)
+    # Steps 2 to 5: the keys are destroyed, and then the on-chain revoke is submitted once.
+    steps = _carry_out(consent, now, onchain_revoke, vault, delete_link, send, ledger, store, onchain_read)
 
     # Step 6: record the revoking party, the time and the notifications in E.
     result = "ALREADY_REVOKED" if already else "REVOKED"
@@ -539,24 +643,40 @@ def revoke(consent, revoker_did, signature=None, now=None, time_label=None, auth
                                      basis=authority["basis"], after_majority=authority["after_majority"],
                                      revoked_at=getattr(consent, "revoked_at", None), requested_at=stamp,
                                      time_source=label))
-    return dict(steps, result=result, revoked=True, reason=None, consent_id=consent.consent_id, revoker_did=revoker_did,
-                revoker_role=authority["role"], basis=authority["basis"], after_majority=authority["after_majority"],
-                revoked_at=getattr(consent, "revoked_at", None), time_source=label, audit_event=event)
+    out = dict(steps, result=result, revoked=True, reason=None, consent_id=consent.consent_id, revoker_did=revoker_did,
+               revoker_role=authority["role"], basis=authority["basis"], after_majority=authority["after_majority"],
+               revoked_at=getattr(consent, "revoked_at", None), time_source=label, audit_event=event)
+
+    # Step 7: the on-chain revoke is retried until it confirms (decision D13). The withdrawal is recorded first, so a
+    # process that stops while it retries leaves the step pending in E, where Complete Revocation finds it.
+    wait = wait_before_retry if wait is None else wait
+    if _retried(steps["onchain"]) and wait(steps["onchain"]["attempt"] + 1) is not False:
+        # The completion keeps the time of the server clock, labelled as such: no time of the chain is read here.
+        done = complete_revocation(consent, onchain_revoke=onchain_revoke, vault=vault, delete_link=delete_link,
+                                   send=send, audit=ledger, consent_store=store, onchain_read=onchain_read, wait=wait)
+        out.update({name: done[name] for name in ("onchain", "shredded", "link", "recipients", "notifications",
+                                                  "complete", "pending")}, completion_event=done["audit_event"])
+    return out
 
 
 def complete_revocation(consent, onchain_revoke=None, now=None, time_label=None, vault=None, delete_link=None, send=None,
-                        audit=None, consent_store=None):
+                        audit=None, consent_store=None, onchain_read=None, wait=None):
     """Finish the steps of a revocation that were left pending, for example after a failed on-chain revoke or a
-    failed delivery of a notice. The consent must be revoked already: this function revokes nothing, so it needs
-    no revoker, and the Controller may call it on its own. It repeats steps 2 to 5 of Algorithm 6.4, of which a
-    step that is done is not done twice, and records the outcome in E as a REVOCATION_COMPLETION record."""
+    failed delivery of a notice, or after a process that stopped while it retried the on-chain revoke ("Complete
+    Revocation" on the Patient screen). The consent must be revoked already: this function revokes nothing, so it
+    needs no revoker, and the Controller may call it on its own. It repeats steps 2 to 5 of Algorithm 6.4, of which a
+    step that is done is not done twice: the on-chain revoke is submitted at once, with the chain read first when E
+    records an earlier attempt (onchain_read), and retried until it confirms, `wait` being called before each retry
+    (default: wait_before_retry; one that returns False stops the retries). It records the outcome in E as a
+    REVOCATION_COMPLETION record."""
     if not getattr(consent, "revoked", False):
         raise ValueError("the consent is not revoked, a revocation is made by revoke()")
     ledger = audit or audit_db
     store = consent_store or consent_db
     vault = vault if vault is not None else data_vault.default_vault()
     now, label = _request_time(now, time_label)
-    steps = _carry_out(consent, now, onchain_revoke, vault, delete_link, send, ledger, store)
+    steps = _carry_out(consent, now, onchain_revoke, vault, delete_link, send, ledger, store, onchain_read,
+                       wait_before_retry if wait is None else wait)
     event = ledger.log(actor_did="System", actor_role="ConsentEngine", action="REVOCATION_COMPLETION",
                        patient_did=consent.patient_did, consent_id=consent.consent_id, scope=consent.scope,
                        purpose=consent.purpose, result="SUCCESS" if steps["complete"] else "PENDING",

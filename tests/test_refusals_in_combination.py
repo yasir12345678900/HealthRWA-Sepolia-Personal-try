@@ -372,7 +372,7 @@ def test_token_revoked_on_chain_without_the_application_gets_no_proof_and_nothin
 
 
 def test_second_request_for_a_revocation_submits_the_on_chain_revoke_that_had_failed_and_records_it(app_test, onchain, monkeypatch):
-    from services import blockchain_service as bc
+    from services import blockchain_service as bc, revocation_service
     c = _consent(majority_in=3000)                                    # a minor: majority lies years ahead
     token = _anchored(c)["token_id"]
     working = bc.revoke_onchain
@@ -380,6 +380,9 @@ def test_second_request_for_a_revocation_submits_the_on_chain_revoke_that_had_fa
     def unreachable(consent):
         raise RuntimeError("the node did not answer")
     monkeypatch.setattr(bc, "revoke_onchain", unreachable)
+    # the revoke is retried until it confirms (decision D13); here the application stops before the retry, and the
+    # step is left pending
+    monkeypatch.setattr(revocation_service, "wait_before_retry", lambda attempt: False)
     at = _click(_guardian_screen(app_test, c.consent_id, "did:parent:A"), "Revoke Consent (as guardian)")
     assert any(w.value == "Local revoke recorded; on-chain revoke failed: the node did not answer" for w in at.warning)
     assert any(x.value == "Still pending: on-chain revoke, link deletion." for x in at.caption)
@@ -406,6 +409,7 @@ def test_second_request_for_a_revocation_submits_the_on_chain_revoke_that_had_fa
     m = again["metadata"]
     assert (m["revocation"], m["complete"], m["pending"], m["revoked_by"]) == ("ALREADY_REVOKED", True, [], "did:parent:A")
     assert len(_rows(c.consent_id, "ONCHAIN_REVOKE")) == 2            # the failed attempt and the one that was confirmed
+    assert sent["metadata"]["read_before"] == {"revoked": False}       # the chain was read before the retry (decision D13)
 
 
 # ---- the independent verification tool: a proof reference that belongs to another request ------------------------------

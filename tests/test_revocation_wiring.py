@@ -1,8 +1,9 @@
 """Revocation and the capacity transition as the running application performs them (thesis Chapter 6), with Streamlit's
 test runner (no browser).
 
-B5 Revoke is Algorithm 6.4 (revocation_service.revoke): the on-chain revoke, the deletion of the consent-bound copy, the
-   destruction of its keys, the deletion of the link to the token and the notification of every recipient, all recorded.
+B5 Revoke is Algorithm 6.4 (revocation_service.revoke): the deletion of the consent-bound copy and the destruction of its
+   keys first, then the on-chain revoke, retried until it confirms with the chain read before each retry (decision D13),
+   the deletion of the link to the token and the notification of every recipient, all recorded.
    The patient screen calls it. The guardian screen has a Revoke control: before majority one guardian revokes alone,
    after the transition a guardian is refused and the refusal is recorded. The clinician screen shows the notice.
 B6 at majority the patient takes the consent over: the re-issued consent is committed, signed by the patient over its
@@ -175,6 +176,20 @@ def _mock_verifier(chain, monkeypatch):
                 "publicSignals": [str(x) for x in public], "tag": statement["public"]["tag"], "audit": dict(statement["audit"])}
     monkeypatch.setattr(bc, "prove_statement", prove_statement)
     return wrapper
+
+
+def _no_pause(monkeypatch, stop_after=None):
+    """The pause before a retry of the on-chain revoke (decision D13), without the wait of a block. With stop_after the
+    process stops after that many attempts and the revoke is left pending, as when the application stops while it
+    retries. Returns the attempts the pause was called for."""
+    from services import revocation_service
+    waits = []
+
+    def wait(attempt):
+        waits.append(attempt)
+        return stop_after is None or attempt <= stop_after
+    monkeypatch.setattr(revocation_service, "wait_before_retry", wait)
+    return waits
 
 
 def _patient_screen(AppTest, patient):
@@ -471,11 +486,15 @@ def test_failed_on_chain_revoke_is_shown_as_pending_and_completed_from_the_patie
     def down(consent):
         raise ConnectionError("the node does not answer")
     monkeypatch.setattr(bc, "revoke_onchain", down)
+    # the revoke is retried until it confirms (decision D13); here the application stops after three attempts
+    waits = _no_pause(monkeypatch, stop_after=3)
     at = _click(_patient_screen(app_test, patient), key=f"rv_{c.consent_id}")
     assert any(w.value == "Local revoke recorded; on-chain revoke failed: the node does not answer" for w in at.warning)
     assert any(x.value == "Still pending: on-chain revoke, link deletion." for x in at.caption)
+    assert waits == [2, 3, 4] and [e["result"] for e in _rows(c.consent_id, "ONCHAIN_REVOKE")] == ["FAILED"] * 3
     failed = _rows(c.consent_id, "ONCHAIN_REVOKE")[-1]
     assert failed["result"] == "FAILED" and failed["tx_hash"] is None
+    assert failed["metadata"]["read_before"] == {"revoked": False}    # the chain was read before the retry
     m = _rows(c.consent_id, "REVOKE_CONSENT")[-1]["metadata"]
     assert m["pending"] == ["onchain_revoke", "link_deletion"] and m["complete"] is False and m["shredded"]["shredded"] is True
     stored = _stored(c.consent_id)
@@ -490,8 +509,116 @@ def test_failed_on_chain_revoke_is_shown_as_pending_and_completed_from_the_patie
     assert any(s.value.startswith("Revoked on-chain. Tx: 0x") for s in at.success)
     done = _rows(c.consent_id, "REVOCATION_COMPLETION")[-1]
     assert done["result"] == "SUCCESS" and done["metadata"]["pending"] == [] and done["metadata"]["onchain"]["status"] == "SUCCESS"
+    assert (done["metadata"]["onchain"]["attempt"], done["metadata"]["onchain"]["read_before"]) == (4, {"revoked": False})
     assert onchain.token.check_valid(token) is False and not _stored(c.consent_id)["token_id"]
     assert f"cr_{c.consent_id}" not in [b.key for b in at.button]
+
+
+def test_on_chain_revoke_that_fails_is_retried_until_it_confirms_with_the_keys_destroyed_first(app_test, onchain, monkeypatch,
+                                                                                                patients):
+    """Decision D13 on the Patient screen: the keys are destroyed before the revoke is submitted, the revoke that fails
+    is retried with the chain read before each retry, and the click ends once it confirms."""
+    from services import blockchain_service as bc, data_vault, revocation_service
+    patient = patients[20]
+    _mock_verifier(onchain, monkeypatch)
+    c = _consent(patient)
+    token = _anchored(c)["token_id"]
+    assert _ask(c, source=_source)["outcome"] == "GRANTED"            # a copy sealed under a key, and a recipient
+    vault, working, seen = data_vault.default_vault(), bc.revoke_onchain, []
+
+    def down_twice(consent):
+        seen.append((vault.key_store.key_ids(c.consent_id), vault.has_copy(c.consent_id)))
+        if len(seen) <= 2:
+            raise ConnectionError("the node does not answer")
+        return working(consent)
+    monkeypatch.setattr(bc, "revoke_onchain", down_twice)
+    waits = _no_pause(monkeypatch)
+    at = _click(_patient_screen(app_test, patient), key=f"rv_{c.consent_id}")
+    assert seen == [({}, False)] * 3 and waits == [2, 3]              # every attempt after the keys were destroyed
+    attempts = _rows(c.consent_id, "ONCHAIN_REVOKE")
+    assert [e["result"] for e in attempts] == ["FAILED", "FAILED", "SUCCESS"]
+    assert [e["metadata"]["read_before"] for e in attempts] == [None, {"revoked": False}, {"revoked": False}]
+    assert all(e["metadata"]["submitted_at"] for e in attempts) and onchain.token.check_valid(token) is False
+    first = _rows(c.consent_id, "REVOKE_CONSENT")[-1]["metadata"]
+    assert first["pending"] == ["onchain_revoke", "link_deletion"] and first["shredded"]["keys_destroyed"] == 1
+    done = _rows(c.consent_id, "REVOCATION_COMPLETION")[-1]
+    assert done["result"] == "SUCCESS" and done["metadata"]["pending"] == [] and done["metadata"]["onchain"]["attempt"] == 3
+    assert any(s.value == f"Revoked on-chain. Tx: {attempts[-1]['tx_hash']}" for s in at.success)
+    assert not any(x.value.startswith("Still pending") for x in at.caption)
+    assert not _stored(c.consent_id)["token_id"] and revocation_service.pending_steps(c.consent_id) == []
+    assert f"cr_{c.consent_id}" not in [b.key for b in at.button]
+
+
+def test_revoke_whose_receipt_was_lost_is_read_from_the_chain_and_not_sent_again(app_test, onchain, monkeypatch, patients):
+    """'Already revoked' counts as success (decision D13): the transaction of the first attempt is mined and its receipt
+    does not come back. The chain read before the retry finds the token revoked, and nothing is sent a second time."""
+    from services import blockchain_service as bc
+    patient = patients[21]
+    c = _consent(patient)
+    token = _anchored(c)["token_id"]
+    working, sent = bc.revoke_onchain, []
+
+    def receipt_lost(consent):
+        sent.append(working(consent))                                 # the transaction is mined
+        raise TimeoutError("the receipt of the transaction did not arrive in time")
+    monkeypatch.setattr(bc, "revoke_onchain", receipt_lost)
+    waits = _no_pause(monkeypatch)
+    blocks = onchain.w3.eth.block_number
+    at = _click(_patient_screen(app_test, patient), key=f"rv_{c.consent_id}")
+    assert len(sent) == 1 and waits == [2] and onchain.w3.eth.block_number == blocks + 1      # one transaction
+    attempts = _rows(c.consent_id, "ONCHAIN_REVOKE")
+    assert [e["result"] for e in attempts] == ["FAILED", "SUCCESS"] and onchain.token.check_valid(token) is False
+    found = attempts[-1]
+    assert (found["tx_hash"], found["block_number"]) == (sent[0]["tx_hash"], sent[0]["block_number"])
+    assert (found["metadata"]["already_revoked"], found["metadata"]["read_before"], found["metadata"]["submitted_at"]) == (
+        True, {"revoked": True}, None)
+    assert any(s.value == f"Revoked on-chain: the chain already holds the token as revoked (Tx: {sent[0]['tx_hash']}, "
+                          f"block {sent[0]['block_number']})." for s in at.success)
+    assert _rows(c.consent_id, "REVOCATION_COMPLETION")[-1]["result"] == "SUCCESS" and not _stored(c.consent_id)["token_id"]
+
+
+@pytest.mark.parametrize("when", ["before the verification", "after the verification"])
+def test_revocation_during_the_request_path_releases_nothing(when, app_test, onchain, monkeypatch, patients):
+    """Chapter 6 point 14: a revocation that lands during the request path, after the decision. Before the verification
+    the on-chain revoke has not confirmed (the node does not answer it), so the verifier contract accepts the proof; after
+    the verification the revoke confirms. Either way the record read again before the vault is opened is REVOKED and no
+    data are released (decision D13)."""
+    from services import blockchain_service as bc, data_vault, request_service, revocation_service
+    patient = patients[22 if when.startswith("before") else 23]
+    _mock_verifier(onchain, monkeypatch)
+    c = _consent(patient)
+    token = _anchored(c)["token_id"]
+    vault, verify, working = data_vault.default_vault(), bc.verify_decision, bc.revoke_onchain
+
+    def node_down(consent):
+        raise ConnectionError("the node does not answer")
+
+    def withdraw():
+        t, _ = request_service.decision_time()
+        signature, _ = revocation_service.sign_revocation(patient, c.consent_id)
+        out = revocation_service.revoke(c, patient, signature=signature, now=t["time"], time_label=t["source"],
+                                        onchain_revoke=node_down if when.startswith("before") else working,
+                                        onchain_read=bc.revocation_on_chain, wait=lambda attempt: False)
+        assert out["result"] == "REVOKED" and out["shredded"]["shredded"] is True
+
+    def verified_around_a_revocation(presented):
+        if when.startswith("before"):
+            withdraw()
+        answer = verify(presented)
+        if not when.startswith("before"):
+            withdraw()
+        return answer
+    monkeypatch.setattr(bc, "verify_decision", verified_around_a_revocation)
+    out = _ask(c, source=_source)
+    assert out["allow"] is True and out["proof_verified"] is True and out["verification"]["accepted"] is True
+    assert out["outcome"] == "DENIED" and out["deny_code"] == "REVOKED" and out["failed_checks"] == ["VL"]
+    assert out["data"] == {} and out["modules"] == [] and not vault.has_copy(c.consent_id)
+    access = _rows(c.consent_id, "DATA_ACCESS")[-1]
+    assert access["result"] == "DENIED" and access["metadata"]["modules_released"] == []
+    assert access["metadata"]["proof_reference"]["tx_hash"] == out["verification"]["tx_hash"]          # accepted on chain
+    # the proof was accepted on chain while the token was valid; the token is revoked once the revoke confirms
+    assert onchain.token.check_valid(token) is (when.startswith("before"))
+    assert revocation_service.pending_steps(c.consent_id) == (["onchain_revoke", "link_deletion"] if when.startswith("before") else [])
 
 
 def _wait_for_anchor(cid):

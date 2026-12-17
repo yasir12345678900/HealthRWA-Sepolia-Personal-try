@@ -954,26 +954,45 @@ def test_audit_record_is_preserved_by_revocation(vault):
     before = copy.deepcopy(rows(c.consent_id))
     persisted_before = {r["event_id"]: r for r in db.all_rows("audit") if r["consent_id"] == c.consent_id}
     assert len(before) == 5 and len(persisted_before) == 5
-    revoke(c, "did:parent:A", signed("did:parent:A", c), now=NOW, onchain_revoke=chain(), vault=vault)
+    keys_at_submission = []
+
+    def onchain_revoke(consent):                                        # the keys are gone when the revoke is submitted
+        keys_at_submission.append((vault.key_store.key_ids(c.consent_id), vault.has_copy(c.consent_id)))
+        return chain()(consent)
+    revoke(c, "did:parent:A", signed("did:parent:A", c), now=NOW, onchain_revoke=onchain_revoke, vault=vault)
     after = rows(c.consent_id)
     assert after[:5] == before                                          # no record of E was changed or removed
     assert all(audit_db.event_digest(e) == e["event_digest"] for e in after)
     persisted_after = {r["event_id"]: r for r in db.all_rows("audit") if r["consent_id"] == c.consent_id}
     assert all(persisted_after[i] == r for i, r in persisted_before.items())
-    # the guardian's request is checked with Algorithm 5.1, whose evidence (line 21) is recorded before the revocation
+    # the guardian's request is checked with Algorithm 5.1, whose evidence (line 21) is recorded before the revocation.
+    # The destruction of the keys writes no record and comes before the on-chain revoke (decision D13), so the rows of
+    # the revocation keep their order; the record of the on-chain revoke now names its attempt and the time it was
+    # submitted, and the keys were destroyed by then.
     assert [e["action"] for e in after[5:]] == ["IDENTITY_VERIFICATION", "ONCHAIN_REVOKE", "WITHDRAWAL_NOTIFICATION",
                                                 "REVOKE_CONSENT"]
+    assert keys_at_submission == [({}, False)]
+    m = after[6]["metadata"]
+    assert (m["attempt"], m["read_before"], m["already_revoked"]) == (1, None, False) and m["submitted_at"]
+    assert datetime.fromisoformat(after[5]["timestamp"]) <= datetime.fromisoformat(m["submitted_at"]) <= datetime.fromisoformat(after[6]["timestamp"])
     granted = [e for e in after if e["action"] == "DATA_ACCESS" and e["result"] == "GRANTED"][0]
     assert granted["actor_did"] == DOCTOR and granted["scope"] == c.scope and granted["patient_did"] == PATIENT
 
 
+def stops(attempt):
+    """A process that stops before the retry: the on-chain revoke is left pending in E (decision D13)."""
+    return False
+
+
 def test_failed_onchain_revoke_does_not_block_the_withdrawal(vault):
+    # Decision D13 retries the on-chain revoke until it confirms. Here the process stops before the first retry, so
+    # the revoke is left pending, as it is after a process that stops while it retries.
     c = sealed_consent(vault)
     ask(c, vault)
 
     def node_down(consent):
         raise RuntimeError("the node is not reachable")
-    out = revoke(c, PATIENT, signed(PATIENT, c), now=NOW, onchain_revoke=node_down, vault=vault)
+    out = revoke(c, PATIENT, signed(PATIENT, c), now=NOW, onchain_revoke=node_down, vault=vault, wait=stops)
     assert out["result"] == "REVOKED" and out["revoked"] is True and out["complete"] is False
     assert out["onchain"]["status"] == "FAILED" and "not reachable" in out["onchain"]["error"]
     assert out["pending"] == ["onchain_revoke", "link_deletion"] and out["link"]["status"] == "DEFERRED"
@@ -987,7 +1006,7 @@ def test_failed_onchain_revoke_does_not_block_the_withdrawal(vault):
     failed = rows(c.consent_id, "ONCHAIN_REVOKE")[-1]
     assert failed["result"] == "FAILED" and failed["tx_hash"] is None and failed["onchain"] is False
     # a receipt that reports a failed transaction, and a call without the callable, leave the step pending too
-    assert complete_revocation(c, onchain_revoke=chain(status=0), vault=vault)["onchain"]["status"] == "FAILED"
+    assert complete_revocation(c, onchain_revoke=chain(status=0), vault=vault, wait=stops)["onchain"]["status"] == "FAILED"
     waiting = complete_revocation(c, vault=vault)
     assert waiting["onchain"]["status"] == "NOT_SUBMITTED" and waiting["result"] == "PENDING" and c.token_id == "SBT-41"
     # the Controller completes the revocation when the chain answers
@@ -1049,6 +1068,205 @@ def test_onchain_revoke_through_the_injected_callable_on_an_in_memory_chain(vaul
     assert row["tx_hash"] == out["onchain"]["tx_hash"] and row["block_number"] == out["onchain"]["block_number"]
     assert row["onchain"] is True and row["metadata"]["gas_used"] == out["onchain"]["gas_used"] > 21000
     assert c.token_id is None and not vault.has_copy(c.consent_id)
+
+
+# ---------------------------------------------------------------------------
+# Decision D13 (Chapter 6 point 10): the keys first, the on-chain revoke retried until it confirms, and the record read
+# again before any release
+# ---------------------------------------------------------------------------
+def test_keys_are_destroyed_before_the_onchain_revoke_is_submitted(vault):
+    old = sealed_consent(vault)
+    new = sealed_consent(vault, guardians=[PATIENT], predecessor_id=old.consent_id, token_id="SBT-42",
+                         token_address="0x" + "6b" * 20)
+    old.successor_id, old.revoked, old.state = new.consent_id, True, "REVOKED"
+    consent_db.update(old)
+    seen = []
+
+    def onchain_revoke(consent):                                        # what the key store holds when the revoke is sent
+        seen.append({cid: (vault.key_store.key_ids(cid), vault.has_copy(cid), vault.key_store.is_destroyed(cid))
+                     for cid in (new.consent_id, old.consent_id)})
+        return chain()(consent)
+    out = revoke(new, PATIENT, signed(PATIENT, new), now=MAJORITY + timedelta(days=2), onchain_revoke=onchain_revoke,
+                 vault=vault)
+    assert out["result"] == "REVOKED" and out["onchain"]["status"] == "SUCCESS"
+    # the keys and the copies of the consent and of the consent it replaced were gone before anything went to the chain
+    assert seen == [{new.consent_id: ({}, False, True), old.consent_id: ({}, False, True)}]
+
+
+def test_onchain_revoke_that_fails_n_times_and_then_confirms_ends_revoked_with_n_failed_rows(vault):
+    c = sealed_consent(vault)
+    ask(c, vault)                                                       # the clinician received data: one recipient
+    n, calls, reads, waits, delivered = 3, [], [], [], []
+
+    def onchain_revoke(consent):
+        calls.append(vault.key_store.key_ids(c.consent_id))
+        if len(calls) <= n:
+            raise ConnectionError(f"attempt {len(calls)}: the node did not answer")
+        return chain()(consent)
+
+    def onchain_read(consent):                                          # the chain read before a retry
+        reads.append(len(calls))
+        return {"revoked": False, "tx_hash": None, "block_number": None}
+
+    def wait(attempt):
+        waits.append(attempt)
+        return True
+    out = revoke(c, PATIENT, signed(PATIENT, c), now=NOW, onchain_revoke=onchain_revoke, onchain_read=onchain_read,
+                 wait=wait, vault=vault, send=delivered.append)
+    assert out["result"] == "REVOKED" and out["revoked"] is True and out["complete"] is True and out["pending"] == []
+    assert out["onchain"]["status"] == "SUCCESS" and out["onchain"]["attempt"] == n + 1
+    assert calls == [{}] * (n + 1)                                      # every attempt after the keys were destroyed
+    assert waits == [2, 3, 4] and reads == [1, 2, 3]                    # the chain read before each retry, not before the first
+    attempts = rows(c.consent_id, "ONCHAIN_REVOKE")
+    assert [e["result"] for e in attempts] == ["FAILED"] * n + ["SUCCESS"]
+    assert [e["metadata"]["attempt"] for e in attempts] == [1, 2, 3, 4]
+    assert [e["metadata"]["read_before"] for e in attempts] == [None] + [{"revoked": False}] * n
+    assert all(e["metadata"]["submitted_at"] for e in attempts) and "attempt 2" in attempts[1]["metadata"]["error"]
+    assert attempts[-1]["tx_hash"] == "0x" + "ab" * 32 and attempts[-1]["metadata"]["already_revoked"] is False
+    # the withdrawal is recorded after the first attempt, with the revoke pending, and completed once it confirms
+    assert [e["action"] for e in rows(c.consent_id)][-7:] == [
+        "ONCHAIN_REVOKE", "WITHDRAWAL_NOTIFICATION", "REVOKE_CONSENT", "ONCHAIN_REVOKE", "ONCHAIN_REVOKE", "ONCHAIN_REVOKE",
+        "REVOCATION_COMPLETION"]
+    first = rows(c.consent_id, "REVOKE_CONSENT")[-1]["metadata"]
+    assert first["pending"] == ["onchain_revoke", "link_deletion"] and first["onchain"]["status"] == "FAILED"
+    done = rows(c.consent_id, "REVOCATION_COMPLETION")[-1]
+    assert done["result"] == "SUCCESS" and done["metadata"]["onchain"]["status"] == "SUCCESS" and out["completion_event"] == done
+    assert done["metadata"]["time_source"] == "system-clock-fallback"   # no time of the chain is read for the completion
+    assert len(delivered) == 1 and revocation_service.pending_steps(c.consent_id) == []
+    assert c.token_id is None and revocation_evidence(c, vault=vault)["link_deleted"] is True
+
+
+def test_onchain_revoke_that_never_confirms_is_left_pending_and_completed_later(vault):
+    c = sealed_consent(vault)
+    waits = []
+
+    def node_down(consent):
+        raise RuntimeError("the node is not reachable")
+
+    def until_the_process_stops(attempt):                               # two retries, and then the process stops
+        waits.append(attempt)
+        return attempt <= 3
+    out = revoke(c, PATIENT, signed(PATIENT, c), now=NOW, onchain_revoke=node_down, vault=vault, wait=until_the_process_stops)
+    assert out["result"] == "REVOKED" and out["complete"] is False and out["pending"] == ["onchain_revoke", "link_deletion"]
+    assert waits == [2, 3, 4] and [e["result"] for e in rows(c.consent_id, "ONCHAIN_REVOKE")] == ["FAILED"] * 3
+    assert out["shredded"]["shredded"] is True and ask(c, vault)["deny_code"] == "REVOKED"     # access ended all the same
+    assert rows(c.consent_id, "REVOCATION_COMPLETION")[-1]["result"] == "PENDING" and c.token_id == "SBT-41"
+    assert revocation_service.pending_steps(c.consent_id) == ["onchain_revoke", "link_deletion"]   # Complete Revocation
+    # Complete Revocation once the node answers: the chain is read first, then the revoke is submitted and confirmed
+    reads, calls = [], []
+    done = complete_revocation(c, onchain_revoke=chain(calls), vault=vault, wait=stops,
+                               onchain_read=lambda consent: reads.append(consent.token_id) or {"revoked": False})
+    assert done["result"] == "COMPLETED" and calls == ["SBT-41"] and reads == ["SBT-41"]
+    assert done["onchain"]["attempt"] == 4 and c.token_id is None and revocation_service.pending_steps(c.consent_id) == []
+
+
+def test_onchain_revoke_the_chain_already_holds_counts_as_confirmed_and_is_not_sent_again(vault):
+    c = sealed_consent(vault)
+    sent, reads = [], []
+    mined = {"revoked": True, "tx_hash": "0x" + "ee" * 32, "block_number": 130}
+
+    def receipt_lost(consent):                                          # mined, and its receipt does not come back
+        sent.append(consent.token_id)
+        raise TimeoutError("the receipt of the transaction did not arrive in time")
+
+    def onchain_read(consent):
+        reads.append(consent.token_id)
+        if len(reads) == 1:
+            raise ConnectionError("the node did not answer the read")
+        return dict(mined)
+    out = revoke(c, PATIENT, signed(PATIENT, c), now=NOW, onchain_revoke=receipt_lost, onchain_read=onchain_read,
+                 wait=lambda attempt: True, vault=vault)
+    assert out["result"] == "REVOKED" and out["complete"] is True and out["onchain"]["already_revoked"] is True
+    assert sent == ["SBT-41"] and reads == ["SBT-41", "SBT-41"]         # sent once: a read that fails is a failed attempt
+    attempts = rows(c.consent_id, "ONCHAIN_REVOKE")
+    assert [e["result"] for e in attempts] == ["FAILED", "FAILED", "SUCCESS"]
+    assert attempts[1]["metadata"]["error"].startswith("the chain could not be read before the retry: ")
+    assert attempts[1]["metadata"]["submitted_at"] is None              # nothing was submitted on a failed read
+    assert (attempts[2]["tx_hash"], attempts[2]["block_number"]) == (mined["tx_hash"], 130)
+    assert attempts[2]["metadata"]["already_revoked"] is True and attempts[2]["metadata"]["submitted_at"] is None
+    assert c.token_id is None and revocation_service.pending_steps(c.consent_id) == []
+
+
+def test_onchain_revoke_that_cannot_be_submitted_is_left_pending_without_a_retry(vault):
+    c = sealed_consent(vault)
+    waits = []
+
+    def not_yet(consent):
+        raise revocation_service.CannotSubmit("the mint of this consent is not confirmed on chain yet")
+    out = revoke(c, PATIENT, signed(PATIENT, c), now=NOW, onchain_revoke=not_yet, vault=vault,
+                 wait=lambda attempt: waits.append(attempt) or True)
+    assert waits == [] and out["pending"] == ["onchain_revoke", "link_deletion"] and out["onchain"]["retry"] is False
+    (row,) = rows(c.consent_id, "ONCHAIN_REVOKE")
+    assert row["result"] == "FAILED" and row["metadata"]["error"] == "the mint of this consent is not confirmed on chain yet"
+    assert row["metadata"]["submitted_at"] is None and out["shredded"]["shredded"] is True
+
+
+def test_revocation_while_the_proof_is_verified_releases_nothing(vault):
+    """A request allowed before a revocation and released after it delivers nothing: here the revocation lands while
+    the proof is verified, and the proof is accepted all the same."""
+    c = sealed_consent(vault)
+
+    def accepts_while_the_consent_is_revoked(proof):
+        revoke(c, PATIENT, signed(PATIENT, c), now=NOW, onchain_revoke=chain(), vault=vault)
+        return True
+    r = ask(c, vault, scope=c.scope, verify_proof=accepts_while_the_consent_is_revoked, section_codes_only=True)
+    assert r["allow"] is True and r["proof_verified"] is True           # allowed before the revocation, and the proof accepted
+    assert r["outcome"] == DENIED and r["deny_code"] == "REVOKED" and r["deny_codes"] == ["REVOKED"]
+    assert r["data"] == {} and r["modules"] == [] and r["failed_checks"] == ["VL"] and r["state"] == "REVOKED"
+    assert r["deny_reasons"] == {"REVOKED": "the consent was revoked after the decision, before the release"}
+    row = rows(c.consent_id, "DATA_ACCESS")[-1]
+    assert row["result"] == DENIED and row["metadata"]["modules_released"] == [] and row["metadata"]["key_references"] == {}
+    assert row["metadata"]["decision_matrix"]["ALLOW"] is True and row["metadata"]["zk_proof_verified"] is True
+
+
+def test_revocation_between_the_verification_and_the_release_releases_nothing(vault, monkeypatch):
+    """The other interleaving: the proof is verified, and the revocation lands before the vault is opened. The request
+    holds an object of its own, so the record is read again from the consent store."""
+    c = sealed_consent(vault)
+    request_copy = copy.deepcopy(c)
+    verify = release_service._verify
+
+    def then_revoked(proof, verify_proof):
+        out = verify(proof, verify_proof)
+        revoke(c, PATIENT, signed(PATIENT, c), now=NOW, onchain_revoke=chain(), vault=vault)
+        return out
+    monkeypatch.setattr(release_service, "_verify", then_revoked)
+    r = ask(request_copy, vault, scope=c.scope, section_codes_only=True)
+    assert r["allow"] is True and r["proof_verified"] is True
+    assert r["outcome"] == DENIED and r["deny_code"] == "REVOKED" and r["data"] == {} and r["failed_checks"] == ["VL"]
+    assert request_copy.revoked is False and consent_db.get(c.consent_id).revoked is True
+
+
+def test_record_read_again_refuses_while_the_keys_still_exist_and_fails_closed(vault, monkeypatch):
+    """The record marked REVOKED and the keys not destroyed yet (as a revocation in another process may stand): the
+    record read again is what refuses the release. A record that cannot be read again is refused as well."""
+    c = sealed_consent(vault)
+    request_copy = copy.deepcopy(c)
+    verify = release_service._verify
+
+    def then_marked(proof, verify_proof):
+        out = verify(proof, verify_proof)
+        consent_db.revoke(c.consent_id)                                 # marked REVOKED, the keys still in the key store
+        return out
+    monkeypatch.setattr(release_service, "_verify", then_marked)
+    r = ask(request_copy, vault, scope=c.scope)
+    assert r["outcome"] == DENIED and r["deny_code"] == "REVOKED" and r["data"] == {}
+    assert vault.key_store.has_key(c.consent_id) and vault.has_copy(c.consent_id)      # the keys were there
+    monkeypatch.setattr(release_service, "_verify", verify)
+    d = sealed_consent(vault)
+
+    class Unreadable:
+        def get(self, consent_id):
+            raise OSError("the consent store is not reachable")
+
+    class Empty:
+        def get(self, consent_id):
+            return None
+    r = ask(d, vault, scope=d.scope, consent_store=Unreadable())
+    assert r["outcome"] == DENIED and r["deny_codes"] == ["RECORD-INVALID"] and r["data"] == {} and "not reachable" in r["reason"]
+    r = ask(d, vault, scope=d.scope, consent_store=Empty())
+    assert r["outcome"] == DENIED and r["deny_codes"] == ["RECORD-INVALID"] and r["data"] == {}
+    assert ask(d, vault, scope=d.scope)["outcome"] == GRANTED          # read from the consent store: released
 
 
 # ---------------------------------------------------------------------------

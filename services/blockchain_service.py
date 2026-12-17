@@ -26,6 +26,8 @@ file that is there and cannot be read is named by configuration_problem like any
 2026-12-17: the two trees of a request are built from the ConsentIssued and ConsentRevoked events read at one block, in
 one request (chain_trees), and must give the two roots of the contract at that block. Before, consents(i) was read once
 for each token after the time t of the request was fixed, so the proof came later with every token issued.
+2026-12-17 (decision D13): revocation_on_chain reads whether the token of a consent is revoked, the chain read that
+comes before each retry of the on-chain revoke of Algorithm 6.4.
 '''
 import logging
 import os
@@ -165,6 +167,27 @@ def revoke_onchain(consent):
     if not has_chain_token(consent):
         raise RuntimeError("the consent has no token on ConsentSBTv4")
     return token_client().revoke(int(str(consent.token_id)[4:]))
+
+
+def revocation_on_chain(consent, lookback_blocks=60000):
+    '''The chain read before a retry of the on-chain revoke (Algorithm 6.4, decision D13): whether the ConsentSBTv4
+    token of the consent is revoked (the flag the token stores), and, for a revoked token, the transaction and block of
+    its ConsentRevoked event when the node serves that query (tx_hash and block_number are None when it does not).
+    "Already revoked" counts as success, so a revoke whose receipt was lost is not sent a second time. None for a
+    consent without a token on ConsentSBTv4. An error of the chain is raised: the attempt then fails and is retried.'''
+    if not has_chain_token(consent):
+        return None
+    token = int(str(consent.token_id)[4:])
+    client = token_client(read_only=True)
+    out = {"revoked": client.consent_of(token)["revoked"] is True, "tx_hash": None, "block_number": None}
+    if out["revoked"]:
+        try:
+            first = max(deploy_block(), client.w3.eth.block_number - lookback_blocks, 0)
+            for event in client.contract.events.ConsentRevoked().get_logs(from_block=first, argument_filters={"tokenId": token}):
+                out["tx_hash"], out["block_number"] = client.w3.to_hex(event["transactionHash"]), int(event["blockNumber"])
+        except Exception as e:
+            log.warning("could not read the ConsentRevoked event of token %s: %s", token, safe_text.redact(e))
+    return out
 
 
 def chain_time():
