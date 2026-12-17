@@ -3,8 +3,9 @@ The key store, the consent-bound encrypted copy, the release of the requested mo
 the revocation with its authority rule, the deletion, unintelligibility and notification tests of Section 6.5.3, and
 the limits of the claim. Offline: no network and no keys from the environment. The chain is replaced by a callable,
 and one test runs the ConsentSBTv3 bytecode on an in-memory EVM (eth-tester)."""
-import copy, json, os, uuid
+import base64, copy, json, os, shutil, sqlite3, uuid
 import pytest
+from contextlib import closing
 from datetime import datetime, timedelta
 from eth_account import Account
 from web3 import Web3
@@ -800,6 +801,140 @@ def test_backup_of_the_ciphertext_cannot_be_decrypted_after_the_keys_are_destroy
         aad = key_store._associated_data(c.consent_id, module, blob["key_id"])
         plain = key_store._unseal(copied_keys[module], bytes.fromhex(blob["nonce"]), bytes.fromhex(blob["ciphertext"]), aad)
         assert json.loads(plain)["value"] == RECORD[module]
+
+
+# The two tests of the key store that Chapter 6 point 18 asks for (decision D32). They are tests of the suite only: the
+# final run captures no key, because a captured key is a copy of the key outside the key store, the very thing the
+# condition of the claim in Section 6.2.4 rules out.
+def written_forms(key):
+    """The forms in which a key can be written into a file: its bytes, hexadecimal text in either case, and base64."""
+    return [key, key.hex().encode(), key.hex().upper().encode(), base64.b64encode(key), base64.urlsafe_b64encode(key)]
+
+
+def files_in(*folders):
+    return sorted(p for folder in folders for p in folder.rglob("*") if p.is_file())
+
+
+def keys_recovered_from(paths, retained):
+    """What an operator who holds the files recovers without knowing any key: every 32 consecutive bytes of every file,
+    tried as the key of every module of the retained copies (consent -> the copy as export_copy() gives it). Returns
+    the pairs (consent, module) whose copy opens."""
+    blobs = [(cid, module, bytes.fromhex(b["nonce"]), bytes.fromhex(b["ciphertext"]),
+              key_store._associated_data(cid, module, b["key_id"])) for cid, held in retained.items() for module, b in held.items()]
+    opened = set()
+    for path in paths:
+        data = path.read_bytes()
+        for start in range(len(data) - key_store.KEY_BYTES + 1):
+            candidate = data[start:start + key_store.KEY_BYTES]
+            for cid, module, nonce, ciphertext, aad in blobs:
+                if (cid, module) in opened:
+                    continue
+                try:
+                    key_store._unseal(candidate, nonce, ciphertext, aad)
+                    opened.add((cid, module))
+                except DecryptionError:
+                    pass
+    return opened
+
+
+def test_key_captured_before_the_revocation_still_opens_the_retained_copy(tmp_path):
+    # The first test (Chapter 6 point 18): the key is the only barrier. A key captured before the revocation, here
+    # from a backup of the key store, still opens the copy of the ciphertext that a backup of the vault retains after
+    # the revocation, while the key store refuses it and no other key opens it. The claim of Section 6.2.4 therefore
+    # holds on its condition: no copy of the key exists outside the key store, a backup of the store included.
+    keys_path, vault_path = tmp_path / "keystore" / "halah_keys.db", tmp_path / "vault" / "halah_vault.db"
+    keys = KeyStore(str(keys_path))
+    vault = DataVault(keys, str(vault_path))
+    c = sealed_consent(vault)
+    assert ask(c, vault, scope=c.scope)["outcome"] == GRANTED
+    sealed = vault.export_copy(c.consent_id)
+    in_store = {m: k for (_, m), k in stored_keys(keys, c.consent_id).items()}
+    backup = tmp_path / "backup"                                       # before the revocation: a backup of both stores
+    backup.mkdir()
+    shutil.copyfile(vault_path, backup / "halah_vault.db")
+    shutil.copyfile(keys_path, backup / "halah_keys.db")
+
+    out = revoke(c, "did:parent:A", signed("did:parent:A", c), now=NOW, onchain_revoke=chain(), vault=vault)
+    assert out["result"] == "REVOKED" and out["shredded"]["shredded"] is True
+    assert not vault.has_copy(c.consent_id) and stored_keys(keys, c.consent_id) == {} and keys.is_destroyed(c.consent_id)
+
+    # the retained copy is the ciphertext as it was sealed: the revocation did not touch it
+    retained = DataVault(KeyStore(), str(backup / "halah_vault.db")).export_copy(c.consent_id)
+    assert retained == sealed and sorted(retained) == ["Medication", "Observation"]
+    # the captured keys, read from the backup of the key store, are the keys the store held for each module
+    with closing(sqlite3.connect(str(backup / "halah_keys.db"))) as copied:
+        captured = {m: bytes(k) for m, k in copied.execute("SELECT module, key FROM keys WHERE consent_id=?", (c.consent_id,))}
+    assert captured == in_store and len(set(captured.values())) == 2
+    for module, blob in retained.items():
+        nonce, ciphertext = bytes.fromhex(blob["nonce"]), bytes.fromhex(blob["ciphertext"])
+        aad = key_store._associated_data(c.consent_id, module, blob["key_id"])
+        with pytest.raises(KeyDestroyedError):                         # the key store refuses
+            keys.decrypt(c.consent_id, module, nonce, ciphertext)
+        other_module = [k for m, k in captured.items() if m != module]
+        for other in [os.urandom(key_store.KEY_BYTES)] + other_module:  # no other key opens it, not even the key of the other module
+            with pytest.raises(DecryptionError):
+                key_store._unseal(other, nonce, ciphertext, aad)
+        plain = key_store._unseal(captured[module], nonce, ciphertext, aad)   # the captured key opens it to the record
+        assert data_vault._decode(plain) == RECORD[module]
+    # restored into the vault, the copy still does not open through the Controller: its keys are gone from the store
+    assert vault.import_copy(retained) and vault.has_copy(c.consent_id)
+    with pytest.raises(KeyDestroyedError):
+        vault.open(c.consent_id, c.scope)
+
+
+def test_key_cannot_be_recovered_from_the_files_of_the_store_after_the_revocation(tmp_path, monkeypatch):
+    # The second test (Chapter 6 point 18). The key store, the vault and the application database keep their files in
+    # folders of this test. After a revocation through Algorithm 6.4, no key of the consent is in any of their files,
+    # as bytes, as hexadecimal text or as base64, and no 32 bytes of the files of the key store open its retained copy.
+    # The same searches find the keys of a consent that was not revoked, so they would find a key that was left. The
+    # destruction is still in force when the store is opened again from its file.
+    keys_dir, vault_dir, data_dir = tmp_path / "keystore", tmp_path / "vault", tmp_path / "data"
+    monkeypatch.setenv("HALAH_DB_PATH", str(data_dir / "halah.db"))   # the application database of this test
+    keys = KeyStore(str(keys_dir / "halah_keys.db"))
+    vault = DataVault(keys, str(vault_dir / "halah_vault.db"))
+    c, bystander = sealed_consent(vault), sealed_consent(vault)
+    assert ask(c, vault, scope=c.scope)["outcome"] == GRANTED and ask(bystander, vault)["outcome"] == GRANTED
+    retained = {cid: vault.export_copy(cid) for cid in (c.consent_id, bystander.consent_id)}
+    captured, kept = stored_keys(keys, c.consent_id), stored_keys(keys, bystander.consent_id)
+    assert len(captured) == len(kept) == 2 and db.db_path() == str(data_dir / "halah.db")
+    store_files = files_in(keys_dir)
+    assert [p.name for p in store_files] == ["halah_keys.db"]
+    assert (data_dir / "halah.db") in files_in(data_dir) and (vault_dir / "halah_vault.db") in files_in(vault_dir)
+    # before the revocation the operator who holds the files of the store recovers every key
+    assert all(key in store_files[0].read_bytes() for key in captured.values())
+    assert keys_recovered_from(store_files, retained) == {(cid, m) for cid in retained for m in ("Medication", "Observation")}
+
+    out = revoke(c, "did:parent:A", signed("did:parent:A", c), now=NOW, onchain_revoke=chain(), vault=vault)
+    assert out["result"] == "REVOKED" and out["shredded"]["shredded"] is True and out["shredded"]["keys_remaining"] == 0
+
+    # after it, no key of the consent is in any file of the key store, the vault or the application database
+    def no_key_of_the_consent_in_the_files():
+        for path in files_in(keys_dir, vault_dir, data_dir):
+            data = path.read_bytes()
+            for key in captured.values():
+                assert not any(form in data for form in written_forms(key)), path.name
+        store = (keys_dir / "halah_keys.db").read_bytes()
+        assert all(any(form in store for form in written_forms(key)) for key in kept.values())   # the search finds a kept key
+
+    no_key_of_the_consent_in_the_files()
+    # and the operator who tries every 32 bytes of the files of the store recovers the keys of the other consent only
+    assert files_in(keys_dir) == store_files
+    assert keys_recovered_from(store_files, retained) == {(bystander.consent_id, "Medication"), (bystander.consent_id, "Observation")}
+
+    # the Controller restarts: the store opened again from its file still holds the destruction
+    keys._db.close()
+    vault._db.close()
+    keys = KeyStore(str(keys_dir / "halah_keys.db"))
+    vault = DataVault(keys, str(vault_dir / "halah_vault.db"))
+    assert keys.is_destroyed(c.consent_id) and not keys.has_key(c.consent_id) and keys.key_ids(c.consent_id) == {}
+    assert keys.destruction_record(c.consent_id)["key_ids"] == out["shredded"]["key_ids"]
+    for module, blob in retained[c.consent_id].items():
+        with pytest.raises(KeyDestroyedError):
+            keys.decrypt(c.consent_id, module, bytes.fromhex(blob["nonce"]), bytes.fromhex(blob["ciphertext"]))
+        with pytest.raises(KeyDestroyedError):                         # and makes no key for the consent again
+            keys.create_key(c.consent_id, module)
+    assert not vault.has_copy(c.consent_id) and vault.open(bystander.consent_id, ["Observation"]) == {"Observation": RECORD["Observation"]}
+    no_key_of_the_consent_in_the_files()
 
 
 def test_every_recipient_recorded_in_the_ledger_is_notified_once(vault):
