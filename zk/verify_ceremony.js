@@ -2,6 +2,7 @@
 //        --contributor "<role>" "<contribution hash it showed>"     once for each contributor, in the order of the contributions
 //        --beacon <hex> --beacon-iterations <n> --beacon-source "<the public source fixed before the first contribution>"
 //        [--record <folder>]                                          default zk/ceremony, the tracked folder of the record
+//        [--replace]                                                  replace a record and verification key already in the folder
 // node zk/verify_ceremony.js check-key --ptau <file> --zkey <file>  the checks of the key alone, for zk/build_decision.sh
 //
 // The trusted-setup ceremony of the decision circuit (Chapter 7, point 8; decision D17), checked before its key is used:
@@ -10,6 +11,7 @@
 // snarkjs zkey verify alone accepts a key with no phase-two contribution: its delta is then gamma, and anyone can forge a
 // proof that the verifier contract accepts. So each check below is made apart, and the key is refused if one fails:
 //   PHASE-ONE     the blake2b of the ptau file is the published blake2b of powersOfTau28_hez_final_14.ptau
+//   CIRCUIT       the sha256 of the r1cs is that of the decision circuit of depth 16, the one circuit of phase two (record only)
 //   ZKEY-VERIFY   snarkjs zkey verify: the key belongs to this r1cs and this phase one, and each contribution follows from
 //                 the one before (record only: zk/build_decision.sh runs it itself)
 //   CONTRIBUTIONS at least two contributions besides the beacon
@@ -20,7 +22,10 @@
 // (halah_decision_ceremony.json: contribution hashes and the role of each contributor, the beacon, the circuit, the phase
 // one, the sha256 of the final key and of the verification key) and the verification key itself
 // (halah_decision_verification_key.json, exported by the snarkjs command line as zk/build_decision.sh exports it, so the
-// same key gives the same file). Exit code 0 accepted, 1 refused, 2 the check could not be run.
+// same key gives the same file). Each contribution has a role of its own, the beacon included. record is not run when the
+// folder already holds a record or a verification key, unless --replace is given; it writes the record before the
+// verification key, each under a temporary name renamed into place, so that a new verification key is never left beside a
+// record that does not name it. Exit code 0 accepted, 1 refused, 2 the check could not be run.
 const path = require("path"), fs = require("fs"), crypto = require("crypto");
 const { pathToFileURL } = require("url"), { execFileSync } = require("child_process");
 
@@ -30,10 +35,19 @@ const HERMEZ = {
   file: "powersOfTau28_hez_final_14.ptau", power: 14,
   blake2b: "eeefbcf7c3803b523c94112023c7ff89558f9b8e0cf5d6cdcba3ade60f168af4a181c9c21774b94fbae6c90411995f7d854d02ebd93fb66043dbb06f17a831c1",
 };
+// halah_decision.r1cs: the sha256 of the r1cs of zk/halah_decision.circom at depth 16 (8,760 constraints, 7 public inputs),
+// compiled as zk/build_decision.sh compiles it (circom2 0.2.23, --O2, circomlib 2.0.5). Phase two is made for this circuit
+// only (decision D17), so record refuses the r1cs of any other circuit, the same circuit at depth 8 included.
+const CIRCUIT = { depth: 16, sha256: "ff4ae9e1056f0524fb43e389adbae1143f5f39494b2204bef1737840b3d070b5" };
 const SNARKJS_VERSION = "0.7.4";                         // as zk/build_decision.sh installs it
 const RECORD = "halah_decision_ceremony.json", VERIFICATION_KEY = "halah_decision_verification_key.json";
 
 class UsageError extends Error {}
+
+// The files of a record already in the folder (any entry of that name), which record replaces only when --replace is given.
+function kept(folder) {
+  return [RECORD, VERIFICATION_KEY].filter((name) => fs.lstatSync(path.join(folder, name), { throwIfNoEntry: false }));
+}
 
 function parse(argv) {
   const mode = argv[0], a = { contributors: [] };
@@ -44,6 +58,8 @@ function parse(argv) {
     if (argv[i] === "--contributor" && mode === "record") {
       if (argv[i + 2] === undefined) throw new UsageError("--contributor takes a role and a hash");
       a.contributors.push({ role: argv[i + 1], hash: argv[i + 2] }); i += 2;
+    } else if (argv[i] === "--replace" && mode === "record") {
+      a.replace = true;
     } else if (single[argv[i]] && argv[i + 1] !== undefined) {
       a[single[argv[i]]] = argv[i + 1]; i += 1;
     } else throw new UsageError("unknown or incomplete argument " + argv[i]);
@@ -61,12 +77,21 @@ function parse(argv) {
     if (!/^[0-9]+$/.test(a.iterations)) throw new UsageError("--beacon-iterations is a whole number");
     a.iterations = Number(a.iterations);
     if (!a.source.trim()) throw new UsageError("--beacon-source names where the beacon comes from");
+    const roles = new Set(["beacon"]);                     // the role of the last contribution in the record
     for (const c of a.contributors) {
       // the hash as snarkjs shows it: four lines of four groups of eight hex digits, or the same digits in one piece
       c.hash = String(c.hash || "").replace(/\s+/g, "").toLowerCase();
       if (!String(c.role || "").trim()) throw new UsageError("--contributor needs the role of the contributor");
       if (!/^[0-9a-f]{128}$/.test(c.hash)) throw new UsageError("the hash reported for " + c.role + " is not 128 hex digits");
+      const role = c.role.trim().toLowerCase();
+      if (roles.has(role)) throw new UsageError("the role " + c.role.trim() + " is given to two contributions: each has a role of its own");
+      roles.add(role);
     }
+    a.folder = path.resolve(a.record || path.join(__dirname, "ceremony"));
+    const there = kept(a.folder);
+    if (there.length && !a.replace)
+      throw new UsageError(a.folder + " already holds " + there.join(" and ")
+        + ": record replaces a record or a verification key only when --replace is given");
   }
   a.mode = mode;
   return a;
@@ -120,6 +145,10 @@ async function main() {
 
   let circuit = null;
   if (a.mode === "record") {
+    const r1csHash = await fileHash("sha256", a.r1cs);
+    check("CIRCUIT", r1csHash === CIRCUIT.sha256, r1csHash === CIRCUIT.sha256
+      ? path.basename(a.r1cs) + " is the r1cs of the decision circuit of depth " + CIRCUIT.depth
+      : "sha256 of " + path.basename(a.r1cs) + " is " + r1csHash + ", not that of the decision circuit of depth " + CIRCUIT.depth);
     const errors = [], logger = { debug() {}, info() {}, warn: (m) => errors.push(String(m)), error: (m) => errors.push(String(m)) };
     let ok = false;
     try { ok = await snarkjs.zKey.verifyFromR1cs(a.r1cs, a.ptau, a.zkey, logger) === true; }
@@ -128,7 +157,7 @@ async function main() {
     check("ZKEY-VERIFY", ok, ok ? "the key belongs to " + path.basename(a.r1cs) + " and this phase one, and every contribution follows from the one before"
                                 : "snarkjs zkey verify refuses the key: " + reason);
     const info = await snarkjs.r1cs.info(a.r1cs);
-    circuit = { r1cs: path.basename(a.r1cs), r1cs_sha256: await fileHash("sha256", a.r1cs),
+    circuit = { r1cs: path.basename(a.r1cs), r1cs_sha256: r1csHash,
                 constraints: info.nConstraints, public_inputs: info.nPubInputs + info.nOutputs };
   }
 
@@ -163,26 +192,35 @@ async function main() {
   if (failed.length) { console.log("CEREMONY KEY REFUSED: " + failed.join(", ")); return 1; }
   if (a.mode === "check-key") { console.log("CEREMONY KEY ACCEPTED"); return 0; }
 
-  // The record, written only now. The verification key is exported by the snarkjs command line, as zk/build_decision.sh
-  // exports it, so its sha256 here is that of zk/build/halah_decision_verification_key.json once the key is installed.
-  const folder = path.resolve(a.record || path.join(__dirname, "ceremony"));
+  // The record, written only now, and before the verification key it names: each is first written under a temporary name
+  // in the folder, then renamed into place, the record first. The verification key is exported by the snarkjs command
+  // line, as zk/build_decision.sh exports it, so its sha256 here is that of zk/build/halah_decision_verification_key.json
+  // once the key is installed.
+  const folder = a.folder;
   fs.mkdirSync(folder, { recursive: true });
-  const vkPath = path.join(folder, VERIFICATION_KEY);
-  execFileSync(process.execPath, [path.join(dir, "build", "cli.cjs"), "zkey", "export", "verificationkey", a.zkey, vkPath], { stdio: "pipe" });
-  const last = key.contributions[key.contributions.length - 1];
-  const record = {
-    ceremony: "trusted setup of the decision circuit (Chapter 7, point 8; decision D17)",
-    circuit: Object.assign(circuit, { circuit_hash: key.circuitHash }),
-    phase_one: { file: HERMEZ.file, blake2b: phaseOne, power: HERMEZ.power },
-    phase_two: made.map((c, i) => ({ number: i + 1, role: a.contributors[i].role.trim(), name_in_key: c.name, hash: c.hash }))
-      .concat([{ number: key.contributions.length, role: "beacon", name_in_key: last.name, hash: last.hash,
-                 beacon: { value: last.beacon.value, iterations_exp: last.beacon.iterations_exp, source: a.source.trim() } }]),
-    final_zkey: { file: path.basename(a.zkey), sha256: await fileHash("sha256", a.zkey) },
-    verification_key: { file: VERIFICATION_KEY, sha256: await fileHash("sha256", vkPath) },
-    checks: results.map((r) => r.id),
-    snarkjs: SNARKJS_VERSION,
-  };
-  fs.writeFileSync(path.join(folder, RECORD), JSON.stringify(record, null, 1) + "\n");
+  const temporary = (name) => path.join(folder, "." + name + "." + process.pid + ".tmp");
+  const recordTemporary = temporary(RECORD), vkTemporary = temporary(VERIFICATION_KEY);
+  try {
+    execFileSync(process.execPath, [path.join(dir, "build", "cli.cjs"), "zkey", "export", "verificationkey", a.zkey, vkTemporary], { stdio: "pipe" });
+    const last = key.contributions[key.contributions.length - 1];
+    const record = {
+      ceremony: "trusted setup of the decision circuit (Chapter 7, point 8; decision D17)",
+      circuit: Object.assign(circuit, { circuit_hash: key.circuitHash }),
+      phase_one: { file: HERMEZ.file, blake2b: phaseOne, power: HERMEZ.power },
+      phase_two: made.map((c, i) => ({ number: i + 1, role: a.contributors[i].role.trim(), name_in_key: c.name, hash: c.hash }))
+        .concat([{ number: key.contributions.length, role: "beacon", name_in_key: last.name, hash: last.hash,
+                   beacon: { value: last.beacon.value, iterations_exp: last.beacon.iterations_exp, source: a.source.trim() } }]),
+      final_zkey: { file: path.basename(a.zkey), sha256: await fileHash("sha256", a.zkey) },
+      verification_key: { file: VERIFICATION_KEY, sha256: await fileHash("sha256", vkTemporary) },
+      checks: results.map((r) => r.id),
+      snarkjs: SNARKJS_VERSION,
+    };
+    fs.writeFileSync(recordTemporary, JSON.stringify(record, null, 1) + "\n");
+    fs.renameSync(recordTemporary, path.join(folder, RECORD));
+    fs.renameSync(vkTemporary, path.join(folder, VERIFICATION_KEY));
+  } finally {
+    for (const file of [recordTemporary, vkTemporary]) fs.rmSync(file, { force: true });
+  }
   console.log("CEREMONY KEY ACCEPTED: record written to " + path.join(folder, RECORD));
   return 0;
 }

@@ -4,8 +4,11 @@ as ZKEY.
 
 snarkjs zkey verify alone accepts a key with no phase-two contribution. Its delta is then gamma, and with it anyone can
 forge a proof that the verifier contract accepts. The verify script refuses such a key, a key of another circuit, a key
-with fewer than two contributions besides the beacon and a key whose phase one is not the Hermez file of power 14; it
-accepts the key of a ceremony on the Hermez file with two contributions and the beacon, and records it.
+with fewer than two contributions besides the beacon and a key whose phase one is not the Hermez file of power 14 (its
+published blake2b, decision Q10, which the download step of zk/ceremony/commands.txt also checks); it accepts the key of a
+ceremony on the Hermez file with two contributions and the beacon, and records it. In record it also refuses an r1cs other
+than that of the decision circuit of depth 16, two contributions with the same role, and a folder that already holds a
+record or a verification key unless --replace is given; it writes the record before the verification key.
 
 The keys of these tests are DEVELOPMENT keys made here on the r1cs of zk/build (groth16 setup, two contributions whose
 entropy is given on the command line, a beacon of a fixed value), on each of two phase-one files:
@@ -13,6 +16,8 @@ entropy is given on the command line, a beacon of a fixed value), on each of two
                that file, or with a file of another blake2b, these tests are skipped with the reason.
   development  the development phase one of zk/build (bash zk/build_decision.sh). The same keys are then refused for their
                phase one, and every other check gives the result it gives on the Hermez file.
+The writing of the record is tested on the development phase one too, with a copy of the script whose pinned blake2b is
+that of the development file; the script itself keeps the published one.
 Skipped, with the reason, without Node, snarkjs 0.7.4 in zk/node_modules or the circuit builds of zk/build."""
 import hashlib
 import json
@@ -33,9 +38,11 @@ HERMEZ_BLAKE2B = ("eeefbcf7c3803b523c94112023c7ff89558f9b8e0cf5d6cdcba3ade60f168
 PHASE_ONE = {"hermez": os.path.join(BUILD, "ceremony", "powersOfTau28_hez_final_14.ptau"),
              "development": os.path.join(BUILD, "pot14_dev_final.ptau")}
 R1CS = os.path.join(BUILD, "halah_decision.r1cs")
+D8_R1CS = os.path.join(BUILD, "halah_decision_d8.r1cs")         # the same circuit at depth 8 (DEPTH=8 bash zk/build_decision.sh)
 OTHER_R1CS = os.path.join(BUILD, "consent_validity.r1cs")      # another circuit: the one-predicate circuit of build_zk.sh
 BEACON = "0102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f20"
-CHECKS = ("PHASE-ONE", "ZKEY-VERIFY", "CONTRIBUTIONS", "BEACON", "DELTA", "REPORTED")
+CHECKS = ("PHASE-ONE", "CIRCUIT", "ZKEY-VERIFY", "CONTRIBUTIONS", "BEACON", "DELTA", "REPORTED")
+RECORD_FILES = ["halah_decision_ceremony.json", "halah_decision_verification_key.json"]
 
 
 def plain(text):
@@ -72,27 +79,40 @@ def compact(shown):
     return re.sub(r"\s+", "", shown).lower()
 
 
-def verify(*args):
-    """Run zk/verify_ceremony.js: (exit code, {check: True for PASS, False for FAIL}, output)."""
-    r = subprocess.run(["node", SCRIPT, *args], capture_output=True, text=True, timeout=600)
+def verify(*args, script=SCRIPT):
+    """Run zk/verify_ceremony.js (or `script`): (exit code, {check: True for PASS, False for FAIL}, output)."""
+    r = subprocess.run(["node", script, *args], capture_output=True, text=True, timeout=600)
     out = r.stdout
     results = {m.group(2): m.group(1) == "PASS" for m in re.finditer(r"^(PASS|FAIL) ([A-Z-]+):", out, re.M)}
     return r.returncode, results, out
 
 
-def record_args(keys, zkey, record, contributors=None, beacon=BEACON, other=False):
+def record_args(keys, zkey, record, contributors=None, beacon=BEACON, other=False, r1cs=R1CS,
+                source="a value fixed for the test"):
     """The arguments of record for the decision circuit, with the hashes the two contributions showed (those of the key
     of the other circuit when `other`)."""
-    args = ["record", "--r1cs", R1CS, "--ptau", keys["ptau"], "--zkey", zkey]
+    args = ["record", "--r1cs", r1cs, "--ptau", keys["ptau"], "--zkey", zkey]
     for role, shown in contributors or (("Contributor 1", keys["other_shown" if other else "shown"][0]),
                                          ("Contributor 2", keys["other_shown" if other else "shown"][1])):
         args += ["--contributor", role, shown]
-    return args + ["--beacon", beacon, "--beacon-iterations", "10", "--beacon-source", "a value fixed for the test",
-                   "--record", str(record)]
+    return args + ["--beacon", beacon, "--beacon-iterations", "10", "--beacon-source", source, "--record", str(record)]
 
 
-@pytest.fixture(scope="module", params=sorted(PHASE_ONE))
-def phase_one(request):
+def pinned_copy(tmp_path, ptau):
+    """zk/verify_ceremony.js in a copy whose pinned blake2b is that of `ptau`, beside a link to zk/node_modules: on the
+    development phase one the copy accepts what the script accepts on the Hermez file (on the Hermez file it is the script
+    itself). Every other check is the script's own."""
+    copy = tmp_path / "pinned"
+    copy.mkdir()
+    with open(SCRIPT) as f:
+        script = f.read()
+    assert script.count(HERMEZ_BLAKE2B) == 1
+    (copy / "verify_ceremony.js").write_text(script.replace(HERMEZ_BLAKE2B, blake2b(ptau)))
+    os.symlink(os.path.join(ZK, "node_modules"), copy / "node_modules")
+    return str(copy / "verify_ceremony.js")
+
+
+def need_snarkjs():
     if shutil.which("node") is None:
         pytest.skip("Node is not installed: the keys are made and checked with snarkjs on Node")
     try:
@@ -102,6 +122,11 @@ def phase_one(request):
         version = None
     if version != "0.7.4":
         pytest.skip("snarkjs 0.7.4 is not in zk/node_modules (found: %s): run bash zk/build_decision.sh" % version)
+
+
+@pytest.fixture(scope="module", params=sorted(PHASE_ONE))
+def phase_one(request):
+    need_snarkjs()
     if not os.path.exists(R1CS):
         pytest.skip("zk/build holds no build of the decision circuit: run bash zk/build_decision.sh")
     path = PHASE_ONE[request.param]
@@ -151,6 +176,73 @@ def test_the_commands_and_the_script_pin_the_same_phase_one_file():
     assert 'blake2b: "%s"' % HERMEZ_BLAKE2B in script
 
 
+def test_the_download_step_refuses_a_file_with_another_blake2b(tmp_path):
+    """Step 1 of zk/ceremony/commands.txt, run as written on a file in the place of the Hermez file: b2sum -c refuses it
+    unless its blake2b is the published one."""
+    if shutil.which("b2sum") is None:
+        pytest.skip("b2sum is not installed")
+    with open(os.path.join(ZK, "ceremony", "commands.txt")) as f:
+        line = next(l.strip() for l in f if "| b2sum -c -" in l)
+    (tmp_path / "zk" / "build" / "ceremony").mkdir(parents=True)
+    other = tmp_path / "zk" / "build" / "ceremony" / "powersOfTau28_hez_final_14.ptau"
+    other.write_bytes(b"a file that is not the Hermez file of power 14")
+    r = subprocess.run(["bash", "-c", line], capture_output=True, text=True, cwd=str(tmp_path), timeout=60)
+    assert r.returncode != 0 and "FAILED" in r.stdout, r.stdout + r.stderr
+    # the same line with the blake2b of that file accepts it: the line checks the hash it carries
+    r = subprocess.run(["bash", "-c", line.replace(HERMEZ_BLAKE2B, blake2b(str(other)))], capture_output=True, text=True,
+                       cwd=str(tmp_path), timeout=60)
+    assert r.returncode == 0 and r.stdout.strip().endswith(": OK"), r.stdout + r.stderr
+
+
+def test_a_phase_one_with_another_blake2b_is_refused(tmp_path):
+    """The pin of zk/verify_ceremony.js (decision Q10), on any file whose blake2b is not the published one; the keys of a
+    ceremony on another phase one are refused below, by record and by zk/build_decision.sh."""
+    need_snarkjs()
+    ptau, zkey = tmp_path / "other.ptau", tmp_path / "other.zkey"
+    ptau.write_bytes(b"a file that is not the Hermez file of power 14")
+    zkey.write_bytes(b"not a key")
+    code, results, out = verify("check-key", "--ptau", str(ptau), "--zkey", str(zkey))
+    assert code == 1 and results["PHASE-ONE"] is False, out
+    assert ("FAIL PHASE-ONE: blake2b of other.ptau is %s, not that of powersOfTau28_hez_final_14.ptau" % blake2b(str(ptau))
+            in out), out
+    assert "CEREMONY KEY REFUSED: PHASE-ONE" in out
+
+
+def test_the_script_pins_the_r1cs_of_the_decision_circuit_of_depth_16(tmp_path):
+    """The sha256 that record pins is that of the r1cs compiled from zk/halah_decision.circom as zk/build_decision.sh
+    compiles it, so the pin is that of the circuit of this commit."""
+    need_snarkjs()
+    if not os.path.exists(os.path.join(ZK, "node_modules", "circom2", "cli.js")):
+        pytest.skip("circom2 is not in zk/node_modules: run bash zk/build_decision.sh")
+    with open(SCRIPT) as f:
+        pinned = re.search(r'const CIRCUIT = \{ depth: 16, sha256: "([0-9a-f]{64})" \};', f.read()).group(1)
+    lib = os.path.dirname(os.path.realpath(os.path.join(ZK, "node_modules", "circomlib")))
+    r = subprocess.run(["node", os.path.join(ZK, "node_modules", "circom2", "cli.js"), os.path.join(ZK, "halah_decision.circom"),
+                        "--r1cs", "--wasm", "--sym", "--O2", "-o", str(tmp_path), "-l", lib],
+                       capture_output=True, text=True, cwd="/", timeout=600)
+    assert r.returncode == 0, plain(r.stdout + r.stderr)
+    assert sha256(tmp_path / "halah_decision.r1cs") == pinned
+    info = snarkjs("r1cs", "info", str(tmp_path / "halah_decision.r1cs"))
+    assert "# of Constraints: 8760" in info and "# of Public Inputs: 7" in info
+
+
+def test_two_contributions_with_the_same_role_are_refused(tmp_path):
+    """Each contribution has a role of its own in the record, the beacon's included; record is not run otherwise."""
+    if shutil.which("node") is None:
+        pytest.skip("Node is not installed")
+    junk = tmp_path / "file"
+    junk.write_bytes(b"x")
+    for roles in (("Contributor 1", "Contributor 1"), ("Contributor 1", " contributor 1 "), ("Contributor 1", "Beacon")):
+        args = ["record", "--r1cs", str(junk), "--ptau", str(junk), "--zkey", str(junk)]
+        for role in roles:
+            args += ["--contributor", role, "ab" * 64]
+        r = subprocess.run(["node", SCRIPT, *args, "--beacon", BEACON, "--beacon-iterations", "10", "--beacon-source", "x",
+                            "--record", str(tmp_path / "record")], capture_output=True, text=True, timeout=60)
+        assert r.returncode == 2, r.stdout + r.stderr
+        assert r.stdout.startswith("CEREMONY CHECK NOT RUN: the role %s is given to two contributions" % roles[1].strip())
+        assert not (tmp_path / "record").exists()
+
+
 def test_a_key_with_two_contributions_and_the_beacon(keys, tmp_path):
     """On the Hermez file the key is accepted and its record written; on the development phase one the same key is
     refused for its phase one alone, and nothing is written."""
@@ -180,6 +272,71 @@ def test_a_key_with_two_contributions_and_the_beacon(keys, tmp_path):
     assert (record / "halah_decision_verification_key.json").read_bytes() == exported.read_bytes()
     assert rec["verification_key"] == {"file": "halah_decision_verification_key.json", "sha256": sha256(exported)}
     assert rec["checks"] == list(CHECKS)
+
+
+def test_the_r1cs_of_another_circuit_is_refused_although_its_key_passes_every_other_check(keys, tmp_path):
+    """The decision circuit at depth 8, with a key made for it on the same phase one (two contributions and the beacon):
+    zkey verify accepts that key for that r1cs, and record refuses it for its circuit alone, writing nothing."""
+    if not os.path.exists(D8_R1CS):
+        pytest.skip("zk/build holds no build of the circuit of depth 8: run DEPTH=8 bash zk/build_decision.sh")
+    d8 = [str(tmp_path / ("d8_%d.zkey" % i)) for i in range(4)]
+    snarkjs("groth16", "setup", D8_R1CS, keys["ptau"], d8[0])
+    shown = [shown_hash(snarkjs("zkey", "contribute", d8[i], d8[i + 1], "--name=Contributor %d" % (i + 1),
+                                "-e=" + os.urandom(32).hex())) for i in (0, 1)]
+    snarkjs("zkey", "beacon", d8[2], d8[3], BEACON, "10", "-n=Final Beacon phase2")
+    code, results, out = verify(*record_args(keys, d8[3], tmp_path / "record", r1cs=D8_R1CS,
+                                             contributors=(("Contributor 1", shown[0]), ("Contributor 2", shown[1]))),
+                                script=pinned_copy(tmp_path, keys["ptau"]))
+    assert code == 1 and results == {c: c != "CIRCUIT" for c in CHECKS}, out
+    assert ("FAIL CIRCUIT: sha256 of halah_decision_d8.r1cs is %s, not that of the decision circuit of depth 16"
+            % sha256(D8_R1CS)) in out
+    assert out.rstrip().endswith("CEREMONY KEY REFUSED: CIRCUIT")
+    assert not (tmp_path / "record").exists()
+
+
+def test_a_record_or_a_verification_key_is_replaced_only_when_asked(keys, tmp_path):
+    """record writes the record and its verification key; a second record into the same folder is not run, whether the
+    folder holds both files or the verification key alone, unless --replace is given; with it both are replaced."""
+    script, record = pinned_copy(tmp_path, keys["ptau"]), tmp_path / "record"
+    code, results, out = verify(*record_args(keys, keys["final"], record), script=script)
+    assert code == 0 and results == {c: True for c in CHECKS}, out
+    assert sorted(os.listdir(record)) == RECORD_FILES
+    rec = json.loads((record / RECORD_FILES[0]).read_text())
+    assert rec["verification_key"]["sha256"] == sha256(record / RECORD_FILES[1])
+    assert rec["final_zkey"]["sha256"] == sha256(keys["final"]) and rec["checks"] == list(CHECKS)
+    before = {name: (record / name).read_bytes() for name in RECORD_FILES}
+
+    code, results, out = verify(*record_args(keys, keys["final"], record, source="another source"), script=script)
+    assert code == 2 and results == {}, out
+    assert out.startswith("CEREMONY CHECK NOT RUN: %s already holds %s and %s: record replaces a record or a verification "
+                          "key only when --replace is given" % (record, *RECORD_FILES)), out
+    assert {name: (record / name).read_bytes() for name in RECORD_FILES} == before
+
+    (record / RECORD_FILES[0]).unlink()
+    code, results, out = verify(*record_args(keys, keys["final"], record, source="another source"), script=script)
+    assert code == 2 and results == {} and "already holds %s:" % RECORD_FILES[1] in out, out
+    assert os.listdir(record) == [RECORD_FILES[1]] and (record / RECORD_FILES[1]).read_bytes() == before[RECORD_FILES[1]]
+
+    code, results, out = verify(*record_args(keys, keys["final"], record, source="another source"), "--replace",
+                                script=script)
+    assert code == 0 and results == {c: True for c in CHECKS}, out
+    assert sorted(os.listdir(record)) == RECORD_FILES                  # no file left under a temporary name
+    rec = json.loads((record / RECORD_FILES[0]).read_text())
+    assert rec["phase_two"][2]["beacon"]["source"] == "another source"
+    assert rec["verification_key"]["sha256"] == sha256(record / RECORD_FILES[1])
+
+
+def test_a_record_that_cannot_be_written_leaves_the_verification_key_as_it_was(keys, tmp_path):
+    """The record is put in place before its verification key: when the record cannot be written (here its name is taken
+    by a folder), the verification key already there is left as it was and no file is left under a temporary name."""
+    script, record = pinned_copy(tmp_path, keys["ptau"]), tmp_path / "record"
+    (record / RECORD_FILES[0]).mkdir(parents=True)
+    (record / RECORD_FILES[1]).write_bytes(b"the verification key already there")
+    code, results, out = verify(*record_args(keys, keys["final"], record), "--replace", script=script)
+    assert code == 2 and results == {c: True for c in CHECKS} and "CEREMONY CHECK FAILED" in out, out
+    assert sorted(os.listdir(record)) == RECORD_FILES
+    assert (record / RECORD_FILES[0]).is_dir() and os.listdir(record / RECORD_FILES[0]) == []
+    assert (record / RECORD_FILES[1]).read_bytes() == b"the verification key already there"
 
 
 def test_a_key_of_another_circuit_is_refused(keys, tmp_path):

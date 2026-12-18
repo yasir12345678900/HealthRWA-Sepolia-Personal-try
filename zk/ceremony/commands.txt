@@ -70,10 +70,12 @@ COORDINATOR (from the root of the repository)
          --contributor "Contributor 2" "<the hash Contributor 2 sent, as shown>" \
          --beacon <BEACON> --beacon-iterations 10 --beacon-source "<the source announced before the first contribution>"
      Every check must show PASS and the last line must be CEREMONY KEY ACCEPTED. The key is refused when its phase one
-     is not the Hermez file, when snarkjs zkey verify refuses it, when it holds fewer than two contributions besides the
-     beacon, when it is not closed by the beacon given, when its delta is gamma, or when a contribution does not have
-     the hash its contributor sent. It writes zk/ceremony/halah_decision_ceremony.json and
-     zk/ceremony/halah_decision_verification_key.json. Send the record to both contributors.
+     is not the Hermez file, when the r1cs is not that of the decision circuit of depth 16, when snarkjs zkey verify
+     refuses it, when it holds fewer than two contributions besides the beacon, when it is not closed by the beacon
+     given, when its delta is gamma, or when a contribution does not have the hash its contributor sent. It writes
+     zk/ceremony/halah_decision_ceremony.json and zk/ceremony/halah_decision_verification_key.json, the record first.
+     It is not run when two contributors are given the same role, or when zk/ceremony already holds a record or a
+     verification key: those are replaced only when --replace is added. Send the record to both contributors.
 
   8. Install the key with PTAU and ZKEY, as zk/build_decision.sh allows:
        PTAU=zk/build/ceremony/powersOfTau28_hez_final_14.ptau ZKEY=zk/build/ceremony/halah_decision_final.zkey bash zk/build_decision.sh
