@@ -1078,11 +1078,24 @@ def test_preflight_stops_without_eth_tester_and_when_node_cannot_load_snarkjs(to
         return process
     monkeypatch.setattr(tool.subprocess, "run", node(0))
     monkeypatch.setitem(sys.modules, "eth_tester", SimpleNamespace())  # stands for the installed package
-    tool.check_machine()                                              # both are there: nothing is said
+    installed = {"snarkjs": "0.7.4", "solc": "0.8.24"}                # stands for zk/node_modules as zk/build_decision.sh installs it
+    monkeypatch.setattr(tool, "node_package", lambda name: installed.get(name))
+    tool.check_machine()                                              # all three are there: nothing is said
     assert asked == [(["node", "-e", "require('snarkjs')"], os.path.join(ROOT, "zk"))]
     found = tool.versions()
-    assert list(found) == ["streamlit", "web3", "playwright", "eth-tester", "node"] and found["node"] == "v20.11.0"
+    assert list(found) == ["streamlit", "web3", "playwright", "eth-tester", "node", "snarkjs", "solc"] and found["node"] == "v20.11.0"
     assert found["streamlit"] == importlib.metadata.version("streamlit") and tool.MADE_WITH_STREAMLIT == "1.68.0"
+    assert (found["snarkjs"], found["solc"]) == ("0.7.4", "0.8.24")
+    # without solc 0.8.24 the tests on the generated Groth16 verifier that Table 7.4 cites would skip (decision D26)
+    for other in (None, "0.8.26"):
+        installed["solc"] = other
+        with pytest.raises(tool.Stop) as stopped:
+            tool.check_machine()
+        assert str(stopped.value) == (f"solc 0.8.24 is not in zk/node_modules (found: {other or 'none'}), so the tests of the "
+                                      "closing evidence on the generated Groth16 verifier, which Table 7.4 cites, would skip "
+                                      "(decision D26): cd zk && npm install solc@0.8.24.")
+    assert tool.versions()["solc"] == "0.8.26"
+    installed["solc"] = "0.8.24"
     # node cannot load snarkjs: the three files of the circuit are there, and still no proof could be made
     monkeypatch.setattr(tool.subprocess, "run", node(1))
     with pytest.raises(tool.Stop) as stopped:
@@ -1112,6 +1125,52 @@ def test_preflight_stops_without_eth_tester_and_when_node_cannot_load_snarkjs(to
     with pytest.raises(tool.Stop, match="the machine was checked"):
         tool.preflight(run, "0x" + "22" * 20, 1)
     assert said == ["versions"]
+
+
+def test_the_versions_of_zk_node_modules_are_read_from_their_package_files_and_the_build_installs_solc(tool, monkeypatch, tmp_path):
+    """versions() names snarkjs and solc as zk/node_modules holds them, and zk/build_decision.sh installs solc 0.8.24 with
+    the other four packages unless it is there in that version (decision D26)."""
+    monkeypatch.setattr(tool, "REPO", str(tmp_path))
+    assert tool.node_package("solc") is None
+    (tmp_path / "zk" / "node_modules" / "solc").mkdir(parents=True)
+    (tmp_path / "zk" / "node_modules" / "solc" / "package.json").write_text('{"name": "solc", "version": "0.8.24"}')
+    assert tool.node_package("solc") == "0.8.24"
+    (tmp_path / "zk" / "node_modules" / "solc" / "package.json").write_text("not a package file")
+    assert tool.node_package("solc") is None
+    with open(os.path.join(ROOT, "zk", "build_decision.sh")) as f:
+        script = f.read()
+    assert ("npm install --silent snarkjs@0.7.4 circomlib@2.0.5 circomlibjs@0.1.7 circom2@0.2.23 solc@0.8.24" in script
+            and "require('./node_modules/solc/package.json').version\" 2>/dev/null)\" = 0.8.24 ]" in script)
+
+
+def test_the_timings_readme_names_the_commands_of_table_7_5_and_of_the_request_path_with_the_proof(tool, listed, tmp_path):
+    """Decision D27 and Section 7.6.2: timings/README.md names the command of Table 7.5 and the row of the request path
+    with the decision-rule proof, and its state line says whether the proving key measured is the key of the run
+    (setup/zkey.sha256), on which build, and on a clean tree."""
+    run = _run(tool, listed, tmp_path)
+    run.state["build"] = {"commit": "a" * 40}
+    run.write_timings_readme()
+    text = (tmp_path / "timings" / "README.md").read_text()
+    evidence = os.path.relpath(str(tmp_path), ROOT)
+    assert f"    python3 tools/measure_proof_timing.py --out {os.path.join(evidence, 'timings', 'proof_timing.json')}\n" in text
+    assert "request_path_with_decision_proof_s" in text and f"python3 tools/measure_local_timing.py --out " in text
+    assert run.proof_timing_words() == "not measured yet: run the command above on the machine of the measurement"
+    measured = {"environment": {"git_commit": "a" * 40, "git_tracked_files_changed": 0},
+                "circuits": [{"key": "one_predicate", "zkey_sha256": "11" * 32}, {"key": "decision_depth_16", "zkey_sha256": "22" * 32}]}
+    (tmp_path / "timings" / "proof_timing.json").write_text(json.dumps(measured))
+    assert run.proof_timing_words() == (f"measured on build {'a' * 12} on a clean tree; this folder holds no setup/zkey.sha256 (no "
+                                        "ceremony record was checked), so the key it measured is not compared with the key of the run")
+    (tmp_path / "setup").mkdir()
+    (tmp_path / "setup" / "zkey.sha256").write_text(f"{'22' * 32}  halah_decision.zkey\n")
+    assert run.proof_timing_words() == f"measured on build {'a' * 12} on a clean tree, on the key of the run (the sha256 of setup/zkey.sha256)"
+    (tmp_path / "setup" / "zkey.sha256").write_text(f"{'33' * 32}  halah_decision.zkey\n")
+    measured["environment"]["git_tracked_files_changed"] = 2
+    (tmp_path / "timings" / "proof_timing.json").write_text(json.dumps(measured))
+    assert run.proof_timing_words() == (f"measured on build {'a' * 12} WITH 2 TRACKED FILES CHANGED: measure again on a clean tree, "
+                                        f"ON ANOTHER KEY THAN THE KEY OF THE RUN (sha256 {'22' * 32}, and setup/zkey.sha256 names "
+                                        f"{'33' * 32}): measure again on the key of the run")
+    run.write_timings_readme()
+    assert f"State of this folder: {run.proof_timing_words()}." in (tmp_path / "timings" / "README.md").read_text()
 
 
 def test_multiselect_of_another_streamlit_stops_the_run_and_names_the_version(tool, listed, tmp_path, monkeypatch):
@@ -1196,15 +1255,63 @@ def test_build_is_noted_at_the_first_start_and_a_later_start_on_changed_files_st
     assert "The files of the build were the same at every start so far." in open(tmp_path / "clean" / "README.md").read()
 
 
-def test_build_of_this_repository_covers_the_files_the_application_and_the_tool_execute(tool):
+def test_build_of_this_repository_covers_the_files_the_application_and_the_tool_execute(tool, tmp_path):
     build = tool.build_identity()
     for name in ("app.py", "halah_theme.py", "services/request_service.py", "services/revocation_service.py", "blockchain/deploy_v4.py",
                  "blockchain/abi/ConsentSBTv4.json", "blockchain/abi/HalahDecisionVerifier.json", "database/consent_db.py", "models/consent.py",
-                 "zk/prove_decision.js", "data/credentials/demo_credentials.json", "tools/final_run.py", "tools/final_run_screens.py",
-                 "tools/final_run_scenarios.json", "tools/verify_poc.py", "tools/issue_demo_credentials.py",
-                 "tools/measure_local_timing.py", "tools/submit_confirmation.py", "tools/measure_gas_depth.py", "tools/linkage_rate.py"):
+                 "zk/prove_decision.js", "zk/time_proof.js", "data/credentials/demo_credentials.json", "tools/final_run.py",
+                 "tools/final_run_screens.py", "tools/final_run_scenarios.json", "tools/verify_poc.py", "tools/issue_demo_credentials.py",
+                 "tools/measure_local_timing.py", "tools/measure_proof_timing.py", "tools/submit_confirmation.py",
+                 "tools/measure_gas_depth.py", "tools/linkage_rate.py"):
         assert name in build["files"], name
     assert not [name for name in build["files"] if "__pycache__" in name or name.startswith(("tests/", "zk/build", "zk/node_modules", "evidence/"))]
+    # the record of the ceremony and its verification key, once zk/verify_ceremony.js has written them into zk/ceremony,
+    # are files of the build (decision D17); the text of the commands is not executed
+    assert "zk/ceremony" in tool.BUILD_FILES
+    root = tmp_path / "repository"
+    for name in ("zk/ceremony/halah_decision_ceremony.json", "zk/ceremony/halah_decision_verification_key.json", "zk/ceremony/commands.txt"):
+        (root / name).parent.mkdir(parents=True, exist_ok=True)
+        (root / name).write_text("{}\n")
+    assert sorted(tool.build_identity(str(root))["files"]) == ["zk/ceremony/halah_decision_ceremony.json",
+                                                              "zk/ceremony/halah_decision_verification_key.json"]
+
+
+def test_an_untracked_file_does_not_mark_the_build_changed_and_an_edited_tracked_file_does(tool, tmp_path):
+    """The evidence folder of the run is made inside the repository before the build is noted, and is not tracked: only
+    changes of tracked files mark the working tree (git status --untracked-files=no). A file of the build that is new
+    and untracked still changes the checksum."""
+    import shutil
+    import subprocess
+    if shutil.which("git") is None:
+        pytest.skip("git is not installed")
+    root = tmp_path / "repository"
+    for name, text in (("app.py", "page = 1\n"), ("services/request_service.py", "a = 1\n")):
+        (root / name).parent.mkdir(parents=True, exist_ok=True)
+        (root / name).write_text(text)
+    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+
+    def git(*args):
+        subprocess.run(["git", "-c", "user.name=build", "-c", "user.email=build@example.org", "-c", "commit.gpgsign=false", *args],
+                       cwd=root, env=env, capture_output=True, text=True, check=True)
+    git("init", "-q")
+    git("add", "-A")
+    git("commit", "-q", "-m", "the build")
+    first = tool.build_identity(str(root))
+    assert first["working_tree_changed"] is False and len(first["commit"]) == 40
+    (root / "evidence" / "final_run_2026-12-18_sepolia").mkdir(parents=True)   # the evidence folder of the run, untracked
+    (root / "evidence" / "final_run_2026-12-18_sepolia" / "run_state.json").write_text("{}\n")
+    untracked = tool.build_identity(str(root))
+    assert untracked["working_tree_changed"] is False and untracked["checksum"] == first["checksum"]
+    assert "with changes in the working tree" not in tool.build_words(untracked)
+    (root / "app.py").write_text("page = 2\n")                     # an edited tracked file
+    edited = tool.build_identity(str(root))
+    assert edited["working_tree_changed"] is True and edited["checksum"] != first["checksum"]
+    assert tool.build_words(edited).startswith(f"commit {first['commit']} with changes in the working tree, checksum ")
+    (root / "app.py").write_text("page = 1\n")
+    (root / "services" / "new_service.py").write_text("b = 1\n")   # a new file of the build, untracked
+    new = tool.build_identity(str(root))
+    assert new["working_tree_changed"] is False and new["checksum"] != first["checksum"]
+    assert tool.build_difference(first, new) == ["services/new_service.py (new)"]
 
 
 # ---- the summary: the reason of a refusal ---------------------------------------------------------------------------------
@@ -1251,9 +1358,12 @@ SEPOLIA_SETTINGS = {"CONTRACT_V4_ADDRESS": "0x" + "11" * 20, "VERIFIER_ADDRESS":
                     "GROTH16_VERIFIER_ADDRESS": "0x" + "44" * 20, "CHAIN_ID": "11155111"}
 
 
-def _preflight_run(tool, listed, folder, monkeypatch, owner, consent_count=0, balances=None, refusals=None, chain_id=11155111):
+def _preflight_run(tool, listed, folder, monkeypatch, owner, consent_count=0, balances=None, refusals=None, chain_id=11155111,
+                   ceremony=False, trial=False):
     """A run before its first start whose chain answers through stubs: the contracts read back `owner` and
-    `consent_count`, and each address holds its balance of `balances` (one ether when it is not named)."""
+    `consent_count`, and each address holds its balance of `balances` (one ether when it is not named). The key of
+    zk/build stands for the key that the record of the ceremony names, unless `ceremony` asks for the real check of the
+    files below tool.REPO. `trial` is a start with --trial."""
     from blockchain import deploy_v4
     from services import identity_service, zk_decision_service
     for name, value in SEPOLIA_SETTINGS.items():
@@ -1265,11 +1375,15 @@ def _preflight_run(tool, listed, folder, monkeypatch, owner, consent_count=0, ba
     monkeypatch.setattr(deploy_v4, "verification_key_constants", lambda: {})
     monkeypatch.setattr(deploy_v4, "check_deployment", lambda w3, addresses, signer=None, key_constants=None:
                         {"owner": owner, "consent_count": consent_count})
-    run = _run(tool, listed, folder)
+    if not ceremony:
+        monkeypatch.setattr(tool, "ceremony_key", lambda root=None: ({}, "00" * 32))
+    run = tool.Run(str(folder), listed.about, listed.scenarios, say=lambda line: None, trial=trial)
+    run.parties.load()
     held = dict(balances or {})
     run.w3 = SimpleNamespace(eth=SimpleNamespace(block_number=1, gas_price=10 ** 9, get_balance=lambda a: held.get(a, 10 ** 18)),
                              from_wei=lambda value, unit: value / (10 ** 18 if unit == "ether" else 10 ** 9))
     run.chain_id, run.sepolia, run.refusals = chain_id, chain_id == tool.SEPOLIA, refusals
+    run.network = "sepolia" if run.sepolia else f"chain{chain_id}"
     run.trusted = lambda: {"time": datetime.now(), "block_number": 1}
     return run
 
@@ -1360,6 +1474,217 @@ def test_main_refuses_a_rehearsal_on_sepolia_or_through_an_endpoint_of_another_m
         assert str(stopped.value).startswith("A rehearsal runs on a local test chain only") and str(stopped.value).endswith(
             f"never sign in place of MetaMask on chain {chain_id}.")
         assert "a-provider-key" not in str(stopped.value) and not (tmp_path / "run").exists()
+
+
+def _key_files(root, zkey=b"the proving key of zk/build", verification_key=b'{"protocol": "groth16", "nPublic": 7}\n',
+               named_zkey=None, named_verification_key=None):
+    """The key of a repository root `root` in zk/build and, unless both named sha256 are False, the record of the ceremony
+    that names it (or the sha256 given), as zk/verify_ceremony.js writes it."""
+    import hashlib
+    build, record = root / "zk" / "build", root / "zk" / "ceremony" / "halah_decision_ceremony.json"
+    build.mkdir(parents=True, exist_ok=True)
+    record.parent.mkdir(parents=True, exist_ok=True)
+    (build / "halah_decision.zkey").write_bytes(zkey)
+    (build / "halah_decision_verification_key.json").write_bytes(verification_key)
+    (build / "halah_decision_setup.txt").write_text("HALAH decision circuit, setup record\n")
+    if named_zkey is False:
+        record.unlink(missing_ok=True)
+        return None
+    record.write_text(json.dumps({
+        "ceremony": "trusted setup of the decision circuit (Chapter 7, point 8; decision D17)",
+        "final_zkey": {"file": "halah_decision_final.zkey", "sha256": named_zkey or hashlib.sha256(zkey).hexdigest()},
+        "verification_key": {"file": "halah_decision_verification_key.json",
+                             "sha256": named_verification_key or hashlib.sha256(verification_key).hexdigest()}}, indent=1))
+    return hashlib.sha256(zkey).hexdigest()
+
+
+def test_on_sepolia_the_preflight_stops_unless_the_record_of_the_ceremony_names_the_key_of_zk_build(tool, listed, monkeypatch, tmp_path):
+    """Decisions D17 and D19: on chain 11155111 the start stops without the record of the ceremony, or when the record
+    names another proving key or another verification key than those of zk/build; with a record that names them the
+    'Verification key' line names the record. The trial (--trial) checks no record and says that its folder is not the
+    final run, and a local test chain reports the development key. The chain answers through stubs; the files of the key
+    are temporary."""
+    from eth_account import Account
+    from services import identity_service
+    root = tmp_path / "repository"
+    monkeypatch.setattr(tool, "REPO", str(root))                      # the key and the record are read below this root
+    signer, owner, typed = "0x" + "99" * 20, Account.create().address, Account.create()
+
+    def start(folder, **more):
+        run = _preflight_run(tool, listed, tmp_path / folder, monkeypatch, owner, refusals=typed, ceremony=True, **more)
+        run.parties.refusals_address = typed.address                  # the key typed is the key of the listed account
+        return run
+    _key_files(root, named_zkey=False)                                # no record
+    with pytest.raises(tool.Stop) as stopped:
+        tool.preflight(start("a"), signer, 1)
+    assert str(stopped.value).startswith("zk/ceremony/halah_decision_ceremony.json is not there: the final run on Sepolia is "
+                                         "made with the key of the ceremony (decision D17)")
+    assert str(stopped.value).endswith("only the trial of decision D19, with the development key, starts without it (--trial).")
+    zkey = _key_files(root, named_zkey="ab" * 32)                     # a record of another proving key
+    with pytest.raises(tool.Stop) as stopped:
+        tool.preflight(start("b"), signer, 1)
+    assert str(stopped.value) == (f"zk/build/halah_decision.zkey is not the key of the ceremony: its sha256 is {zkey}, and "
+                                  f"zk/ceremony/halah_decision_ceremony.json names {'ab' * 32}; install the key of the ceremony "
+                                  "as step 8 of zk/ceremony/commands.txt says.")
+    _key_files(root, named_verification_key="cd" * 32)                # a record of another verification key
+    with pytest.raises(tool.Stop, match="zk/build/halah_decision_verification_key.json is not the key of the ceremony"):
+        tool.preflight(start("c"), signer, 1)
+    (root / "zk" / "ceremony" / "halah_decision_ceremony.json").write_text("not a record")
+    with pytest.raises(tool.Stop, match="cannot be read as the record of the ceremony"):
+        tool.preflight(start("d"), signer, 1)
+    _key_files(root)                                                  # the record names the key of zk/build
+    lines, facts = tool.preflight(start("e"), signer, 1)
+    assert facts["Verification key"] == ("zk/build matches the deployed Groth16 verifier and the ceremony record "
+                                         "zk/ceremony/halah_decision_ceremony.json (the sha256 of zk/build/halah_decision.zkey "
+                                         "and of zk/build/halah_decision_verification_key.json)")
+    # the trial of decision D19: no record is checked, also when there is none
+    _key_files(root, named_zkey=False)
+    lines, facts = tool.preflight(start("f", trial=True), signer, 1)
+    assert facts["Verification key"] == ("zk/build matches the deployed Groth16 verifier; trial with the development key: no "
+                                         "ceremony record checked; this folder is not the final run")
+    assert tool.preflight_line("Verification key", facts["Verification key"]) in lines
+    # a local test chain reports the development key
+    local = start("g", chain_id=31337)
+    monkeypatch.setenv("CHAIN_ID", "31337")
+    monkeypatch.setattr(identity_service, "CHAIN_ID", 31337)
+    lines, facts = tool.preflight(local, signer, 1)
+    assert facts["Verification key"] == "zk/build matches the deployed Groth16 verifier; development key, no ceremony record checked"
+
+
+def test_the_first_start_keeps_the_setup_of_the_key_the_record_of_the_deployment_and_the_machine(tool, listed, monkeypatch, tmp_path):
+    """Decisions D17, D18 and D27: at the first start of a run whose key passed the check of the record, setup/ holds the
+    record, the verification key, halah_decision_setup.txt and zkey.sha256; chain/deployment.txt is the record of the
+    deployment, beside the env file, whose lines name CONTRACT_V4_ADDRESS, and preflight.txt says when there is none;
+    preflight.json holds the machine of the run from the first start on. The folder of a trial has no setup/, and its
+    preflight.txt and README.md open with the sentence that it is not the final run. All files are temporary."""
+    from eth_account import Account
+    root, env_folder = tmp_path / "repository", tmp_path / "settings"
+    monkeypatch.setattr(tool, "REPO", str(root))
+    zkey = _key_files(root)
+    signer, owner, typed = "0x" + "99" * 20, Account.create().address, Account.create()
+    token = SEPOLIA_SETTINGS["CONTRACT_V4_ADDRESS"]
+    env_folder.mkdir()
+    (env_folder / "deployment_sepolia_block100.txt").write_text(f"Deployment of 2026-12-01\nConsentSBTv4  {'0x' + 'ee' * 20}  tx 0x{'01' * 32}\n")
+    (env_folder / "deployment_chain31337_block7.txt").write_text(f"ConsentSBTv4  {token}\n")
+    # the record as blockchain/deploy_v4 writes it beside the env file: named by the block of the first of the four
+    # contracts (120), not by the block of ConsentSBTv4 (122, CONTRACT_V4_DEPLOY_BLOCK)
+    from blockchain import deploy_v4
+    receipts = {"groth16": {"block_number": 120}, "poseidon": {"block_number": 121}, "token": {"block_number": 122},
+                "verifier": {"block_number": 123}}
+    written = deploy_v4.write_record(str(env_folder / ".env"), 11155111, receipts,
+                                     [f"{'ConsentSBTv4':<24} {token}  tx 0x{'02' * 32}  block 122  gas 4,000,000",
+                                      f"  CONTRACT_V4_ADDRESS={token}", "  CONTRACT_V4_DEPLOY_BLOCK=122"])
+    assert os.path.basename(written) == "deployment_sepolia_block120.txt"
+    machine = {"processor": "a processor", "cores": 4, "statement": "4 cores of a processor and 16.0 GiB of memory"}
+    import tools.measure_local_timing as timing
+    monkeypatch.setattr(timing, "environment", lambda: dict(machine))
+
+    def first_start(folder, **more):
+        run = _preflight_run(tool, listed, tmp_path / folder, monkeypatch, owner, refusals=typed, ceremony=True, **more)
+        run.parties.refusals_address = typed.address
+        lines, facts = tool.preflight(run, signer, 1)
+        tool.write_preflight(run, "1", lines, facts, "build" not in run.state, str(env_folder))
+        return run, lines
+    run, lines = first_start("run")
+    out = tmp_path / "run"
+    assert sorted(os.listdir(out / "setup")) == ["halah_decision_ceremony.json", "halah_decision_setup.txt",
+                                                 "halah_decision_verification_key.json", "zkey.sha256"]
+    assert (out / "setup" / "zkey.sha256").read_text() == f"{zkey}  halah_decision.zkey\n"
+    for name in ("zk/ceremony/halah_decision_ceremony.json", "zk/build/halah_decision_verification_key.json", "zk/build/halah_decision_setup.txt"):
+        assert (out / "setup" / os.path.basename(name)).read_bytes() == (root / name).read_bytes()
+    assert (out / "chain" / "deployment.txt").read_bytes() == (env_folder / "deployment_sepolia_block120.txt").read_bytes()
+    text = (out / "preflight.txt").read_text()
+    assert text.startswith("--- ") and "chain/deployment.txt, a copy of deployment_sepolia_block120.txt" in text
+    assert tool.preflight_line("Machine of the run", machine["statement"]) in text
+    assert json.loads((out / "preflight.json").read_text())["Machine of the run"] == machine
+    # a later start keeps the machine of the first start and copies nothing again
+    run.check_build("start of stage 1", root=str(root))
+    machine["statement"] = "another machine"
+    lines, facts = tool.preflight(run, signer, 2)
+    tool.write_preflight(run, "2", lines, facts, "build" not in run.state, str(env_folder))
+    assert json.loads((out / "preflight.json").read_text())["Machine of the run"]["statement"] == "4 cores of a processor and 16.0 GiB of memory"
+    assert (out / "preflight.txt").read_text().count("Deployment record") == 1
+    run.token, run.verifier = SimpleNamespace(address=token), SimpleNamespace(address="0x" + "22" * 20)
+    run.write_readme()
+    readme = (out / "README.md").read_text()
+    assert readme.startswith("# Evidence of the final run of the HALAH prototype")
+    assert ("Machine of the run, recorded at its first start (preflight.json, \"Machine of the run\"): 4 cores of a processor "
+            "and 16.0 GiB of memory.") in readme
+    for row in ("| setup/ |", "| chain/deployment.txt |", "| timings/proof_timing.json |"):
+        assert row in readme, row
+    # a deployment the tool did not see: preflight.txt says that its record is missing, and the run goes on
+    (env_folder / "deployment_sepolia_block120.txt").unlink()
+    run, lines = first_start("unseen")
+    assert not (tmp_path / "unseen" / "chain" / "deployment.txt").exists()
+    assert (tool.preflight_line("Deployment record", f"missing: no deployment_sepolia_block*.txt beside the env file names "
+                                f"CONTRACT_V4_ADDRESS {token}, so this is a deployment the tool did not see; the run goes on "
+                                "without its record") in (tmp_path / "unseen" / "preflight.txt").read_text())
+    # the trial: no setup/, and preflight.txt and README.md open with the sentence that the folder is not the final run
+    (root / "zk" / "ceremony" / "halah_decision_ceremony.json").unlink()
+    run, lines = first_start("trial", trial=True)
+    trial = tmp_path / "trial"
+    assert not (trial / "setup").exists()
+    assert (trial / "preflight.txt").read_text().splitlines()[0] == tool.TRIAL_LINE == (
+        "Trial with the development key: no ceremony record checked; this folder is not the final run.")
+    run.check_build("start of stage 1", root=str(root))
+    run.token, run.verifier = SimpleNamespace(address=token), SimpleNamespace(address="0x" + "22" * 20)
+    run.write_readme()
+    assert (trial / "README.md").read_text().splitlines()[0] == tool.TRIAL_LINE
+    assert json.loads((trial / "run_state.json").read_text())["trial"] is True
+
+
+def test_a_trial_and_the_run_never_share_a_folder_and_a_trial_runs_on_sepolia_only(tool, listed, monkeypatch, tmp_path, capsys):
+    """Decision D19 (choice 5): the folder of a trial is never continued as the run, nor the reverse, as for a rehearsal;
+    a state that does not say trial is not a trial; and python3 tools/final_run.py --trial stops before it creates anything
+    on any other chain than Sepolia."""
+    import web3
+    trial = tool.Run(str(tmp_path / "trial"), listed.about, listed.scenarios, say=lambda line: None, trial=True)
+    trial.save()
+    for start in ({}, {"rehearsal": True}):
+        with pytest.raises(tool.Stop) as stopped:
+            tool.Run(str(tmp_path / "trial"), listed.about, listed.scenarios, say=lambda line: None, **start)
+        assert str(stopped.value).startswith(f"The folder {tmp_path / 'trial'} holds a trial, and this start is ")
+    assert tool.Run(str(tmp_path / "trial"), listed.about, listed.scenarios, say=lambda line: None, trial=True).trial is True
+    run = tool.Run(str(tmp_path / "run"), listed.about, listed.scenarios, say=lambda line: None)
+    run.save()
+    with pytest.raises(tool.Stop) as stopped:
+        tool.Run(str(tmp_path / "run"), listed.about, listed.scenarios, say=lambda line: None, trial=True)
+    assert str(stopped.value) == (f"The folder {tmp_path / 'run'} holds the run, and this start is a trial: the two never share a "
+                                  "folder. Name a new folder with --out or FINAL_RUN_OUT.")
+    older = json.loads((tmp_path / "run" / "run_state.json").read_text())
+    older.pop("trial")                                                # the state of a run made before the trial existed
+    (tmp_path / "run" / "run_state.json").write_text(json.dumps(older))
+    with pytest.raises(tool.Stop, match="holds the run, and this start is a trial"):
+        tool.Run(str(tmp_path / "run"), listed.about, listed.scenarios, say=lambda line: None, trial=True)
+    # --trial on a local test chain
+    settings = {"RPC_URL": "http://127.0.0.1:8545", "CONTRACT_V4_ADDRESS": "0x" + "11" * 20, "VERIFIER_ADDRESS": "0x" + "22" * 20,
+                "POSEIDON_ADDRESS": "0x" + "33" * 20, "GROTH16_VERIFIER_ADDRESS": "0x" + "44" * 20, "PRIVATE_KEY": "0x" + "55" * 32,
+                "FINAL_RUN_OUT": str(tmp_path / "local")}
+    monkeypatch.chdir(ROOT)
+    monkeypatch.delenv(tool.REFUSALS_ENV, raising=False)
+    monkeypatch.setattr(tool, "settings_without_refusals_key", lambda load: None)
+    monkeypatch.setattr(tool, "refusals_key", lambda typed, rehearsal, interactive=None: None)   # stands for the key typed
+    for name, value in settings.items():
+        monkeypatch.setenv(name, value)
+
+    class Answers:                                                    # the endpoint answers for a local test chain
+        HTTPProvider = staticmethod(lambda url, request_kwargs=None: url)
+
+        def __init__(self, provider):
+            self.eth = SimpleNamespace(chain_id=31337)
+    monkeypatch.setattr(web3, "Web3", Answers)
+    with pytest.raises(tool.Stop) as stopped:
+        tool.main(["--trial"])
+    assert str(stopped.value) == "The trial of decision D19 (--trial) runs on Sepolia only, and the endpoint answers for chain 31337."
+    assert not (tmp_path / "local").exists()
+    # the help of --trial and the docstring name the start that makes Dr Mitchell's request signed by hand (CS-05) with
+    # what it needs before it, in the order of stage 1
+    with pytest.raises(SystemExit):
+        tool.main(["--help"])
+    assert "--trial--onlyCS-01,CS-02,CS-03,CS-05" in "".join(capsys.readouterr().out.split())
+    assert "python3 tools/final_run.py --trial --only CS-01,CS-02,CS-03,CS-05" in tool.__doc__
+    order = [sid for sid, _, _ in tool.Run.STAGES[1]]
+    assert [order.index(s) for s in ("CS-01", "CS-02", "CS-03", "CS-05")] == sorted(order.index(s) for s in ("CS-01", "CS-02", "CS-03", "CS-05"))
 
 
 def test_a_continued_run_checks_again_the_did_key_of_each_metamask_account(tool, listed, tmp_path):

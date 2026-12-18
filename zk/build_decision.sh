@@ -15,10 +15,14 @@
 #
 #   DEPTH=20 bash zk/build_decision.sh   the same circuit for another tree depth, as halah_decision_d20 (each depth is a
 #                                        circuit of its own with its own phase two, and no Solidity verifier is exported)
+#
+# The tools in zk/node_modules: snarkjs, circomlib, circomlibjs and circom2, and solc 0.8.24, the compiler of
+# blockchain/abi with which the tests compile the Groth16 verifier generated from the key (decision D26).
 set -e; HERE="$(pwd)"; cd "$(dirname "$0")"; ZK="$(pwd)"
 absolute() { case "$1" in /*|"") echo "$1";; *) echo "$HERE/$1";; esac; }
 PTAU="$(absolute "$PTAU")"; ZKEY="$(absolute "$ZKEY")"
-[ -f node_modules/snarkjs/package.json ] || { npm init -y >/dev/null 2>&1; npm install --silent snarkjs@0.7.4 circomlib@2.0.5 circomlibjs@0.1.7 circom2@0.2.23; }
+[ -f node_modules/snarkjs/package.json ] && [ "$(node -p "require('./node_modules/solc/package.json').version" 2>/dev/null)" = 0.8.24 ] \
+  || { npm init -y >/dev/null 2>&1; npm install --silent snarkjs@0.7.4 circomlib@2.0.5 circomlibjs@0.1.7 circom2@0.2.23 solc@0.8.24; }
 DEPTH="${DEPTH:-16}"; NAME=halah_decision; SRC="$ZK/halah_decision.circom"
 mkdir -p build && cd build
 if [ "$DEPTH" != 16 ]; then

@@ -57,7 +57,16 @@ one recovery and the threshold-check rows empty that store before each trial, ou
 recovers its signatures, while an issuance run keeps it as the application does within one process.
 2026-12-17 (decision D13): the release reads the consent record again from the consent store immediately before it
 opens the vault. The request path row reads it from the store of the measurement in memory, which holds the consent
-made for the measurement."""
+made for the measurement.
+2026-12-18 (decisions D22 and D27, Section 7.6.2): one more row, the request path in the mode without a chain with the
+decision-rule proof made on the keys of zk/build (zk_decision_service.prove_decision) and verified locally
+(zk_decision_service.verify_decision_proof), no transaction sent (request_path_with_decision_proof_s). The application
+has no such path, so for that row alone the two steps of the request path that make the statement and the proof in the
+mode without a chain are replaced (decision_proof_on_trees): the statement is built over the roots of two trees held in
+memory that hold the consent, and the decision-rule proof of it is made and verified before the release; every other
+step is the application's own, and what the row includes says so. The row needs the build of the decision circuit in
+zk/build (bash zk/build_decision.sh) and Node with snarkjs: without them the measurement stops with its sentence before
+anything is timed, and writes nothing."""
 import argparse
 import contextlib
 import datetime
@@ -147,6 +156,17 @@ OTHER_ROWS = [
      "each request VA verifies every "
      "recorded approval again over the current c (threshold_check, decision D11); the recoveries of the approvals are "
      "kept by the process after the first request, as in the application"),
+    ("request_path_with_decision_proof_s", "Request path without a chain, with the decision-rule proof verified locally",
+     "submit_request of one signed request on the consent of the measurement, as the row request_path_without_chain_s "
+     "times it (the request signature, identity, triggers, decision matrix with VA over the current c, lifecycle "
+     "check, the consent record read again and the release from a sealed copy, with a ledger, a vault and a store in "
+     "memory), with the decision-rule proof in the place of the one-predicate proof: zk_decision_service.prove_decision "
+     "(the witness with the two Merkle paths, and the Groth16 prover in a Node process of its own, node "
+     "zk/prove_decision.js, on the keys of zk/build) over a consent tree and a revocation tree held in memory, the "
+     "consent at leaf 0 and not revoked, then zk_decision_service.verify_decision_proof (node zk/verify_decision.js, "
+     "with the verification key of zk/build) before the release. No chain is read and no transaction is sent. The "
+     "statement of each request is built over the roots of those trees and signed before the timing; the first "
+     "request is made before the timing; N trials"),
 ]
 
 # Where the consent of the store rows comes from (consent_source in the output): the decision rule, the decision rule
@@ -507,6 +527,71 @@ def issuance_timings(n, now):
 
 
 # ---------------------------------------------------------------------------------------------------------
+# The request path with the decision-rule proof verified locally (Section 7.6.2; decisions D22 and D27)
+# ---------------------------------------------------------------------------------------------------------
+NO_DECISION_BUILD = ("the decision circuit is not built in zk/build, or node is not found (bash zk/build_decision.sh), so "
+                     "the row request_path_with_decision_proof_s cannot be measured; nothing is written")
+
+
+def check_decision_build():
+    """Stop before anything is timed when the decision-rule proof cannot be made on this machine."""
+    from services import zk_decision_service
+    if not zk_decision_service.decision_available():
+        raise Refused(NO_DECISION_BUILD)
+
+
+@contextlib.contextmanager
+def decision_proof_on_trees(consent):
+    """The request path of the mode without a chain with the decision-rule proof, for the row
+    request_path_with_decision_proof_s and for nothing else. The application has no such path: without a chain it signs
+    a statement over two roots of 0 and makes the one-predicate proof. For the duration, the two steps of
+    services/request_service that do so are replaced: the statement of a request is built over the roots of a consent
+    tree and a revocation tree held in memory, which hold `consent` at leaf 0, not revoked; and the proof step makes the
+    decision-rule proof of that statement (zk_decision_service.prove_decision on the keys of zk/build) and gives
+    zk_decision_service.verify_decision_proof to the release, which verifies it before any data are released. Every other
+    step of submit_request is the application's own. A prover that gives no proof stops the measurement. Both steps are
+    put back at the end."""
+    from services import merkle_service, request_service, zk_decision_service as zd
+    tree, revocations = merkle_service.ConsentTree([consent.commitment]), merkle_service.RevocationTree()
+
+    def statement(consent, requester, purpose, context, scope, time):
+        return zd.build_statement(consent, zd.tree_roots(tree, revocations), requester_did=requester, purpose=purpose,
+                                  context=context, scope=scope, now_ts=time["unix"])
+
+    def proof(consent, statement, signed, path=None):
+        try:
+            made = zd.prove_decision(statement, tree, revocations)
+        except (zd.DecisionProofError, zd.ProofUnavailable) as error:
+            raise Refused(f"the decision-rule prover gave no proof for a request of the measurement ({error}); nothing "
+                          "is written") from None
+        reference = {"nonce": statement["audit"]["nonce"], "signature": signed["signature"], "signer": signed["signer"]}
+        return made, zd.verify_decision_proof, reference, None
+    saved = request_service._request_statement, request_service._decision_proof
+    request_service._request_statement, request_service._decision_proof = statement, proof
+    try:
+        yield
+    finally:
+        request_service._request_statement, request_service._decision_proof = saved
+
+
+def request_path_with_decision_proof(consent, signed_request, submit, n):
+    """The row request_path_with_decision_proof_s, in seconds: N signed requests on `consent`, each submitted once
+    (submit) with the decision-rule proof made and verified locally (decision_proof_on_trees). The requests are prepared
+    and signed before the timing (signed_request), and the first is made before it. A request that is not granted with
+    its proof verified stops the measurement."""
+    with decision_proof_on_trees(consent):
+        requests = [signed_request() for _ in range(n + 1)]
+
+        def request():
+            out = submit(*requests.pop())
+            if out["outcome"] != "GRANTED" or out["proof_verified"] is not True:
+                raise Refused("a request of the measurement with the decision-rule proof was not granted with its proof "
+                              f"verified ({out.get('reason') or out['outcome']}); nothing is written")
+        request()
+        return timed(request, n)
+
+
+# ---------------------------------------------------------------------------------------------------------
 # The measurement
 # ---------------------------------------------------------------------------------------------------------
 def store_consent():
@@ -584,6 +669,7 @@ def measure(n):
     from services.identity_service import verify_signature, verify_vc, is_valid_did
     from services import commitment_service, data_vault, identity_service, key_store, request_service, time_source
     from services.consent_service import create_consent
+    check_decision_build()        # the request path with the decision-rule proof: stop before anything is timed
     forget = identity_service._recover_message.cache_clear    # the recoveries kept by the process
     cons, source = store_consent()
     syntax_only = lambda d, role=None, now=None: is_valid_did(d)
@@ -650,6 +736,7 @@ def measure(n):
     timing["eip712_recover_over_commitment_s"] = timed(lambda _: identity_service.verify_signature_v2(
         g0, probe.consent_id, probe.commitment, probe.signature_data[g0]["signature"]), n, before=forget)
     timing["request_path_without_chain_s"] = timed(request, n)
+    timing["request_path_with_decision_proof_s"] = request_path_with_decision_proof(probe, signed_request, submit, n)
 
     issuance, patient = issuance_timings(n, now)
     timing.update(issuance)

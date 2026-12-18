@@ -4,7 +4,10 @@ every row, as median, minimum and maximum, the request-path rows it measured bef
 asserted: the figures are what the script measures on the machine that runs it. The script stops with a sentence, and
 writes nothing, when a row of Table 5.8 cannot be measured. The signature recovery row times the check that
 threshold_check makes of one approval over c, never the approval over the consent identifier, and every row that names
-its consent names it in the same words."""
+its consent names it in the same words. The row of the request path with the decision-rule proof verified locally
+(decisions D22 and D27) needs the build of the decision circuit in zk/build: without it the script stops with its
+sentence, and the tests that run the script skip with that reason."""
+import datetime
 import json
 import os
 import platform
@@ -24,7 +27,10 @@ TABLE_ROWS = ["vc_verify_one_credential_s", "identity_verification_guardian_algo
               "threshold_check_3_of_5_s", "local_record_of_issuance_s", "issuance_off_chain_2_of_2_s",
               "issuance_off_chain_2_of_3_s", "issuance_off_chain_3_of_5_s"]
 REQUEST_ROWS = ["decision_rule_s", "decision_rule_with_credential_and_signature_checks_s",
-                "identity_verification_algorithm_5_1_s", "eip712_recover_over_commitment_s", "request_path_without_chain_s"]
+                "identity_verification_algorithm_5_1_s", "eip712_recover_over_commitment_s", "request_path_without_chain_s",
+                "request_path_with_decision_proof_s"]
+# the row of the request path with the decision-rule proof needs the build of the decision circuit (decisions D22, D27)
+NO_BUILD = "zk/build holds no build of the decision circuit, or node is not found: run bash zk/build_decision.sh"
 # the rows of the consent of the store, which name it as consent_source does (decision D27)
 STORE_CONSENT_ROWS = ["decision_rule_s", "decision_rule_with_credential_and_signature_checks_s",
                       "identity_verification_algorithm_5_1_s"]
@@ -48,12 +54,78 @@ def _tool():
     return module
 
 
-def test_three_runs_give_every_row_of_table_5_8_with_the_environment(tmp_path):
+def _decision_build():
+    from services import zk_decision_service
+    return zk_decision_service.decision_available()
+
+
+def _measured(tmp_path, runs):
+    """The script run as a command with `runs` trials of each operation, on an empty store and without a chain."""
     store, out = tmp_path / "store.db", tmp_path / "timing.json"
     env = {k: v for k, v in os.environ.items() if k not in CHAIN_SETTINGS}
     env["HALAH_DB_PATH"] = str(store)                  # an empty store: the script makes the consent it times
-    done = subprocess.run([sys.executable, TOOL, "--runs", "3", "--out", str(out)], cwd=ROOT, env=env,
+    done = subprocess.run([sys.executable, TOOL, "--runs", str(runs), "--out", str(out)], cwd=ROOT, env=env,
                           capture_output=True, text=True, timeout=600)
+    return done, store, out
+
+
+def test_the_request_path_with_the_decision_rule_proof_is_timed_with_one_run(tmp_path):
+    """Decisions D22 and D27 (Section 7.6.2): the request path in the mode without a chain, with the decision-rule proof
+    made on the keys of zk/build and verified locally, no transaction sent, and what the row includes. Without the build
+    of the decision circuit the script stops with its sentence before anything is timed, and writes nothing."""
+    tool = _tool()
+    done, store, out = _measured(tmp_path, 1)
+    if not _decision_build():
+        assert done.returncode == 1 and done.stderr.strip() == f"The measurement stopped: {tool.NO_DECISION_BUILD}."
+        assert not out.exists()
+        pytest.skip(NO_BUILD)
+    assert done.returncode == 0, done.stderr
+    r = json.loads(out.read_text())
+    row = r["timing_summary"]["request_path_with_decision_proof_s"]
+    assert row["n"] == 1 and len(r["timing"]["request_path_with_decision_proof_s"]) == 1 and row["min_ms"] > 0
+    includes = r["includes"]["request_path_with_decision_proof_s"]
+    for words in ("submit_request of one signed request on the consent of the measurement",
+                  "zk_decision_service.prove_decision", "on the keys of zk/build", "zk_decision_service.verify_decision_proof",
+                  "No chain is read and no transaction is sent", "the first request is made before the timing; N trials"):
+        assert words in includes, words
+    assert "not the decision-rule proof" in r["includes"]["request_path_without_chain_s"]       # the row without it is kept
+    with sqlite3.connect(store) as db:                 # nothing of the measurement is written to the store of the application
+        assert db.execute("SELECT COUNT(*) FROM consents").fetchone()[0] == 0
+        assert db.execute("SELECT COUNT(*) FROM audit").fetchone()[0] == 0
+
+
+def test_the_decision_rule_proof_replaces_the_two_steps_of_the_request_path_for_its_row_only(monkeypatch):
+    """The application has no request path without a chain with the decision-rule proof: the row replaces, for its
+    duration only, the step that builds the statement (over the roots of two trees held in memory) and the step that
+    makes the proof (prove_decision, verified with verify_decision_proof by the release); both are put back. Without the
+    build of the decision circuit the measurement stops before anything is timed."""
+    tool = _tool()
+    from services import request_service, zk_decision_service
+    statement, proof = request_service._request_statement, request_service._decision_proof
+    consent = _consent_over_c(tool)
+    with tool.decision_proof_on_trees(consent):
+        assert request_service._request_statement is not statement and request_service._decision_proof is not proof
+        now = {"unix": int(datetime.datetime.now().timestamp())}
+        built = request_service._request_statement(consent, consent.requester_did, consent.purpose, "AU", ["Observation"], now)
+        assert built["public"]["consentRoot"] != "0" and built["public"]["revocationRoot"] != "0"
+        assert all(built["predicates"].values())        # the statement of the measurement holds every predicate of Algorithm 7.1
+    assert request_service._request_statement is statement and request_service._decision_proof is proof
+    with pytest.raises(RuntimeError):
+        with tool.decision_proof_on_trees(consent):
+            raise RuntimeError("a step of the measurement failed")
+    assert request_service._request_statement is statement and request_service._decision_proof is proof
+    monkeypatch.setattr(zk_decision_service, "decision_available", lambda depth=16: False)
+    with pytest.raises(tool.Refused) as stopped:
+        tool.check_decision_build()
+    assert str(stopped.value) == tool.NO_DECISION_BUILD
+    with pytest.raises(tool.Refused):
+        tool.measure(1)                                 # before anything is timed
+
+
+def test_three_runs_give_every_row_of_table_5_8_with_the_environment(tmp_path):
+    if not _decision_build():                          # the script stops without it (test of the decision-rule proof row)
+        pytest.skip(NO_BUILD)
+    done, store, out = _measured(tmp_path, 3)
     assert done.returncode == 0, done.stderr
     r = json.loads(out.read_text())
     assert r["n_runs"] == 3
@@ -251,6 +323,9 @@ def test_a_store_consent_approved_over_its_identifier_gives_the_row_from_the_con
     monkeypatch.chdir(ROOT)
     older = _consent_over_its_identifier(tool, monkeypatch)
     monkeypatch.setattr(tool, "store_consent", lambda: (older, tool.FROM_STORE))
+    # the row of the request path with the decision-rule proof needs zk/build; its own test runs it, and it stands in here
+    monkeypatch.setattr(tool, "check_decision_build", lambda: None)
+    monkeypatch.setattr(tool, "request_path_with_decision_proof", lambda consent, signed_request, submit, n: [0.001] * n)
     real, timed_calls = tool.signature_recovery, []
 
     def signature_recovery(cons, source, measurement):
