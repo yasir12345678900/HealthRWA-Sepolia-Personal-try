@@ -8,3 +8,7 @@ headless = true
 address = "127.0.0.1"
 [browser]
 gatherUsageStats = false
+[client]
+# An error that the application does not catch shows only its type on the screen; its message and its trace stay in
+# the log of the server.
+showErrorDetails = "type"
