@@ -2546,11 +2546,13 @@
    "stage": 2,
    "what": "The transition at eighteen: Layan takes the consent over, and it is re-issued on chain with her as the sole guardian and a threshold of one.",
    "steps": [
+    "service call, read only, before the take-over: export the sealed copy of L from the vault file (ciphertext and nonce, no key) and keep a copy of the record of L, both for CS-09. This is done only while L has no successor and no copy of it was kept yet, so a continued run keeps the copy exported before the transition",
     "stage 2, after midnight: Patient screen as did:patient:fe621c76-a591-b7be-5668-b77f00240d82, 'My Consents'. Screenshot CS-07_01_patient_majority_reached.png",
     "TAKE_OVER L, by hand: Layan signs the re-issued consent over its commitment in MetaMask (account Layan). Screenshot CS-07_02_patient_reissued_on_chain.png",
+    "service call, read only, right after the take-over: the modules of L and of L2 in the vault file and the key references of L in the key store file",
     "contract call: the two receipts, checkValid of the old token and of the new token"
    ],
-   "expected": "CAPACITY_TRANSITION SUCCESS. The re-issue L2 has the guardian set [Layan], threshold 1, her signature over its commitment, a token and a per-consent address of its own (ONCHAIN_MINT SUCCESS). The token of L is revoked on chain (ONCHAIN_REVOKE SUCCESS), L is REVOKED with successor_id L2, and L2 is ACTIVE. On chain the transition is one mint and one revocation.",
+   "expected": "CAPACITY_TRANSITION SUCCESS. The CAPACITY_TRANSITION rows of the transition record the destruction of the copy of L and its keys (decision D15): together their shredded evidence names the references of the keys destroyed, and the row that closes the transition marks the copy shredded (copies_remaining 0, keys_remaining 0); a call made again after REVOKE-PENDING, which may destroy no key, is part of the same transition. They also record the seal of L2 from the source record as a new snapshot under keys of its own (successor_sealed). Right after the take-over the vault file holds no copy of L and the key store file no key of L, and the vault file holds the copy of L2. The re-issue L2 has the guardian set [Layan], threshold 1, her signature over its commitment, a token and a per-consent address of its own (ONCHAIN_MINT SUCCESS). The token of L is revoked on chain (ONCHAIN_REVOKE SUCCESS), L is REVOKED with successor_id L2, and L2 is ACTIVE. On chain the transition is one mint and one revocation.",
    "expected_check": {
     "outcome": "COMPLETED",
     "successor_guardians": [
@@ -2565,13 +2567,15 @@
    "evidence": [
     "screens/CS-07_01_patient_majority_reached.png",
     "screens/CS-07_02_patient_reissued_on_chain.png",
-    "ledger: CONDITION_CHECK (SUSPENDED), STATE_CHECK (transition), SIGN_CONSENT (L2, the patient, threshold 1), ONCHAIN_MINT (L2), ONCHAIN_REVOKE (L), CAPACITY_TRANSITION SUCCESS",
+    "ledger: CONDITION_CHECK (SUSPENDED), STATE_CHECK (transition), SIGN_CONSENT (L2, the patient, threshold 1), ONCHAIN_MINT (L2), ONCHAIN_REVOKE (L), CAPACITY_TRANSITION SUCCESS (shredded: the copy of L deleted and its keys destroyed, with any REVOKE-PENDING row of the same transition; successor_sealed: L2 sealed from the source record)",
     "receipt: mint of L2, revoke of L",
     "test: tests/test_triggers_capacity.py::test_layan_at_eighteen_the_authority_passes_to_her",
-    "test: tests/test_triggers_capacity.py::test_transition_on_the_in_memory_chain_is_one_mint_and_one_revocation"
+    "test: tests/test_triggers_capacity.py::test_transition_on_the_in_memory_chain_is_one_mint_and_one_revocation",
+    "test: tests/test_triggers_capacity.py::test_old_copy_and_its_keys_are_destroyed_at_the_transition_and_the_reissue_is_sealed_from_the_source"
    ],
    "runs_in": [
     "browser",
+    "service call",
     "contract call"
    ],
    "needs": [
@@ -2624,15 +2628,15 @@
    "class": "case study",
    "attack": null,
    "stage": 3,
-   "what": "Layan revokes: the revoke is submitted on chain, the consent-bound copies are deleted and their keys destroyed.",
+   "what": "Layan revokes: the revoke is submitted on chain, the consent-bound copy of L2 is deleted and its keys destroyed (those of L were destroyed at the transition).",
    "steps": [
-    "service call, read only, before the revocation: export the sealed copies of L and L2, keep a copy of the record of L2 with its opening, and build one valid proof for a request of did:hospital:001 on L2 that is not submitted (for CS-12)",
+    "service call, read only, before the revocation: export the sealed copy of L2 (the copy of L was exported at CS-07, before the transition destroyed it), keep a copy of the record of L2 with its opening, and build one valid proof for a request of did:hospital:001 on L2 that is not submitted (for CS-12)",
     "PATIENT_REVOKE L2, by hand: Layan signs the revocation request in MetaMask (account Layan). Screenshots CS-09_01_patient_my_consents_before.png, CS-09_02_patient_revoked_keys_destroyed.png",
     "contract call, at once after the revoke is confirmed: the proof kept in the first step is presented to verifyDecision, and the answer is kept for CS-12",
-    "service call, read only: revocation_evidence for L2 with the retained copies",
+    "service call, read only: revocation_evidence for L2 with the copies kept of L (at CS-07) and of L2, at least one blob of each",
     "contract call: the receipt of the revoke and its ConsentRevoked event"
    ],
-   "expected": "REVOKE_CONSENT SUCCESS by the patient, ONCHAIN_REVOKE SUCCESS for the token of L2. The copies of L2 and of L are deleted and their keys destroyed (copies_remaining 0, keys_remaining 0), the opening and the token link are deleted in both records, no retained blob opens. deletion, unintelligibility and link_deleted are true.",
+   "expected": "REVOKE_CONSENT SUCCESS by the patient, ONCHAIN_REVOKE SUCCESS for the token of L2. The copy of L and its keys were destroyed at the transition (CS-07); this revocation deletes the copy of L2 and destroys its keys, so no copy of either remains and no key (copies_remaining 0, keys_remaining 0). The opening and the token link are deleted in both records, and no retained blob of L or of L2 opens. deletion, unintelligibility and link_deleted are true. Without a kept blob of L or of L2 the scenario fails.",
    "expected_check": {
     "outcome": "REVOKED",
     "revoker_role": "Patient",

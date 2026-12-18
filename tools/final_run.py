@@ -2762,7 +2762,20 @@ class Run:
 
     def cs_07(self):
         from services import state_service
+        # Decision D15: the take-over destroys the copy of L and its keys. Its ciphertext is kept before, for CS-09, only
+        # while L has no successor and nothing of it is kept yet, so a continued run never writes over the copy kept
+        # before the transition.
+        consent_id = self.cid("L")
+        kept = os.path.exists(self.path("app", "retained", "L.json")) and self.retained("L")
+        if not self.consent(consent_id).successor_id and not kept:
+            self.retain("L")
         old, new, mint, revoke, transition = self.take_over("L", "CS-07_01_patient_majority_reached", "CS-07_02_patient_reissued_on_chain")
+        copy_of_l, keys_of_l, copy_of_l2 = self.sealed_copy(consent_id), self.key_references(consent_id), self.sealed_copy(new.consent_id)
+        # The CAPACITY_TRANSITION rows of the transition together record the destruction: a call after REVOKE-PENDING
+        # destroys what is left and may destroy no key, so the keys destroyed are read from every row, never from one.
+        destroyed = {key_id for e in self.rows(consent_id, "CAPACITY_TRANSITION")
+                     for key_id in ((e.get("metadata") or {}).get("shredded") or {}).get("key_ids") or []}
+        shredded = (((transition or {}).get("metadata") or {}).get("shredded") or {}).get("shredded") is True
         executed = ((transition or {}).get("metadata") or {}).get("executed_at") or self.trusted()["time"].isoformat()
         self.state["kept"]["transition_day"] = datetime.fromisoformat(executed).date().isoformat()
         self.save()
@@ -2775,7 +2788,10 @@ class Run:
                   checks={"the re-issue is signed by the patient over its commitment":
                               (new.signature_data.get(new.patient_did) or {}).get("version") == 2 and bool(new.commitment),
                           "one mint and one revocation on chain": bool(mint) and bool(revoke),
-                          "the old consent names its successor": old.successor_id == new.consent_id and old.revoked})
+                          "the old consent names its successor": old.successor_id == new.consent_id and old.revoked,
+                          "the transition records the destruction of the copy of L and its keys": bool(destroyed) and shredded,
+                          "no copy and no key of L remain right after": copy_of_l == {} and keys_of_l == {},
+                          "L2 is sealed from the source record": copy_of_l2 != {}})
 
     def cs_08(self):
         got = self.request("L2", requester="Mitchell", scope=["Observation", "Medication"], after="CS-08_01_clinician_granted_reissued")
@@ -2788,7 +2804,10 @@ class Run:
                   checks={"the proof was verified on chain": bool(got["tx_hash"])})
 
     def cs_09(self):
-        retained = {f"{key}:{module}": blob for key in ("L", "L2") for module, blob in self.retain(key).items()}
+        # Decision D15: the copy of L and its keys were destroyed at the transition, and its ciphertext was kept at CS-07,
+        # before it. This revocation destroys the copy of L2 and its keys, whose ciphertext is kept here, before it.
+        blobs = {"L": self.retained("L"), "L2": self.retain("L2")}
+        retained = {f"{key}:{module}": blob for key, held in blobs.items() for module, blob in held.items()}
         kept = self.prove(self.consent(self.cid("L2")), scope=["Observation"])
         revoke, onchain, root_before, root_after, number = self.patient_revoke(
             "L2", "CS-09_01_patient_my_consents_before", "CS-09_02_patient_revoked_keys_destroyed")
@@ -2802,7 +2821,8 @@ class Run:
         self.note(outcome=m.get("revocation") if revoke and revoke["result"] == "SUCCESS" else "REFUSED",
                   revoker_role=m.get("revoker_role"), deletion=evidence["deletion"], unintelligibility=evidence["unintelligibility"],
                   link_deleted=evidence["link_deleted"], onchain_revoke=(onchain or {}).get("result"),
-                  checks={"copies of both consents were kept from before": len(retained) >= 2 and evidence["retained_blobs_tested"] == len(retained),
+                  checks={"copies of both consents were kept from before":
+                              all(blobs.values()) and evidence["retained_blobs_tested"] == len(retained),
                           "no kept blob opens": evidence["retained_blobs_opened"] == [],
                           "the token is not valid any more": self.token.check_valid(number) is False,
                           "the revocation root has changed": root_before != root_after})

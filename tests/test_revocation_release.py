@@ -1139,6 +1139,27 @@ def test_link_to_a_token_is_kept_until_that_token_is_revoked_on_chain(vault):
     assert done["result"] == "COMPLETED" and third.token_id is None and seen[-1] == (third.consent_id, "SBT-41", "0x" + "5a" * 20)
 
 
+def test_opening_deleted_at_the_revocation_is_not_left_in_the_bytes_of_the_database_file(vault, tmp_path, monkeypatch):
+    """Decision D16, 'the opening is deleted': a consent and its opening are stored in a database that the schema code of
+    the application makes (database/db.py), the patient revokes the consent, and the database file, with its journal or
+    write-ahead log when there is one, is read as bytes. Neither the blinding value of the opening nor the secret of the
+    proof is left in it."""
+    monkeypatch.setenv("HALAH_DB_PATH", str(tmp_path / "halah.db"))
+    c = make_consent()
+    opening = [c.commitment_opening["blinding"].encode(), c.zk_secret.encode()]
+
+    def on_disk():
+        files = [tmp_path / name for name in ("halah.db", "halah.db-journal", "halah.db-wal") if (tmp_path / name).exists()]
+        return [any(value in path.read_bytes() for path in files) for value in opening]
+    assert on_disk() == [True, True]                                   # the record is stored with its opening
+    out = revoke(c, PATIENT, signed(PATIENT, c), now=NOW, onchain_revoke=NO_CHAIN, vault=vault)
+    assert out["result"] == "REVOKED" and [r["commitment_opening"] for r in db.all_rows("consents")] == [None]
+    # SQLite overwrites the content it deletes only while its setting secure_delete is on (PRAGMA secure_delete)
+    with closing(db._conn()) as connection:
+        secure_delete = connection.execute("PRAGMA secure_delete").fetchone()[0]
+    assert on_disk() == [False, False], f"PRAGMA secure_delete is {secure_delete} on the connection of database/db.py"
+
+
 def test_audit_record_is_preserved_by_revocation(vault):
     c = sealed_consent(vault)
     audit_db.log(PATIENT, "Patient", "CREATE_CONSENT", PATIENT, c.consent_id, scope=c.scope, purpose=c.purpose)

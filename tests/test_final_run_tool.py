@@ -766,6 +766,170 @@ def test_request_of_an_attempt_that_broke_off_is_not_made_a_second_time(tool, li
         assert again.screens.clicks == ["request"]
 
 
+# ---- the transition and the revocation of the case study (decision D15) ---------------------------------------------------
+
+def _blob(consent_id, module):
+    """The sealed copy of one module as the vault file holds it: ciphertext, nonce and key reference, and no key."""
+    return {"consent_id": consent_id, "module": module, "ciphertext": "ab" * 16, "nonce": "cd" * 12, "key_id": f"{consent_id}-{module}"}
+
+
+class _CaseStudy:
+    """The stores and the ledger of a run as CS-07 and CS-09 read them. `copies` (consent -> module -> blob) stands for
+    the vault file, `keys` (consent -> module -> key reference) for the key store file, `rows` for the ledger, and
+    `successor` for the record of L once the take-over has re-issued it."""
+
+    def __init__(self, layan):
+        self.layan, self.rows, self.successor, self.retained = layan, [], None, []
+        self.copies = {"c-L": {m: _blob("c-L", m) for m in ("Medication", "Observation")}}
+        self.keys = {"c-L": {m: f"c-L-{m}" for m in ("Medication", "Observation")}}
+
+    def start(self, tool, listed, folder, take_over=None, read=None):
+        run = _continued(tool, listed, folder, self.rows)
+        if not self.rows:
+            run.screens.row("c-L", "ONCHAIN_MINT", "SUCCESS", actor="Blockchain", token_id=7, tx="0x" + "c0" * 32, block=5)
+        run.state["consents"]["L"] = "c-L"
+        run.sealed_copy = lambda consent_id: dict(self.copies.get(consent_id, {}))
+        run.key_references = lambda consent_id: dict(self.keys.get(consent_id, {}))
+        run.record = lambda consent_id: {"consent_id": consent_id}
+        run.consent = lambda consent_id: SimpleNamespace(consent_id=consent_id, successor_id=self.successor if consent_id == "c-L" else None)
+        keep = run.retain
+        run.retain = lambda key: self.retained.append(key) or keep(key)
+        run.take_over = take_over or self.take_over(run)
+        run.token = SimpleNamespace(contract=SimpleNamespace(functions=SimpleNamespace(checkValid=lambda number: number == 9)),
+                                    check_valid=lambda number: False)
+        run.read = read or (lambda label, function, **more: function)
+        return run
+
+    def take_over(self, run, destroys=True):
+        """What the take-over of the application leaves in the ledger and in the stores (execute_transition). With
+        `destroys`, a first call whose revoke failed (REVOKE-PENDING) and a second call that closes the transition and
+        destroys no key, since the first destroyed them all; else a destruction that failed and a seal that failed."""
+        def take_over(key, shot_before, shot_after):
+            if self.successor is None:
+                self.successor = "c-L2"
+                run.screens.row("c-L2", "ONCHAIN_MINT", "SUCCESS", actor="Blockchain", token_id="SBT-9", tx="0x" + "c2" * 32, block=20)
+                if destroys:
+                    shredded = {"consent_id": "c-L", "modules_deleted": sorted(self.copies.pop("c-L")), "copies_remaining": 0,
+                                "keys_destroyed": 2, "key_ids": sorted(self.keys.pop("c-L").values()), "keys_remaining": 0,
+                                "shredded": True}
+                    self.copies["c-L2"] = {m: _blob("c-L2", m) for m in ("Medication", "Observation")}
+                    run.screens.row("c-L", "CAPACITY_TRANSITION", "REVOKE-PENDING", actor="System", reason="REVOKE-FAILED", shredded=shredded)
+                    run.screens.row("c-L", "ONCHAIN_REVOKE", "SUCCESS", actor="Blockchain", tx="0x" + "c1" * 32, block=21)
+                    run.screens.row("c-L", "CAPACITY_TRANSITION", "SUCCESS", actor="System",
+                                    shredded=dict(shredded, modules_deleted=[], keys_destroyed=0))
+                else:
+                    run.screens.row("c-L", "CAPACITY_TRANSITION", "REVOKE-PENDING", actor="System", reason="SHRED-FAILED",
+                                    shredded={"consent_id": "c-L", "shredded": False, "error": "the vault does not answer"})
+            run.state["consents"]["L2"] = self.successor
+            mine = lambda consent_id, action: [e for e in self.rows if (e["consent_id"], e["action"], e["result"]) == (consent_id, action, "SUCCESS")]
+            old = SimpleNamespace(consent_id="c-L", successor_id=self.successor, revoked=True)
+            new = SimpleNamespace(consent_id=self.successor, patient_did=self.layan, guardian_dids=[self.layan], threshold=1,
+                                  commitment="0x" + "11" * 32, signature_data={self.layan: {"version": 2}})
+            revoke = mine("c-L", "ONCHAIN_REVOKE")
+            transition = [e for e in self.rows if (e["consent_id"], e["action"]) == ("c-L", "CAPACITY_TRANSITION")]
+            return old, new, mine("c-L2", "ONCHAIN_MINT")[-1], (revoke[-1] if revoke else None), transition[-1]
+        return take_over
+
+    def revocation(self, tool, listed, folder):
+        """A start of the tool for CS-09: Layan's revocation of L2, and the proof and the chain around it, stand in."""
+        run = self.start(tool, listed, folder)
+        run.state["consents"]["L2"] = "c-L2"
+        run.prove = lambda consent, **request: {"proof": "kept before the revocation", "publicSignals": []}
+        run.present = lambda label, proof, signals=None: {"answer": False}
+
+        def patient_revoke(key, shot_before, shot_after):
+            self.copies.pop("c-L2", None)
+            self.keys.pop("c-L2", None)
+            return ({"result": "SUCCESS", "metadata": {"revocation": "REVOKED", "revoker_role": "Patient"}}, {"result": "SUCCESS"}, "1", "2", 9)
+        run.patient_revoke = patient_revoke
+        run.revocation_evidence = lambda key, retained=None: {      # counts the blobs as revocation_service does
+            "deletion": True, "unintelligibility": True, "link_deleted": True,
+            "retained_blobs_tested": len(retained or {}), "retained_blobs_opened": []}
+        return run
+
+
+def _kept(folder, key):
+    with open(folder / "app" / "retained" / f"{key}.json", encoding="utf-8") as f:
+        return json.load(f)
+
+
+def test_copy_of_l_is_kept_once_before_the_transition_and_its_rows_record_the_destruction(tool, listed, tmp_path, monkeypatch):
+    """CS-07 (decision D15): the ciphertext of L is kept before the take-over only while L has no successor and nothing
+    of it is kept yet, so a continued run never writes over it. The CAPACITY_TRANSITION rows of the transition together
+    record the destruction: a second call after REVOKE-PENDING that destroys no key is part of it."""
+    from services import state_service
+    monkeypatch.setattr(state_service, "lifecycle_state", lambda consent, now: "ACTIVE")
+    case = _CaseStudy(listed.by_id["CS-07"]["expected_check"]["successor_guardians"][0])
+    before = dict(case.copies["c-L"])
+    os.makedirs(tmp_path / "app" / "retained")
+    with open(tmp_path / "app" / "retained" / "L.json", "w") as f:  # an empty copy, as the tool once wrote over it
+        f.write("{}")
+
+    def no_page(key, shot_before, shot_after):
+        raise TimeoutError("the page did not come to rest")
+    # the first start keeps the copy, since the file holds nothing, and breaks off before the take-over
+    case.start(tool, listed, tmp_path, take_over=no_page).run_part(2, "CS-07", "", "cs_07")
+    assert case.retained == ["L"] and _kept(tmp_path, "L") == before and case.successor is None
+
+    def no_chain(label, function, **more):
+        raise TimeoutError("the chain did not answer")
+    # the next start: the copy is kept already and is not taken again; the take-over is made and the read breaks off
+    run = case.start(tool, listed, tmp_path, read=no_chain)
+    run.run_part(2, "CS-07", "", "cs_07")
+    assert run.state["results"]["CS-07"]["result"] == "ERROR" and case.retained == ["L"] and case.successor == "c-L2"
+    assert "c-L" not in case.copies and "c-L" not in case.keys
+    # the start after it: L has its successor, so nothing is kept again, and the copy kept before the transition stays
+    run = case.start(tool, listed, tmp_path)
+    run.run_part(2, "CS-07", "", "cs_07")
+    result = run.state["results"]["CS-07"]
+    assert case.retained == ["L"] and _kept(tmp_path, "L") == before
+    assert result["result"] == "PASS" and result["differences"] == []
+    assert [e["metadata"]["shredded"]["keys_destroyed"] for e in case.rows if e["action"] == "CAPACITY_TRANSITION"] == [2, 0]
+    checks = result["observed"]["checks"]
+    assert checks["the transition records the destruction of the copy of L and its keys"] is True
+    assert checks["no copy and no key of L remain right after"] is True and checks["L2 is sealed from the source record"] is True
+
+
+def test_transition_that_did_not_destroy_the_copy_of_l_or_seal_l2_fails_cs_07(tool, listed, tmp_path, monkeypatch):
+    from services import state_service
+    monkeypatch.setattr(state_service, "lifecycle_state", lambda consent, now: "ACTIVE")
+    case = _CaseStudy(listed.by_id["CS-07"]["expected_check"]["successor_guardians"][0])
+    run = case.start(tool, listed, tmp_path)
+    run.take_over = case.take_over(run, destroys=False)
+    run.run_part(2, "CS-07", "", "cs_07")
+    result = run.state["results"]["CS-07"]
+    assert result["result"] == "FAIL" and _kept(tmp_path, "L") == case.copies["c-L"]
+    assert {"check failed: the transition records the destruction of the copy of L and its keys",
+            "check failed: no copy and no key of L remain right after",
+            "check failed: L2 is sealed from the source record"} <= set(result["differences"])
+
+
+@pytest.mark.parametrize("missing", ["L", "L2", None])
+def test_revocation_of_l2_passes_only_with_copies_of_both_consents_kept_from_before(tool, listed, tmp_path, missing):
+    """CS-09 (decision D15): the copy of L kept at CS-07 and the copy of L2 kept before its revocation are both needed.
+    An empty copy of L, as the tool once wrote over it at CS-09, gave a PASS on the blobs of L2 alone."""
+    case = _CaseStudy("did:patient:layan")
+    case.successor = "c-L2"
+    held = case.copies.pop("c-L")                                     # destroyed at the transition, with its keys
+    case.keys.pop("c-L")
+    kept_l = {} if missing == "L" else held
+    case.copies["c-L2"] = {} if missing == "L2" else {m: _blob("c-L2", m) for m in ("Medication", "Observation")}
+    os.makedirs(tmp_path / "app" / "retained")
+    with open(tmp_path / "app" / "retained" / "L.json", "w") as f:
+        json.dump(kept_l, f)
+    run = case.revocation(tool, listed, tmp_path)
+    run.run_part(3, "CS-09", "", "cs_09")
+    result = run.state["results"]["CS-09"]
+    assert case.retained == ["L2"] and _kept(tmp_path, "L") == kept_l          # the copy of L is read, never written
+    with open(tmp_path / "service" / "CS-09.json") as f:
+        service = json.load(f)
+    if missing is None:
+        assert result["result"] == "PASS" and result["differences"] == []
+        assert service["blobs_kept"] == ["L2:Medication", "L2:Observation", "L:Medication", "L:Observation"]
+    else:
+        assert result["result"] == "FAIL" and result["differences"] == ["check failed: copies of both consents were kept from before"]
+
+
 # ---- the closing evidence --------------------------------------------------------------------------------------------------
 
 def test_closing_makes_the_verification_again_when_the_ledger_has_grown_since_the_last_one(tool, listed, tmp_path):
