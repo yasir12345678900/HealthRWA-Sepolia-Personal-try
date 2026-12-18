@@ -577,10 +577,19 @@ if role == "Patient":
         if _pt is None:
             continue
         if _due:
-            st.caption(f"`{_c.consent_id[:8]}...`: the patient has reached the age of majority. "
-                       "The consent is suspended until the patient takes it over.")
-            # the patient signs the re-issued consent, over its commitment, in her wallet
-            _succ, _tsig = _prepared_successor(_c, _pt), None
+            _succ, _tsig = None, None
+            if _state == "PENDING_SIGNATURE":
+                # Decision Q3: a pending consent was never issued (capacity_service.issued_for_take_over is false for
+                # it), so no re-issued consent is offered for signing. The Take-over button stays: its click is refused
+                # with NOT-ISSUED, or with the reason of a refused count, and recorded in the audit ledger.
+                st.caption(f"`{_c.consent_id[:8]}...`: the patient has reached the age of majority. This consent was "
+                           "never issued (NOT-ISSUED): " + capacity_service.outcome_words(
+                               {"status": capacity_service.REFUSED, "reason": capacity_service.NOT_ISSUED}))
+            else:
+                st.caption(f"`{_c.consent_id[:8]}...`: the patient has reached the age of majority. "
+                           "The consent is suspended until the patient takes it over.")
+                # the patient signs the re-issued consent, over its commitment, in her wallet
+                _succ = _prepared_successor(_c, _pt)
             if _succ is not None:
                 with st.expander(f"Sign the re-issued consent of `{_c.consent_id[:8]}...` before taking it over"):
                     _tsig = wallet_signing.signing_step(

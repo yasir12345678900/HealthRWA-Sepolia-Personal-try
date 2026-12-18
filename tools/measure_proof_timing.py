@@ -248,15 +248,16 @@ class OnePredicateCircuit:
         return None                                   # zk/prove.js makes the inputs from the consent itself
 
     def prove(self, _):
-        from services import zk_service
+        from services import zk_service, zk_decision_service as zd
         try:
             proof = zk_service.generate_proof(self.consent)
         except subprocess.TimeoutExpired:
             # the text of the exception holds the command line, and with it the secret of the consent: it is not passed on
             raise Refused("the one-predicate prover gave no proof: it did not answer in time") from None
         except (RuntimeError, OSError, ValueError, KeyError) as error:
+            # the line that names the refusal, the one run_prover keeps (zk_decision_service.refusal_line)
             raise Refused("the one-predicate prover gave no proof: %s"
-                          % (str(error).splitlines() or [type(error).__name__])[-1]) from None
+                          % (zd.refusal_line(error) or type(error).__name__)) from None
         if proof.get("mode") != "groth16":
             raise Refused("the one-predicate prover gave no Groth16 proof")
         return proof

@@ -14,6 +14,7 @@ Date: 2026-11-11, 2026-11-17, 2026-12-16, 2026-12-17, 2026-12-18
 #                                              transitions against the time, giving SUSPENDED or the state the
 #                                              lifecycle derives
 #   prepare_successor(consent, now)            the consent as it is re-issued, for the patient to sign
+#   issued_for_take_over(consent, state)       whether the consent was issued, the condition of a re-issue (decision Q3)
 #   execute_transition(consent, mint, revoke)  the re-issue: the patient signs, the new consent is minted and sealed
 #                                              from the source record, the old one is retired with its copy and keys
 #                                              destroyed at once, and the two are linked
@@ -367,6 +368,15 @@ def _shred_retired(consent, vault, now):
     return evidence
 
 
+def issued_for_take_over(consent, state):
+    """Decision Q3: whether `consent`, in the lifecycle state `state` (lifecycle_state), was issued and can be taken
+    over at majority: its count of Algorithm 5.2 (access_service.threshold_check) is THRESHOLD-MET and its token is
+    confirmed, so its state is ACTIVE, SUSPENDED or NOT_STARTED. execute_transition re-issues only such a consent, and
+    refuses the others with NOT-ISSUED after the refusals that come before it."""
+    return (state in ("ACTIVE", "SUSPENDED", "NOT_STARTED")
+            and threshold_check(consent)["result"] == APPROVAL_THRESHOLD_MET)
+
+
 def execute_transition(consent, mint, revoke, now=None, successor=None, signature=None, sign=None, verify_sig=None,
                        audit=None, save=None, source=None, vault=None):
     """Algorithm 6.3, capacity transition: re-issue `consent` at the majority of the patient.
@@ -522,10 +532,10 @@ def execute_transition(consent, mint, revoke, now=None, successor=None, signatur
                       approvals_counted=count["approvals_counted"], approvals_not_counted=count["approvals_not_counted"],
                       threshold=count["threshold"])
     # Decision Q3: only an issued consent is re-issued, one whose count is THRESHOLD-MET and whose token is confirmed
-    # (ACTIVE, SUSPENDED or NOT_STARTED). A count that is PENDING (fewer than N approvals, all of them verifying) is that
-    # of a consent that was never issued: it is refused with NOT-ISSUED, after the reasons of a refused count above, and
-    # nothing is minted, revoked or destroyed.
-    if count["result"] != APPROVAL_THRESHOLD_MET or state not in ("ACTIVE", "SUSPENDED", "NOT_STARTED"):
+    # (ACTIVE, SUSPENDED or NOT_STARTED, issued_for_take_over). A count that is PENDING (fewer than N approvals, all of
+    # them verifying) is that of a consent that was never issued: it is refused with NOT-ISSUED, after the reasons of a
+    # refused count above, and nothing is minted, revoked or destroyed.
+    if not issued_for_take_over(consent, state):
         return refuse(NOT_ISSUED, state=state, count=count["result"], approvals_counted=count["approvals_counted"],
                       threshold=count["threshold"])
 

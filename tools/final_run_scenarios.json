@@ -624,7 +624,7 @@
     "CREATE K22 (patient did:patient:5f01f823-c8e8-9e40-c911-54b7b1ad843a with the wallet address of its test wallet, clinician did:hospital:001, guardians did:parent:A,did:parent:B, N 2, scope Observation and Medication, context AU). Screenshots S5-01_01_patient_form.png, S5-01_02_patient_created.png",
     "APPROVE K22 as did:parent:A, signed by its test wallet. Screenshot S5-01_03_guardian_A_1of2.png",
     "S5-12 prepares a request at 1 of 2 on a second page",
-    "APPROVE K22 as did:parent:B, signed by its test wallet: THRESHOLD-MET, MINT_SBT, the mint is submitted and the consent is PENDING_TOKEN until its receipt (decision D9). Screenshot S5-01_04_guardian_B_2of2_token.png",
+    "APPROVE K22 as did:parent:B, signed by its test wallet: THRESHOLD-MET, MINT_SBT, the mint is submitted and the consent is PENDING_TOKEN until its receipt (decision D9). Screenshot S5-01_04_guardian_B_2of2_token.png, taken after the request of S5-12",
     "APPROVE K22 as did:parent:B here when S5-12 broke off before its second approval (nothing is done when the approval is recorded), so that K22 is issued all the same. WAIT_ANCHOR K22. Screenshot S5-01_05_guardian_anchored.png",
     "the check of the token right after its mint (tools/verify_poc.verify_token): verification/tokens/K22_<consent>.txt and .json",
     "contract call: read the mint transaction and consents(token): the input holds the per-consent address and the commitment, the stored commitment equals the commitment of the record, checkValid is true"
@@ -1054,7 +1054,7 @@
    "steps": [
     "browser, a second page: Clinician screen for K22 at 1 of 2, requester did:hospital:001, purpose Treatment, scope Observation; 'Prepare the request for signing', signed by the test wallet of did:hospital:001. Screenshot S5-12_01_clinician_prepared_at_1of2.png",
     "APPROVE K22 as did:parent:B (the second approval of S5-01): THRESHOLD-MET, MINT_SBT, the mint is submitted",
-    "as soon as the ledger holds the MINT_SBT row of K22 and no ONCHAIN_MINT row of it, click 'Request Data Access' on the second page. Screenshot S5-12_02_clinician_denied_token_pending.png",
+    "right after that approval is submitted, before any screenshot and without waiting for the MINT_SBT row, click 'Request Data Access' on the second page. Screenshot S5-12_02_clinician_denied_token_pending.png, then the screenshot S5-01_04_guardian_B_2of2_token.png of the approval",
     "the tool reads the order of the rows MINT_SBT, STATE_CHECK, DATA_ACCESS and ONCHAIN_MINT of K22"
    ],
    "expected": "DENIED with TOKEN-PENDING: failed check VL, state PENDING_TOKEN, nothing released and no proof made. The DATA_ACCESS row stands after the MINT_SBT row and before the ONCHAIN_MINT row of K22. The request was prepared and signed at 1 of 2, so its time t and its two roots are those read before its signature (decision D5), and its statement holds no commitment of K22: had the receipt come first, the request still could not be granted (no proof can be made over roots from before the mint).",
@@ -1080,7 +1080,7 @@
    "needs": [
     "K22 at 1 of 2 (the first part of S5-01)"
    ],
-   "note": "When an earlier attempt broke off after the second approval of K22, the interval has passed and cannot be shown again: the scenario is reported NOT RUN with that reason, and no request is made after the mint."
+   "note": "When an earlier attempt broke off after the second approval of K22, the interval has passed and cannot be shown again: the scenario is reported NOT RUN with that reason, and no request is made after the mint. When the receipt of the mint is recorded before the request all the same, the scenario is FAIL with the reason 'the mint receipt arrived before the interval request'; when the ledger holds the receipt right after the approval, no request is made, since the page drawn at 1 of 2 offers the button of a consent that is not ACTIVE, which the application does not take once the consent is ACTIVE."
   },
   {
    "id": "S6-01",

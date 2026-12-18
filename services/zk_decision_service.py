@@ -30,6 +30,7 @@ prove_decision(statement, consent_tree, revocation_tree)
                                                      return the proof and the public inputs
 run_prover(inputs, depth)                            the prover step of Algorithm 7.2 on circuit inputs as
                                                      they are, with no check before it: the circuit decides
+refusal_line(text)                                   the line of a failed prover that names its refusal
 generate_decision_proof(consent, consent_tree, revocation_tree, ...)   Algorithms 7.1 and 7.2 in one call
 verify_decision_proof(proof)                         local verification with the verification key
 solidity_calldata(proof)                             (a, b, c, public signals) for the verifier contract
@@ -96,6 +97,14 @@ def _node(script, arg, name, timeout=120):
     if r.returncode != 0:
         raise RuntimeError(r.stderr.strip() or r.stdout.strip() or "node failed")
     return r.stdout.strip()
+
+
+def refusal_line(text):
+    '''The line of the text of a failed prover that names its refusal: the first line that starts with PROVE_FAILED
+    (the failed constraint, with its template and its line; the lines after it name the templates that called it),
+    else the last line. An empty string for a text without lines.'''
+    lines = str(text).splitlines()
+    return next((line for line in lines if line.startswith("PROVE_FAILED")), lines[-1] if lines else "")
 
 
 def _encoded(encode, value):
@@ -273,9 +282,7 @@ def run_prover(inputs, depth=TREE_DEPTH, failed=()):
     except (RuntimeError, OSError) as error:
         # the line of the refusal that names the failed constraint (PROVE_FAILED, with the template and the line of the
         # constraint; the lines after it name the templates that called it), and otherwise the last line node printed
-        lines = str(error).splitlines() or ["node failed"]
-        raise DecisionProofError(failed, next((line for line in lines if line.startswith("PROVE_FAILED")),
-                                              lines[-1])) from None
+        raise DecisionProofError(failed, refusal_line(error) or "node failed") from None
     except (ValueError, KeyError, IndexError, TypeError) as error:
         raise DecisionProofError(failed, "the prover printed no proof: %s" % error) from None
     return {"mode": "groth16", "scheme": "%s, tree depth %d" % (SCHEME, int(depth)), "circuit": name,

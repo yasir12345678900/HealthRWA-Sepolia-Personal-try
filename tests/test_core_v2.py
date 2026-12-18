@@ -626,7 +626,7 @@ def test_no_path_of_the_policy_leads_from_REVOKED_or_EXPIRED_back_to_ACTIVE():
     assert sm.state_reachable("PENDING_SIGNATURE", "ACTIVE") and not sm.transition_allowed("PENDING_SIGNATURE", "ACTIVE")
 
 
-def test_issued_record_whose_approvals_no_longer_verify_goes_back_to_PENDING_SIGNATURE():
+def test_record_in_a_state_reached_after_the_threshold_whose_approvals_no_longer_verify_goes_back_to_PENDING_SIGNATURE():
     """Decision D11 (Section 6.2.4): the policy has the step from PENDING_TOKEN, NOT_STARTED, ACTIVE and SUSPENDED back
     to PENDING_SIGNATURE, the state lifecycle_state derives when a recorded approval no longer verifies over the current
     c. A committed record in each of these states, its scope widened after the guardians approved it, reads
@@ -639,9 +639,9 @@ def test_issued_record_whose_approvals_no_longer_verify_goes_back_to_PENDING_SIG
             c.signatures.append(g)
             c.signature_data[g] = {"scheme": "EIP-712", "version": 2, "signer": addr, "signature": sig}
         return c
-    issued = {"PENDING_TOKEN": committed(token=None), "NOT_STARTED": committed(start_date=LATER),
-              "ACTIVE": committed(), "SUSPENDED": committed(triggers=[dict(TRIGGER)])}
-    for old, c in issued.items():
+    after_threshold = {"PENDING_TOKEN": committed(token=None), "NOT_STARTED": committed(start_date=LATER),
+                       "ACTIVE": committed(), "SUSPENDED": committed(triggers=[dict(TRIGGER)])}
+    for old, c in after_threshold.items():
         assert sm.transition_allowed(old, "PENDING_SIGNATURE") is True
         assert sm.evaluate_state(c, NOW) == old
         c.scope = ["Observation", "Medication", "Condition"]          # the record is rewritten after the approvals
@@ -653,8 +653,9 @@ def test_issued_record_whose_approvals_no_longer_verify_goes_back_to_PENDING_SIG
         m = decide(c, request_purpose="Treatment", request_scope=["Observation"])
         assert m["ALLOW"] is False and m["DENY"] == ["APPROVAL-PENDING", "NOT-ISSUED"] + (
             ["PRE-VALIDITY"] if old == "NOT_STARTED" else [])
-    # these four and CREATED are the only states with a step into PENDING_SIGNATURE: none leads there from EXPIRED or REVOKED
-    assert {s for s in sm.TRANSITION_POLICY if sm.transition_allowed(s, "PENDING_SIGNATURE")} == {"CREATED", *issued}
+    # any state reached after the threshold was met (these four) and CREATED are the only states with a step into
+    # PENDING_SIGNATURE: none leads there from EXPIRED or REVOKED
+    assert {s for s in sm.TRANSITION_POLICY if sm.transition_allowed(s, "PENDING_SIGNATURE")} == {"CREATED", *after_threshold}
 
 
 def test_revoked_consent_does_not_re_enter_ACTIVE():

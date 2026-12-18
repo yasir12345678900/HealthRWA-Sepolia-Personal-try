@@ -1873,10 +1873,15 @@ class Run:
 
     def s5_12(self):
         """Decision D9: a request made between THRESHOLD-MET and the receipt of the mint is refused. The request is
-        prepared and signed on a second page while K22 stands at 1 of 2; the second approval of K22 (a step of S5-01) is
-        made; as soon as the ledger holds the MINT_SBT row of K22 and no ONCHAIN_MINT row of it, the prepared request is
-        submitted. Its statement was built over the roots read before the mint, so it can never be granted, whatever the
-        order in which the receipt and the request arrive."""
+        prepared and signed on a second page while K22 stands at 1 of 2. The second approval of K22 (a step of S5-01) is
+        submitted, and the prepared request is submitted right after it, before any screenshot and without waiting for
+        the MINT_SBT row, which the click of that approval writes; the screenshot of the approval (S5-01_04) is taken
+        after the request. Its statement was built over the roots read before the mint, so it can never be granted,
+        whatever the order in which the receipt and the request arrive. When the receipt of the mint is recorded before
+        the request all the same, the interval was not shown: the scenario is FAIL (in_the_interval is false) with the
+        reason that the mint receipt arrived before the interval request, and the run goes on. When the ledger holds the
+        receipt right after the approval, the request is not submitted: the page drawn at 1 of 2 offers the button of a
+        consent that is not ACTIVE, and the application does not take its click once the consent is ACTIVE."""
         consent_id, did = self.cid("K22"), self.did(CLINICIAN)
         access = self.earlier_request(consent_id, did, ["Observation"], "Treatment", "AU")
         if access is not None:
@@ -1888,24 +1893,29 @@ class Run:
                              "interval between THRESHOLD-MET and the receipt cannot be shown again, and no request is made "
                              "after it")
             page = self.screens.prepared(consent_id, did, ["Observation"], "Treatment", self.shot("S5-12_01_clinician_prepared_at_1of2"))
+            count = len(self.rows(consent_id, "DATA_ACCESS"))
             try:
                 with self.part_of("S5-01"):
-                    self.approve("K22", "did:parent:B", "S5-01_04_guardian_B_2of2_token")
-                self.wait("the MINT_SBT row of K22", lambda: self.rows(consent_id, "MINT_SBT"), 120)
-                if self.rows(consent_id, "ONCHAIN_MINT"):
-                    raise RuntimeError("the receipt of the mint of K22 was recorded before the request could be submitted: "
-                                       "the interval was not shown")
-                count = len(self.rows(consent_id, "DATA_ACCESS"))
-                page.submit(self.shot("S5-12_02_clinician_denied_token_pending"))
-                access = self.wait("the DATA_ACCESS record", lambda: self.rows(consent_id, "DATA_ACCESS")[count:], 120)[-1]
+                    self.approve("K22", "did:parent:B")
+                if not self.rows(consent_id, "ONCHAIN_MINT"):
+                    page.submit(self.shot("S5-12_02_clinician_denied_token_pending"))
+                    access = self.wait("the DATA_ACCESS record", lambda: self.rows(consent_id, "DATA_ACCESS")[count:], 120)[-1]
+                with self.part_of("S5-01"):
+                    self.screens.shot(self.shot("S5-01_04_guardian_B_2of2_token"))
             finally:
                 page.close()
+            if access is None:
+                self.remark("the mint receipt arrived before the interval request")
+                self.note(in_the_interval=False)
+                return
         got = self.access_values("K22", consent_id, access, "S5-12_02_clinician_denied_token_pending")
         rows = self.rows(consent_id)
         order = [e["event_id"] for e in rows]
         at = order.index(access["event_id"])
         minted = [i for i, e in enumerate(rows) if e["action"] == "MINT_SBT"]
         confirmed = [i for i, e in enumerate(rows) if e["action"] == "ONCHAIN_MINT"]
+        if confirmed and confirmed[0] < at:
+            self.remark("the mint receipt arrived before the interval request")
         self.note(outcome=got["outcome"], deny_code=got["deny_code"], deny_codes=got["deny_codes"],
                   failed_checks=got["failed_checks"], state=got["state"], modules_released=got["modules_released"],
                   in_the_interval=bool(minted) and minted[0] < at and (not confirmed or at < confirmed[0]),

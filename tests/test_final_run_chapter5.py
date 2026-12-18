@@ -106,6 +106,7 @@ class _Prepared:
         self.screens, self.at = screens, at
 
     def submit(self, shot=None):
+        self.screens.actions.append("submit")
         [b for b in self.at.button if b.label.startswith("Request Data Access")][0].click().run()
         assert not self.at.exception
         self.screens.shot(shot)
@@ -135,6 +136,7 @@ class _AppScreens:
 
     def shot(self, name):
         if name:
+            self.actions.append(f"shot {name}")
             open(os.path.join(self.folder, f"{name}.png"), "w").close()
 
     def text(self):
@@ -360,6 +362,12 @@ def test_rehearsal_of_the_chapter_5_stages_on_the_in_memory_chain(rehearsal):
     assert actions[:3] == ["MINT_SBT", "DATA_ACCESS", "ONCHAIN_MINT"] and observed["S5-12"]["in_the_interval"] is True
     assert observed["S5-12"]["state"] == "PENDING_TOKEN" and observed["S5-12"]["failed_checks"] == ["VL"]
     assert "screens/S5-01_04_guardian_B_2of2_token.png" in results["S5-01"]["evidence"]    # the second approval is S5-01's step
+    # the request is submitted right after the approval of guardian B, before any screenshot, and the screenshot of that
+    # approval is taken after the request
+    steps = run.screens.actions
+    at = steps.index("shot S5-12_01_clinician_prepared_at_1of2")
+    assert steps[at + 1:at + 5] == ["approve", "submit", "shot S5-12_02_clinician_denied_token_pending",
+                                    "shot S5-01_04_guardian_B_2of2_token"]
 
     # D21: Stage 3 on Layan's consent, two rows, each with the count unchanged at 1 of 2
     rows = _json(out / "service" / "CS-04.json")["rows"]
@@ -423,6 +431,35 @@ def test_rehearsal_of_the_chapter_5_stages_on_the_in_memory_chain(rehearsal):
     assert "verification/tokens/" in text and "chain/refusals.json" in text and "'What is checked'" in text
     for name in ("README.md", "run_state.json", "parties.json"):
         assert r.chain.key_hex[2:] not in (out / name).read_text()       # nor the key of the owner
+
+
+def test_a_mint_receipt_that_arrives_before_the_interval_request_makes_S5_12_fail_with_that_reason(rehearsal, monkeypatch):
+    """Decision D9: when the receipt of the mint of K22 is recorded before the request of S5-12 all the same (here the
+    mint is let through as soon as the second approval is clicked, and its receipt is recorded before the tool goes on),
+    the interval was not shown. The scenario is FAIL with the reason that the mint receipt arrived before the interval
+    request, not an error, and the run goes on. No request is submitted, since the page drawn at 1 of 2 offers the
+    button of a consent that is not ACTIVE, and the screenshot of the second approval is still taken for S5-01."""
+    r, run = rehearsal, rehearsal.run
+    run.state["stages"]["1"] = {"started": "rehearsal"}
+    run.issue_credentials()
+    _part(r, "S5-01", "creation and the first approval")
+    screens, k22 = run.screens, run.cid("K22")
+    approve = screens.approve
+
+    def receipt_first(*args, **kw):
+        approve(*args, **kw)
+        screens.gate.set()                                            # the mint is not held back
+        run.wait("the receipt of the mint of K22", lambda: run.rows(k22, "ONCHAIN_MINT", "SUCCESS"), 120)
+    monkeypatch.setattr(screens, "approve", receipt_first)
+    _part(r, "S5-12", "")
+    result = run.state["results"]["S5-12"]
+    assert result["result"] == "FAIL" and "the mint receipt arrived before the interval request" in result["notes"], result
+    assert "in_the_interval: observed False, expected True" in result["differences"] and "message" not in result
+    assert "S5-12:" in run.state["done"] and any(line.startswith("    -> FAIL: ") for line in r.said)
+    assert run.rows(k22, "DATA_ACCESS") == [] and "submit" not in screens.actions
+    assert "screens/S5-12_02_clinician_denied_token_pending.png" not in result["evidence"]
+    assert "screens/S5-01_04_guardian_B_2of2_token.png" in run.state["results"]["S5-01"]["evidence"]
+    assert screens.actions[-1] == "shot S5-01_04_guardian_B_2of2_token"
 
 
 def test_the_run_never_lets_a_test_wallet_sign_for_a_metamask_account(rehearsal, tmp_path):

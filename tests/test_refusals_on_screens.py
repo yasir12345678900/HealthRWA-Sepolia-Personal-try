@@ -5,8 +5,8 @@ Each test makes one request that must be refused, through a screen where the scr
 that fails, the deny code of the table of Section 6.3.1 (decision D11: the first of the list, in the order VI, VA, VL,
 VT, VP), the list recorded, and that nothing else stands in a deny code field:
 a forged credential at the approval and at the request, an approval of a signer outside G, a request while a capacity
-transition is pending, a request before the start and after the expiry at the time of the chain, a second revocation
-on chain, a tampered proof and a replayed proof.
+transition is pending, the take-over at majority of a consent that was never issued, a request before the start and
+after the expiry at the time of the chain, a second revocation on chain, a tampered proof and a replayed proof.
 
 The chain is an in-memory EVM with the real bytecode of blockchain/abi (no network, no Sepolia). The key of the owner is
 derived from a label in this file: it is a test key and holds nothing. The two proof tests need the built circuit
@@ -337,6 +337,60 @@ def test_request_while_the_transition_is_pending_is_refused_with_its_code_on_the
     assert m["modules_released"] == [] and m["proof_reference"] is None
     moved = _rows(c.consent_id, "CONDITION_CHECK")
     assert len(moved) == 1 and moved[0]["result"] == "SUSPENDED" and moved[0]["metadata"]["deny_codes"] == ["TRANSITION-PENDING"]
+
+
+# ---- the take-over at majority of a consent that was never issued --------------------------------------------------------
+
+NEVER_ISSUED = ("The consent was not re-issued: it was never issued, because the approvals of its guardians did not "
+                "reach its threshold.")
+
+
+def test_consent_never_issued_shows_not_issued_at_majority_and_its_take_over_is_refused_and_recorded(app_test, records):
+    """Decision Q3 on the Patient screen: a consent with one approval of two, whose patient has reached the age of
+    majority, was never issued. Its row says so with NOT-ISSUED and offers no re-issued consent for signing. The
+    Take-over button stays, and its click is refused with NOT-ISSUED and recorded, with nothing re-issued."""
+    from database import consent_db
+    from services import capacity_service
+    patient = records.repo.get_patient_dids()["DID"].tolist()[40]   # a patient of the source record whom no other test uses
+    c = _consent(patient=patient, approvals=G[:1], token=False, majority_in=-1)       # the patient turned eighteen yesterday
+    assert capacity_service.issued_for_take_over(c, "PENDING_SIGNATURE") is False
+    at = _patient_screen(app_test, patient)
+    assert any(m.value == "**PENDING_SIGNATURE**" for m in at.markdown)
+    assert any(x.value == f"`{c.consent_id[:8]}...`: the patient has reached the age of majority. This consent was never "
+               "issued (NOT-ISSUED): " + NEVER_ISSUED for x in at.caption)
+    assert not any("suspended until the patient takes it over" in x.value for x in at.caption)
+    assert not any(e.label.startswith("Sign the re-issued consent") for e in at.expander)
+    assert f"tr_{c.consent_id}" in [b.key for b in at.button]
+    before = len(_rows(c.consent_id))
+    at.button(key=f"tr_{c.consent_id}").click().run()
+    assert not at.exception
+    assert any(w.value == NEVER_ISSUED for w in at.warning)
+    # the requested step to REVOKED is checked first, then the refusal of the transition is recorded
+    assert [e["action"] for e in _rows(c.consent_id)[before:]] == ["STATE_CHECK", "CAPACITY_TRANSITION"]
+    transition = _rows(c.consent_id, "CAPACITY_TRANSITION")[-1]
+    m = transition["metadata"]
+    assert (transition["result"], m["reason"], m["state"], m["count"]) == ("REJECTED", "NOT-ISSUED", "PENDING_SIGNATURE", "PENDING")
+    assert (m["approvals_counted"], m["threshold"]) == (G[:1], 2)
+    old = consent_db.get(c.consent_id)
+    assert old.successor_id is None and not old.revoked and old.token_id is None and old.transitions[0]["done"] is False
+    assert _rows(c.consent_id, "ONCHAIN_MINT") == [] and _rows(c.consent_id, "MINT_SBT") == []
+
+
+def test_issued_consent_at_majority_still_offers_the_re_issued_consent_for_signing_and_the_take_over(app_test, records):
+    """The control of the test above: an issued consent (both approvals, its token recorded) whose patient has reached
+    the age of majority is suspended, and its row still offers the re-issued consent for signing and the Take-over
+    button."""
+    from services import capacity_service
+    patient = records.repo.get_patient_dids()["DID"].tolist()[41]   # a patient of the source record whom no other test uses
+    c = _consent(patient=patient, majority_in=-1)
+    assert capacity_service.issued_for_take_over(c, "SUSPENDED") is True
+    at = _patient_screen(app_test, patient)
+    assert any(m.value == "**SUSPENDED**" for m in at.markdown)
+    assert any(x.value == f"`{c.consent_id[:8]}...`: the patient has reached the age of majority. "
+               "The consent is suspended until the patient takes it over." for x in at.caption)
+    assert not any("NOT-ISSUED" in x.value for x in at.caption)
+    assert any(e.label == f"Sign the re-issued consent of `{c.consent_id[:8]}...` before taking it over" for e in at.expander)
+    assert f"tr_{c.consent_id}" in [b.key for b in at.button]
 
 
 # ---- the window, at the time of the chain --------------------------------------------------------------------------------

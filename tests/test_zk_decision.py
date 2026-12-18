@@ -764,7 +764,8 @@ def test_dishonest_prover_gets_no_proof_for_a_tag_that_opens_to_another_requeste
 def test_dishonest_prover_gets_no_proof_for_a_time_of_more_than_64_bits():
     """The valid request with the public time t set to 2^64, one more than the largest value of 64 bits. The comparators
     of the window are sound only for values of 64 bits, and the range check of t (tBits.in <== t, family 4) refuses it
-    before them: the constraint that fails is the one of Num2Bits that the 64 bits add up to the value."""
+    before them: the constraint that fails is the one of Num2Bits that the 64 bits add up to the value, and the template
+    of the circuit that called it does so at the range check of t."""
     zd = _need_circuit()
     consent, tree, revocations = _issued()
     statement = zd.build_statement(consent, zd.tree_roots(tree, revocations), **_request())
@@ -774,6 +775,16 @@ def test_dishonest_prover_gets_no_proof_for_a_time_of_more_than_64_bits():
     number = int(refused.detail.rsplit("line:", 1)[1].strip())
     with open(os.path.join(ZK, "node_modules", "circomlib", "circuits", "bitify.circom")) as f:
         assert f.read().splitlines()[number - 1].strip() == "lc1 === in;"
+    # the call site: the prover run as run_prover runs it, and the line after PROVE_FAILED, which names the line of
+    # zk/halah_decision.circom where the circuit called Num2Bits
+    with pytest.raises(RuntimeError) as failed:
+        zd._node("prove_decision.js", json.dumps(dict(inputs, t=str(2 ** 64))), zd.circuit_name(16))
+    lines = str(failed.value).splitlines()
+    at = next(i for i, line in enumerate(lines) if line.startswith("PROVE_FAILED"))
+    caller = re.fullmatch(r"Error in template HalahDecision_\d+ line: (\d+)", lines[at + 1].strip())
+    assert caller, lines[at + 1]
+    with open(os.path.join(ZK, "halah_decision.circom")) as f:
+        assert f.read().splitlines()[int(caller.group(1)) - 1].strip() == "tBits.in <== t;"
 
 
 def test_tampered_public_input_or_proof_is_rejected(proved):
@@ -967,12 +978,29 @@ def test_proof_timing_tool_stops_and_writes_nothing_without_a_build_or_with_fewe
     assert not out.exists()
 
 
+# What zk/prove.js prints when the one-predicate circuit refuses a time of more than 64 bits: the failed constraint, in
+# Num2Bits, on the PROVE_FAILED line, and the templates that called it on the lines after it.
+ONE_PREDICATE_REFUSAL = ("ERROR:  4 Error in template Num2Bits_71 line: 38\nError in template LessThan_72 line: 96\n"
+                         "Error in template LessEqThan_73 line: 112\nError in template ConsentValidity_74 line: 19\n\n"
+                         "PROVE_FAILED Error: Assert Failed. Error in template Num2Bits_71 line: 38\n"
+                         "Error in template LessThan_72 line: 96\nError in template LessEqThan_73 line: 112\n"
+                         "Error in template ConsentValidity_74 line: 19")
+
+
+def test_refusal_line_is_the_first_PROVE_FAILED_line_else_the_last_line():
+    from services import zk_decision_service as zd
+    assert zd.refusal_line(ONE_PREDICATE_REFUSAL) == "PROVE_FAILED Error: Assert Failed. Error in template Num2Bits_71 line: 38"
+    assert zd.refusal_line(RuntimeError("the first line\nthe last line")) == "the last line"    # no PROVE_FAILED line
+    assert zd.refusal_line("") == ""
+
+
 @pytest.mark.parametrize("failure", ["refused", "timeout"])
 def test_proof_timing_tool_stops_with_a_sentence_when_the_one_predicate_prover_gives_no_proof(tmp_path, monkeypatch,
                                                                                                 capsys, failure):
     """A prover of the one-predicate circuit that fails or does not answer in time stops the measurement with the
-    sentence of the tool, and nothing is written. The command line, which holds the secret of the consent, is not
-    printed."""
+    sentence of the tool, and nothing is written. A refusal is named by its PROVE_FAILED line, as run_prover names it
+    (zk_decision_service.refusal_line), and not by the last line, which names only the template of the circuit. The
+    command line, which holds the secret of the consent, is not printed."""
     from services import zk_service
     tool = _proof_timing_tool()
     monkeypatch.chdir(ROOT)
@@ -984,11 +1012,15 @@ def test_proof_timing_tool_stops_with_a_sentence_when_the_one_predicate_prover_g
         given.append(json.loads(arg))
         if failure == "timeout":
             raise subprocess.TimeoutExpired(["node", script, arg], timeout)
-        raise RuntimeError("PROVE_FAILED Error: Assert Failed.")
+        raise RuntimeError(ONE_PREDICATE_REFUSAL)
     monkeypatch.setattr(zk_service, "_node", node)
     out = tmp_path / "proof_timing.json"
     assert tool.main(["--runs", "2", "--out", str(out)]) == 1
     err = capsys.readouterr().err
     assert "The measurement stopped: the one-predicate prover gave no proof" in err and not out.exists()
-    assert ("did not answer in time" if failure == "timeout" else "PROVE_FAILED Error: Assert Failed.") in err
+    if failure == "timeout":
+        assert "did not answer in time" in err
+    else:
+        assert ("The measurement stopped: the one-predicate prover gave no proof: PROVE_FAILED Error: Assert Failed. "
+                "Error in template Num2Bits_71 line: 38.") in err and "ConsentValidity_74" not in err
     assert len(given) == 1 and given[0]["secret"] not in err
