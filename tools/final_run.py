@@ -33,10 +33,13 @@ the transition at majority fall inside the run (tools/issue_demo_credentials.py,
 transactions of S5-08, S5-09 and S5-10 are sent from the Refusals account, a second funded account whose key is typed
 by hand when the run starts: in the variable FINAL_RUN_REFUSALS_KEY of the shell, or at a prompt that does not show it.
 It is never read from a file of the repository, never printed and never written to the evidence, and the run does not
-start without it. For the steps made by hand the browser that holds MetaMask opens the application on localhost (in a
-Codespace, through a port forwarded by VS Code on the desktop; --port keeps the same port at every start). In a
-rehearsal (--rehearsal, on a local test chain only) test wallets of the tool stand in for the MetaMask accounts and for
-the Refusals account, and README.md of the evidence says so on its first lines.
+start without it. For the steps made by hand the browser that holds MetaMask opens the application on localhost or, in a
+Codespace, at the address to which the Codespace forwards its port,
+https://<CODESPACE_NAME>-<port>.<GITHUB_CODESPACES_PORT_FORWARDING_DOMAIN>, the one address that the tool adds to the
+origins the application accepts (decision Q7). The tool prints that address; the port stays private to the owner of the
+Codespace, and --port keeps the same port at every start. In a rehearsal (--rehearsal, on a local test chain only) test
+wallets of the tool stand in for the MetaMask accounts and for the Refusals account, and README.md of the evidence says
+so on its first lines.
 
 The application holds the owner key and sends every transaction of the issuance, the revocations and the
 verifications. The tool sends the refused transactions of the Refusals account and nothing else; the other attacks on
@@ -151,12 +154,17 @@ ZERO_ADDRESS = "0x" + "00" * 20
 LOCAL_CHAINS = (1337, 31337, 131277322940537)
 LOCAL_HOSTS = ("127.0.0.1", "localhost", "::1")
 HAND_WAIT = 3600            # seconds the tool waits for a step made by hand
-# How the browser that holds MetaMask reaches the application for the steps made by hand, printed at every start of the run.
+# How the browser that holds MetaMask reaches the application for the steps made by hand, printed at every start of the
+# run (hand_reach): on localhost, or in a Codespace at the address to which the Codespace forwards the port (decision Q7).
 HAND_REACH = ("For the steps made by hand, the browser that holds MetaMask must open the application at this address on "
-              "localhost. In a Codespace, forward the port from VS Code on the desktop (the tab Ports), so that the address "
-              "stays http://127.0.0.1:<port> or http://localhost:<port>; the address of a Codespace opened in the browser "
-              "(*.app.github.dev) is refused by the origin check of the application. Start the tool with --port <port> to "
-              "keep the same port at every start.")
+              "localhost (http://127.0.0.1:<port> or http://localhost:<port>). Start the tool with --port <port> to keep "
+              "the same port at every start.")
+HAND_REACH_CODESPACE = ("For the steps made by hand, the browser that holds MetaMask must open the application at {address}, "
+                        "the address at which this Codespace forwards the port of the application (the tab Ports). The tool "
+                        "adds that one address to the origins that the application accepts; the checks of the origin and of "
+                        "the XSRF token stay on. Leave the port private, as a Codespace forwards it by default: only the "
+                        "owner of the Codespace, signed in to GitHub, can then open the address. Start the tool with --port "
+                        "{port} to keep the same address at every start.")
 FIELD_FORMAT = "%Y-%m-%d %H:%M:%S"
 START_MARGIN = 60          # a consent starts this many seconds before the time of the chain at its creation
 MIN_BEFORE_MIDNIGHT = 90   # minutes that stage 1 needs before the midnight on which the transitions fall due
@@ -527,12 +535,38 @@ def end_of_run(run, counts, total, closing=False, say=print):
     return code
 
 
+def codespace_origin(port):
+    """The address at which the Codespace that the tool runs in forwards `port` (decision Q7),
+    https://<CODESPACE_NAME>-<port>.<GITHUB_CODESPACES_PORT_FORWARDING_DOMAIN>, from the variables that every Codespace
+    sets (CODESPACES, CODESPACE_NAME, GITHUB_CODESPACES_PORT_FORWARDING_DOMAIN), or None outside a Codespace. A name or a
+    domain that is not a host name also gives None: Streamlit compares the host name of an origin alone, so the address
+    must be that one host and nothing else."""
+    name = os.environ.get("CODESPACE_NAME", "")
+    domain = os.environ.get("GITHUB_CODESPACES_PORT_FORWARDING_DOMAIN", "")
+    if (os.environ.get("CODESPACES") != "true" or not re.fullmatch(r"[A-Za-z0-9-]+", name)
+            or not re.fullmatch(r"[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+", domain)):
+        return None
+    return f"https://{name}-{int(port)}.{domain}"
+
+
+def hand_reach(port):
+    """What the tool prints at every start of the run for the steps made by hand, when the application of the run answers
+    at `port` of 127.0.0.1: in a Codespace the address that it forwards the port to, else localhost (HAND_REACH)."""
+    address = codespace_origin(port)
+    return HAND_REACH_CODESPACE.format(address=address, port=int(port)) if address else HAND_REACH
+
+
 def application_command(port):
     """The command that starts the application of the run. The file watcher of Streamlit is switched off: with it, a
     file written under the folders of the application while the run goes on (a compiled cache is enough) leaves a
-    notice on the page, and a step would wait for that notice to go."""
-    return [sys.executable, "-m", "streamlit", "run", "app.py", "--server.headless", "true", "--server.address", "127.0.0.1",
-            "--server.port", str(port), "--server.fileWatcherType", "none", "--browser.gatherUsageStats", "false"]
+    notice on the page, and a step would wait for that notice to go. In a Codespace the address at which the Codespace
+    forwards the port (codespace_origin) is the one origin added to server.corsAllowedOrigins, so that the browser that
+    holds MetaMask can open the application there (decision Q7); the application still listens on 127.0.0.1 only, and
+    the checks of the origin of a WebSocket (enableCORS) and of the XSRF token keep their settings, which are on."""
+    command = [sys.executable, "-m", "streamlit", "run", "app.py", "--server.headless", "true", "--server.address", "127.0.0.1",
+               "--server.port", str(port), "--server.fileWatcherType", "none", "--browser.gatherUsageStats", "false"]
+    origin = codespace_origin(port)
+    return command + (["--server.corsAllowedOrigins", origin] if origin else [])
 
 
 class ToolLedger:
@@ -3663,11 +3697,13 @@ def main(argv=None, ask=input):
     closing = False
     try:
         url = run.start_application(application, args.port)
-        run.url = url
+        port = int(url.rsplit(":", 1)[1])
+        # the address that the steps made by hand name: in a Codespace, the address that it forwards the port to (decision Q7)
+        run.url = codespace_origin(port) or url
         run.start_browser(url)
         print(f"The application of the run answers at {url} (database {database})")
         if not args.rehearsal:
-            print(HAND_REACH)
+            print(hand_reach(port))
         run.check_screens()
         run.collect_did_keys()
         if stage == "close":

@@ -539,6 +539,46 @@ def test_application_of_the_run_is_started_without_the_file_watcher(tool, listed
             _run(tool, listed, tmp_path / "taken").start_application({}, taken.getsockname()[1])
 
 
+CODESPACE = {"CODESPACES": "true", "CODESPACE_NAME": "fuzzy-space-waddle-7v6x",
+             "GITHUB_CODESPACES_PORT_FORWARDING_DOMAIN": "app.github.dev"}
+
+
+def test_in_a_codespace_the_application_accepts_its_forwarded_address_and_the_tool_prints_it(tool, monkeypatch):
+    """Decision Q7: in a Codespace the command of the application adds exactly the address at which the Codespace forwards
+    its port to server.corsAllowedOrigins, and nothing else (it still listens on 127.0.0.1, and the checks of the origin
+    and of the XSRF token are not touched), and the text printed at every start names that address. Outside a Codespace
+    neither appears, and the text is the one of localhost."""
+    for name in CODESPACE:
+        monkeypatch.delenv(name, raising=False)
+    outside = tool.application_command(18999)
+    assert tool.codespace_origin(18999) is None and "--server.corsAllowedOrigins" not in outside
+    assert tool.hand_reach(18999) == tool.HAND_REACH and "localhost" in tool.HAND_REACH
+    assert not any("app.github.dev" in part for part in outside + [tool.HAND_REACH])
+
+    for name, value in CODESPACE.items():
+        monkeypatch.setenv(name, value)
+    origin = "https://fuzzy-space-waddle-7v6x-18999.app.github.dev"
+    command = tool.application_command(18999)
+    assert tool.codespace_origin(18999) == origin
+    assert command == outside + ["--server.corsAllowedOrigins", origin]
+    assert command[command.index("--server.address") + 1] == "127.0.0.1"
+    assert not any(part.startswith(("--server.enableCORS", "--server.enableXsrfProtection")) for part in command)
+    printed = tool.hand_reach(18999)
+    assert origin in printed and "private" in printed and "--port 18999" in printed and "refused" not in printed
+
+    for name in CODESPACE:                                            # one variable missing: no origin, the text of localhost
+        monkeypatch.delenv(name)
+        assert tool.codespace_origin(18999) is None and tool.application_command(18999) == outside
+        assert tool.hand_reach(18999) == tool.HAND_REACH
+        monkeypatch.setenv(name, CODESPACE[name])
+    # a name or a domain that is not a host name gives no origin: Streamlit compares the host name of an origin alone,
+    # and in these two it would be attacker.example
+    for name, value in (("CODESPACE_NAME", "attacker.example/x"), ("GITHUB_CODESPACES_PORT_FORWARDING_DOMAIN", "app.github.dev@attacker.example")):
+        monkeypatch.setenv(name, value)
+        assert tool.codespace_origin(18999) is None and tool.application_command(18999) == outside
+        monkeypatch.setenv(name, CODESPACE[name])
+
+
 def test_parametrized_test_is_counted_by_its_cases_in_the_summary(tool, listed, tmp_path):
     name = "test_circuit_gives_no_proof_for_a_request_outside_the_consent"
     junit = tmp_path / "junit.xml"

@@ -2,9 +2,11 @@
 `streamlit run` from the repository, so that the repository's own settings apply, headless, in demo mode (no chain
 setting) and with stores of its own in a temporary folder. The server listens on 127.0.0.1 only, a WebSocket opened by
 a page of another site (its Origin header) is refused before any message is exchanged, and the application's own page
-loads and runs over its own WebSocket. The server is kept offline: every lookup it would make of an outside address
-goes to a closed local port. The test is skipped when Streamlit cannot start here."""
-import asyncio, base64, inspect, os, socket, subprocess, sys, time, urllib.request
+loads and runs over its own WebSocket. Started with the command of the final-run tool in a Codespace (decision Q7), it
+also accepts the WebSocket of the address at which the Codespace forwards its port, and still refuses another site. The
+server is kept offline: every lookup it would make of an outside address goes to a closed local port. The test is
+skipped when Streamlit cannot start here."""
+import asyncio, base64, contextlib, inspect, os, socket, subprocess, sys, time, urllib.request
 import pytest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -22,11 +24,9 @@ def _free_port():
         return s.getsockname()[1]
 
 
-@pytest.fixture(scope="module")
-def served(tmp_path_factory):
-    """app.py served by `streamlit run` from the repository. Yields the port."""
-    pytest.importorskip("streamlit")
-    folder = tmp_path_factory.mktemp("served_application")
+def _serve(folder, command, port):
+    """`command`, a `streamlit run app.py` on `port`, started from the repository in demo mode, offline and with stores
+    of its own in `folder`. Yields the port once the server answers, and stops the server afterwards."""
     env = {k: v for k, v in os.environ.items() if not k.startswith("STREAMLIT_")}
     env.update({name: "" for name in EMPTY})
     env.update(CHAIN_ID="11155111", CONTRACT_VERSION="2", HALAH_DB_PATH=str(folder / "halah.db"),
@@ -36,11 +36,8 @@ def served(tmp_path_factory):
         env[name] = "http://127.0.0.1:9"                   # offline: an outside lookup fails at once
     for name in ("NO_PROXY", "no_proxy"):
         env.pop(name, None)
-    port = _free_port()
     log = open(folder / "server.log", "w")
-    process = subprocess.Popen([sys.executable, "-m", "streamlit", "run", "app.py", "--server.port", str(port),
-                                "--server.fileWatcherType", "none"], cwd=ROOT, env=env, stdout=log,
-                               stderr=subprocess.STDOUT)
+    process = subprocess.Popen(command, cwd=ROOT, env=env, stdout=log, stderr=subprocess.STDOUT)
     try:
         for _ in range(240):
             try:
@@ -60,6 +57,15 @@ def served(tmp_path_factory):
         except subprocess.TimeoutExpired:
             process.kill()
         log.close()
+
+
+@pytest.fixture(scope="module")
+def served(tmp_path_factory):
+    """app.py served by `streamlit run` from the repository. Yields the port."""
+    pytest.importorskip("streamlit")
+    port = _free_port()
+    yield from _serve(tmp_path_factory.mktemp("served_application"), [sys.executable, "-m", "streamlit", "run", "app.py",
+                      "--server.port", str(port), "--server.fileWatcherType", "none"], port)
 
 
 def _handshake(port, origin):
@@ -139,3 +145,37 @@ def test_the_application_page_loads_and_runs_over_its_own_websocket(served):
     finished, blob = asyncio.run(run_once())
     assert finished == ForwardMsg_pb2.ForwardMsg.FINISHED_SUCCESSFULLY
     assert b"HALAH System" in blob
+
+
+def test_websocket_from_the_address_that_the_codespace_forwards_is_accepted_and_from_another_refused(tmp_path, monkeypatch):
+    """Decision Q7: the application started with the command of tools/final_run.py in a Codespace, which adds the address
+    at which the Codespace forwards its port to server.corsAllowedOrigins. A WebSocket opened with that address as its
+    Origin, as the browser of the owner of the Codespace opens it, is accepted; one opened from another site, or from the
+    forwarded address of another Codespace, is refused, since the check of the origin stays on."""
+    pytest.importorskip("streamlit")
+    client = pytest.importorskip("websockets.sync.client")
+    if "proxy" not in inspect.signature(client.connect).parameters:
+        pytest.skip("this release of websockets cannot be told to connect without a proxy")
+    from websockets.exceptions import InvalidStatus
+    from tools import final_run
+    for name, value in (("CODESPACES", "true"), ("CODESPACE_NAME", "fuzzy-space-waddle-7v6x"),
+                        ("GITHUB_CODESPACES_PORT_FORWARDING_DOMAIN", "app.github.dev")):
+        monkeypatch.setenv(name, value)
+    port = _free_port()
+    origin = final_run.codespace_origin(port)
+    command = final_run.application_command(port)
+    assert origin == f"https://fuzzy-space-waddle-7v6x-{port}.app.github.dev"
+    assert command[command.index("--server.corsAllowedOrigins") + 1] == origin
+
+    def opening(origin):
+        """The status of the answer to the opening of the WebSocket of the application with that Origin header."""
+        try:
+            with client.connect(f"ws://127.0.0.1:{port}/_stcore/stream", origin=origin, subprotocols=["streamlit"],
+                                proxy=None, open_timeout=30) as ws:
+                return ws.response.status_code
+        except InvalidStatus as refused:
+            return refused.response.status_code
+    with contextlib.contextmanager(_serve)(tmp_path, command, port):
+        assert opening(origin) == 101
+        assert opening(FOREIGN) == 403
+        assert opening(f"https://another-codespace-x2k9-{port}.app.github.dev") == 403
