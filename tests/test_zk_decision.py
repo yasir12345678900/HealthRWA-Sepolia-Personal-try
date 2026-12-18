@@ -978,8 +978,9 @@ def test_proof_timing_tool_stops_and_writes_nothing_without_a_build_or_with_fewe
     assert not out.exists()
 
 
-# What zk/prove.js prints when the one-predicate circuit refuses a time of more than 64 bits: the failed constraint, in
-# Num2Bits, on the PROVE_FAILED line, and the templates that called it on the lines after it.
+# What zk/prove.js prints when the one-predicate circuit refuses the time 2^65 (with the expiry 1900000000), a time of
+# more than 64 bits: the failed constraint, in Num2Bits, on the PROVE_FAILED line, and the templates that called it on
+# the lines after it.
 ONE_PREDICATE_REFUSAL = ("ERROR:  4 Error in template Num2Bits_71 line: 38\nError in template LessThan_72 line: 96\n"
                          "Error in template LessEqThan_73 line: 112\nError in template ConsentValidity_74 line: 19\n\n"
                          "PROVE_FAILED Error: Assert Failed. Error in template Num2Bits_71 line: 38\n"

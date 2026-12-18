@@ -462,6 +462,104 @@ def test_a_mint_receipt_that_arrives_before_the_interval_request_makes_S5_12_fai
     assert screens.actions[-1] == "shot S5-01_04_guardian_B_2of2_token"
 
 
+def test_a_mint_that_fails_before_the_interval_request_leaves_the_interval_open_and_S5_12_makes_its_request(rehearsal,
+                                                                                                          monkeypatch):
+    """Decision D9: the interval ends at the confirmed receipt of the mint. A mint that fails before the request (here its
+    transaction cannot be sent, and the ONCHAIN_MINT FAILED row is recorded before the tool goes on) leaves K22
+    PENDING_TOKEN (state_service.token_confirmed), so no receipt came: the request of S5-12 is still submitted and
+    refused with TOKEN-PENDING in the interval, and the reason of a receipt that came first is not recorded."""
+    from services import blockchain_service as bc
+    r, run = rehearsal, rehearsal.run
+    run.state["stages"]["1"] = {"started": "rehearsal"}
+    run.issue_credentials()
+    _part(r, "S5-01", "creation and the first approval")
+    screens, k22 = run.screens, run.cid("K22")
+    approve, mint, sent = screens.approve, bc.mint_consent, []
+
+    def fails_once(consent):
+        sent.append(consent.consent_id)
+        if len(sent) == 1:
+            raise RuntimeError("the transaction of the mint could not be sent")
+        return mint(consent)
+    monkeypatch.setattr(bc, "mint_consent", fails_once)
+
+    def failure_first(*args, **kw):
+        approve(*args, **kw)
+        run.wait("the failed mint of K22", lambda: run.rows(k22, "ONCHAIN_MINT", "FAILED"), 120)
+    monkeypatch.setattr(screens, "approve", failure_first)
+    _part(r, "S5-12", "")
+    result = run.state["results"]["S5-12"]
+    assert result["result"] == "PASS" and "message" not in result, result
+    assert "the mint receipt arrived before the interval request" not in result.get("notes", [])
+    observed = result["observed"]
+    assert observed["in_the_interval"] is True and observed["outcome"] == "DENIED" and observed["deny_code"] == "TOKEN-PENDING"
+    assert observed["state"] == "PENDING_TOKEN" and observed["failed_checks"] == ["VL"]
+    assert "submit" in screens.actions and len(run.rows(k22, "DATA_ACCESS", "DENIED")) == 1
+    assert len(run.rows(k22, "ONCHAIN_MINT", "FAILED")) == 1 and run.rows(k22, "ONCHAIN_MINT", "SUCCESS") == []
+    assert "screens/S5-12_02_clinician_denied_token_pending.png" in result["evidence"]
+    assert "screens/S5-01_04_guardian_B_2of2_token.png" in run.state["results"]["S5-01"]["evidence"]
+
+
+@pytest.mark.parametrize("failing", ["the wait for the answer", "the wait for the DATA_ACCESS record"])
+def test_a_mint_receipt_that_arrives_after_the_read_and_before_the_click_makes_S5_12_fail_with_that_reason(rehearsal,
+                                                                                                         monkeypatch,
+                                                                                                         failing):
+    """Decision D9: the receipt of the mint of K22 is recorded after the tool has read the ledger and before the click of
+    the prepared request. The page drawn at 1 of 2 offers the button of a consent that is not ACTIVE, the application
+    does not take its click once the consent is ACTIVE, and no answer comes: Screens.submit stops waiting for the answer
+    (as tools/final_run_screens.Screens.submit does when the text never comes), or the wait for the DATA_ACCESS record
+    runs out. The scenario is FAIL with the reason that the mint receipt arrived before the interval request, not an
+    error; no screenshot of a denial is listed, and the screenshot of the second approval is taken for S5-01."""
+    r, run = rehearsal, rehearsal.run
+    run.state["stages"]["1"] = {"started": "rehearsal"}
+    run.issue_credentials()
+    _part(r, "S5-01", "creation and the first approval")
+    screens, k22 = run.screens, run.cid("K22")
+    wait, submit = run.wait, _Prepared.submit
+
+    def receipt_before_the_click(page, shot=None):
+        screens.gate.set()                                            # the mint is let through before the click
+        wait("the receipt of the mint of K22", lambda: run.rows(k22, "ONCHAIN_MINT", "SUCCESS"), 120)
+        if failing == "the wait for the DATA_ACCESS record":
+            return submit(page, shot)
+        screens.actions.append("submit")                              # as Screens.submit: the click, then the answer
+        [b for b in page.at.button if b.label.startswith("Request Data Access")][0].click().run()
+        if not [e for e in list(page.at.success) + list(page.at.error) if re.search("Access Granted|Access Denied", e.value)]:
+            raise TimeoutError("waited for the text Access Granted|Access Denied")
+        screens.shot(shot)
+    monkeypatch.setattr(_Prepared, "submit", receipt_before_the_click)
+    monkeypatch.setattr(run, "wait", lambda what, read, seconds=300: wait(what, read, min(seconds, 5)))
+    _part(r, "S5-12", "")
+    result = run.state["results"]["S5-12"]
+    assert result["result"] == "FAIL" and "message" not in result, result
+    assert "the mint receipt arrived before the interval request" in result["notes"]
+    assert "in_the_interval: observed False, expected True" in result["differences"]
+    assert "S5-12:" in run.state["done"] and any(line.startswith("    -> FAIL: ") for line in r.said)
+    assert "submit" in screens.actions and run.rows(k22, "DATA_ACCESS") == []
+    assert "screens/S5-12_02_clinician_denied_token_pending.png" not in result["evidence"]
+    assert "screens/S5-01_04_guardian_B_2of2_token.png" in run.state["results"]["S5-01"]["evidence"]
+    assert screens.actions[-1] == "shot S5-01_04_guardian_B_2of2_token"
+
+
+def test_a_failed_request_of_S5_12_without_the_mint_receipt_is_an_error(rehearsal, monkeypatch):
+    """A failure of the request of S5-12 while the ledger holds no confirmed receipt of the mint of K22 is not taken for a
+    receipt that came first: it is an error of the part, with its message, and the screenshot of the second approval is
+    taken for S5-01 all the same."""
+    r, run = rehearsal, rehearsal.run
+    run.state["stages"]["1"] = {"started": "rehearsal"}
+    run.issue_credentials()
+    _part(r, "S5-01", "creation and the first approval")
+
+    def no_answer(page, shot=None):
+        raise TimeoutError("waited for the text Access Granted|Access Denied")
+    monkeypatch.setattr(_Prepared, "submit", no_answer)
+    _part(r, "S5-12", "")
+    result = run.state["results"]["S5-12"]
+    assert result["result"] == "ERROR" and result["message"].startswith("TimeoutError: waited for the text"), result
+    assert "the mint receipt arrived before the interval request" not in result.get("notes", [])
+    assert "screens/S5-01_04_guardian_B_2of2_token.png" in run.state["results"]["S5-01"]["evidence"]
+
+
 def test_the_run_never_lets_a_test_wallet_sign_for_a_metamask_account(rehearsal, tmp_path):
     """Decision D4: outside a rehearsal the parties of Layan's case sign by hand in MetaMask. The tool holds no wallet of
     theirs, its signing callback signs nothing for them, and an approval of Mr Faisal is a step by hand: the tool says

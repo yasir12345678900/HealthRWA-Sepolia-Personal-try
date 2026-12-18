@@ -1876,12 +1876,19 @@ class Run:
         prepared and signed on a second page while K22 stands at 1 of 2. The second approval of K22 (a step of S5-01) is
         submitted, and the prepared request is submitted right after it, before any screenshot and without waiting for
         the MINT_SBT row, which the click of that approval writes; the screenshot of the approval (S5-01_04) is taken
-        after the request. Its statement was built over the roots read before the mint, so it can never be granted,
-        whatever the order in which the receipt and the request arrive. When the receipt of the mint is recorded before
-        the request all the same, the interval was not shown: the scenario is FAIL (in_the_interval is false) with the
-        reason that the mint receipt arrived before the interval request, and the run goes on. When the ledger holds the
-        receipt right after the approval, the request is not submitted: the page drawn at 1 of 2 offers the button of a
-        consent that is not ACTIVE, and the application does not take its click once the consent is ACTIVE."""
+        after the request, or after the approval when no request is made, on every path of this part. Its statement was
+        built over the roots read before the mint, so it can never be granted, whatever the order in which the receipt
+        and the request arrive.
+        The interval ends at the confirmed receipt, an ONCHAIN_MINT row with the result SUCCESS: a mint that failed leaves
+        K22 PENDING_TOKEN (state_service.token_confirmed), and the request is made. When the receipt of the mint is
+        recorded before the request all the same, the interval was not shown: the scenario is FAIL (in_the_interval is
+        false) with the reason that the mint receipt arrived before the interval request, and the run goes on. The page
+        drawn at 1 of 2 offers the button of a consent that is not ACTIVE, and the application does not take its click
+        once the consent is ACTIVE: when the ledger holds the receipt right after the approval, the request is not
+        submitted; when the receipt comes after that read and before the click, no answer comes, and a failure of the
+        submit or of the wait for its DATA_ACCESS record, with the receipt in the ledger and no DATA_ACCESS record since
+        the request was prepared, is that case. Any other failure is an error of the part. The screenshot S5-12_02 is
+        listed once the request has its DATA_ACCESS record."""
         consent_id, did = self.cid("K22"), self.did(CLINICIAN)
         access = self.earlier_request(consent_id, did, ["Observation"], "Treatment", "AU")
         if access is not None:
@@ -1897,13 +1904,23 @@ class Run:
             try:
                 with self.part_of("S5-01"):
                     self.approve("K22", "did:parent:B")
-                if not self.rows(consent_id, "ONCHAIN_MINT"):
-                    page.submit(self.shot("S5-12_02_clinician_denied_token_pending"))
-                    access = self.wait("the DATA_ACCESS record", lambda: self.rows(consent_id, "DATA_ACCESS")[count:], 120)[-1]
-                with self.part_of("S5-01"):
-                    self.screens.shot(self.shot("S5-01_04_guardian_B_2of2_token"))
+                if not self.rows(consent_id, "ONCHAIN_MINT", "SUCCESS"):
+                    try:
+                        page.submit("S5-12_02_clinician_denied_token_pending")
+                        access = self.wait("the DATA_ACCESS record", lambda: self.rows(consent_id, "DATA_ACCESS")[count:], 120)[-1]
+                    except Exception:
+                        # a receipt recorded after the read above and before the click, which was not taken; any
+                        # other failure is an error of the part
+                        if not self.rows(consent_id, "ONCHAIN_MINT", "SUCCESS") or self.rows(consent_id, "DATA_ACCESS")[count:]:
+                            raise
+                    else:
+                        self.shot("S5-12_02_clinician_denied_token_pending")
             finally:
-                page.close()
+                try:
+                    with self.part_of("S5-01"):
+                        self.screens.shot(self.shot("S5-01_04_guardian_B_2of2_token"))
+                finally:
+                    page.close()
             if access is None:
                 self.remark("the mint receipt arrived before the interval request")
                 self.note(in_the_interval=False)
@@ -1913,7 +1930,7 @@ class Run:
         order = [e["event_id"] for e in rows]
         at = order.index(access["event_id"])
         minted = [i for i, e in enumerate(rows) if e["action"] == "MINT_SBT"]
-        confirmed = [i for i, e in enumerate(rows) if e["action"] == "ONCHAIN_MINT"]
+        confirmed = [i for i, e in enumerate(rows) if e["action"] == "ONCHAIN_MINT" and e["result"] == "SUCCESS"]
         if confirmed and confirmed[0] < at:
             self.remark("the mint receipt arrived before the interval request")
         self.note(outcome=got["outcome"], deny_code=got["deny_code"], deny_codes=got["deny_codes"],
