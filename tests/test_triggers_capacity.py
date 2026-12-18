@@ -819,25 +819,32 @@ def test_destruction_that_fails_at_the_transition_submits_no_revoke_and_is_made_
     old, chain = minor(), Chain()
     vault.seal_from_source(old, source)
     kept = vault.export_copy(old.consent_id)
+    old_keys = keys.key_ids(old.consent_id)
     r = cap.execute_transition(old, chain.mint, chain.revoke, now=BIRTHDAY, source=source, vault=vault)
     new = r["successor"]
     assert r["status"] == "REVOKE-PENDING" and r["reason"] == "SHRED-FAILED" and "does not answer" in r["error"]
     assert chain.calls == [("mint", new.consent_id)]                    # the revoke waits for the destruction
     assert r["shredded"]["shredded"] is False and r["sealed"]["modules"] == new.scope
+    # what the call did beside the failure is kept in its evidence, and so in the row
     if broken == "keys":                                               # the copy is deleted, its keys are still held
         assert not vault.has_copy(old.consent_id) and keys.has_key(old.consent_id)
+        assert r["shredded"]["modules_deleted"] == sorted(old.scope) and r["shredded"]["copies_remaining"] == 0
+        assert r["shredded"]["keys_destroyed"] == 0 and r["shredded"]["keys_remaining"] is None
     else:                                                              # the keys are destroyed: the copy opens for nobody
         assert vault.has_copy(old.consent_id) and not keys.has_key(old.consent_id)
         assert not any(opens(keys, old.consent_id, blob) for blob in kept.values())
+        assert r["shredded"]["keys_destroyed"] == 4 and r["shredded"]["keys_remaining"] == 0
+        assert r["shredded"]["key_ids"] == [old_keys[mod] for mod in sorted(old_keys)]
+        assert r["shredded"]["modules_deleted"] == [] and r["shredded"]["copies_remaining"] is None
     assert [(e["action"], e["result"]) for e in rows(old.consent_id)][-1:] == [("CAPACITY_TRANSITION", "REVOKE-PENDING")]
     m = rows(old.consent_id, "CAPACITY_TRANSITION")[-1]["metadata"]
     assert m["reason"] == "SHRED-FAILED" and m["shredded"] == r["shredded"] and rows(old.consent_id, "ONCHAIN_REVOKE") == []
     # the old consent is retired and gives no access; the re-issued consent is in force and has its own copy
     assert old.revoked is True and old.successor_id == new.consent_id and old.transitions[0]["done"] is False
     assert request(old, NEXT_DAY, vault)["deny_code"] == "REVOKED" and request(new, NEXT_DAY, vault)["outcome"] == "GRANTED"
-    assert cap.outcome_words(r) == ("The consent is re-issued and the old consent gives no access any more. The deletion "
-                                    "of its copy and the destruction of its keys failed, so the revocation of its token "
-                                    "on chain was not submitted: click again to finish both.")
+    assert cap.outcome_words(r) == ("The consent is re-issued and the old consent gives no access any more. The "
+                                    "destruction of its keys or the deletion of its copy could not be completed, so the "
+                                    "revocation of its token on chain was not submitted: click again to finish both.")
     # a call while the store still fails changes nothing more and submits nothing
     assert cap.execute_transition(old, chain.mint, chain.revoke, now=NEXT_DAY, vault=vault)["reason"] == "SHRED-FAILED"
     assert chain.calls == [("mint", new.consent_id)]
@@ -853,6 +860,10 @@ def test_destruction_that_fails_at_the_transition_submits_no_revoke_and_is_made_
     assert [(e["action"], e["result"]) for e in rows(old.consent_id)][-2:] == [
         ("ONCHAIN_REVOKE", "SUCCESS"), ("CAPACITY_TRANSITION", "SUCCESS")]
     assert rows(old.consent_id, "CAPACITY_TRANSITION")[-1]["metadata"]["shredded"] == r["shredded"]
+    # the first SHRED-FAILED row and the closing row together record the whole destruction
+    first = rows(old.consent_id, "CAPACITY_TRANSITION")[0]["metadata"]["shredded"]
+    assert first["keys_destroyed"] + r["shredded"]["keys_destroyed"] == 4
+    assert sorted(first["modules_deleted"] + r["shredded"]["modules_deleted"]) == sorted(old.scope)
     assert len(rows(new.consent_id, "ONCHAIN_MINT")) == 1               # nothing is minted a second time
 
 

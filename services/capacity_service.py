@@ -27,7 +27,7 @@ Date: 2026-11-11, 2026-11-17, 2026-12-16, 2026-12-17, 2026-12-18
 #
 # The consent-bound copy at the transition (Chapter 6 point 11(c), decision D15). The retired consent keeps no readable
 # copy: its keys and its copy are destroyed at once, at the retirement, by the crypto-shredding step of Algorithm 6.4
-# (revocation_service.crypto_shred, the keys first), and before the revoke of its token is submitted, in the order of
+# (revocation_service._shred, the keys first), and before the revoke of its token is submitted, in the order of
 # decision D13. The keys destroyed are recorded in the CAPACITY_TRANSITION row. The copy is not passed to the successor:
 # the re-issued consent is sealed from the source record as a new snapshot, under keys of its own, so no plaintext of
 # the old copy is opened for it. A destruction that fails leaves the transition open, REVOKE-PENDING with the reason
@@ -102,9 +102,9 @@ def outcome_words(outcome):
     if status == MINT_FAILED:
         return f"The mint of the re-issued consent failed and nothing was changed. Try again. ({outcome.get('error')})"
     if status == REVOKE_PENDING and reason == SHRED_FAILED:
-        return ("The consent is re-issued and the old consent gives no access any more. The deletion of its copy and "
-                "the destruction of its keys failed, so the revocation of its token on chain was not submitted: click "
-                "again to finish both.")
+        return ("The consent is re-issued and the old consent gives no access any more. The destruction of its keys or "
+                "the deletion of its copy could not be completed, so the revocation of its token on chain was not "
+                "submitted: click again to finish both.")
     if status == REVOKE_PENDING:
         return ("The consent is re-issued and the old consent gives no access any more. The revocation of its token on "
                 "chain failed: click again to submit it.")
@@ -348,15 +348,17 @@ def _seal_successor(successor, source, vault, now):
 
 def _shred_retired(consent, vault, now):
     """Decision D15: destroy the keys of the consent-bound copy of the retired consent and delete the copy, the keys
-    first (revocation_service.crypto_shred, step 2 of Algorithm 6.4). Returns the evidence: the modules deleted, the
-    keys destroyed by this call and the references of every key destroyed, the copies and keys that remain and
-    `shredded` True; or `shredded` False with the error when the key store or the store of the copies failed, or a copy
-    or a key remains. It can be repeated: a key that is destroyed is not destroyed twice."""
-    try:
-        evidence = revocation_service.crypto_shred(consent.consent_id, vault, now=now)
-    except Exception as error:
-        return {"consent_id": consent.consent_id, "shredded": False, "error": safe_text.redact(error)[:300]}
-    if evidence.get("shredded") is not True:
+    first (revocation_service._shred, step 2 of Algorithm 6.4). Returns the evidence: the modules deleted, the keys
+    destroyed by this call and the references of every key destroyed, the copies and keys that remain and `shredded`
+    True; or `shredded` False with the error when the key store or the store of the copies failed (the failure of the
+    key store first), or a copy or a key remains. When only one of the two fails, the evidence keeps what the other
+    did, so the row records the keys destroyed or the copy deleted beside the error. It can be repeated: a key that is
+    destroyed is not destroyed twice."""
+    evidence, failures = revocation_service._shred(
+        consent.consent_id, vault if vault is not None else data_vault.default_vault(), now=now)
+    if failures:
+        evidence["error"] = safe_text.redact(failures[0])[:300]
+    elif evidence.get("shredded") is not True:
         evidence["error"] = "a copy or a key of the consent remains after the destruction"
     return evidence
 

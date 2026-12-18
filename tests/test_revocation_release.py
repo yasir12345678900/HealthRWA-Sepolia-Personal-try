@@ -596,9 +596,12 @@ def test_revocation_signature_binds_consent_revoker_action_and_chain():
 def test_one_guardian_alone_revokes_before_majority(vault):
     c = sealed_consent(vault)
     assert c.threshold == 2 and ask(c, vault, scope=c.scope)["outcome"] == GRANTED
+    assert identity_service._recover_message.cache_info().currsize > 0     # the process keeps the approvals it recovered
     calls = []
     out = revoke(c, "did:parent:B", signed("did:parent:B", c), now=NOW, time_label="block-timestamp",
                  onchain_revoke=chain(calls), vault=vault)
+    # step 4 deletes the signatures of the approvals over c, and the recoveries of them that the process keeps
+    assert identity_service._recover_message.cache_info().currsize == 0
     assert out["result"] == "REVOKED" and out["revoked"] is True and out["complete"] is True and out["pending"] == []
     assert (out["revoker_role"], out["basis"], out["after_majority"]) == ("Guardian", "one guardian before majority", False)
     # the on-chain revoke was submitted once, for the token of this consent, and its receipt is recorded
@@ -1063,7 +1066,8 @@ def test_revoking_a_reissued_consent_covers_the_consent_it_replaced(vault):
     old.successor_id, old.revoked, old.state = new.consent_id, True, "REVOKED"
     consent_db.update(old)
     assert [p.consent_id for p in revocation_service.predecessors(new)] == [old.consent_id]
-    assert vault.has_copy(old.consent_id)                               # the copy of the retired consent was left behind
+    # the copy of the retired consent is still held, as after a transition whose destruction of it failed (decision D15)
+    assert vault.has_copy(old.consent_id)
     delivered = []
     out = revoke(new, PATIENT, signed(PATIENT, new), now=MAJORITY + timedelta(days=2), onchain_revoke=NO_CHAIN, vault=vault,
                  send=delivered.append)
@@ -1082,7 +1086,7 @@ def test_revoking_a_reissued_consent_covers_the_consent_it_replaced(vault):
     evidence = revocation_evidence(new, vault=vault)
     assert evidence["consent_ids"] == [new.consent_id, old.consent_id]
     assert evidence["deletion"] and evidence["unintelligibility"] and evidence["notification"] and evidence["link_deleted"]
-    # the capacity transition itself retires a copy with crypto_shred, which notifies nobody
+    # step 2 alone, as crypto_shred makes it (the capacity transition makes it through _shred), notifies nobody
     third = sealed_consent(vault)
     before = len(audit_db.get())
     evidence = revocation_service.crypto_shred(third.consent_id, vault, now=NOW)

@@ -2,7 +2,7 @@
 Revocation by Crypto-Shredding for HALAH
 History Access Link for Authorised Healthcare Version 1
 Authors: Charles, Yasir, Daniel, Kejia, Yasmin, Farookh
-Date: 2026-11-11, 2026-11-17, 2026-12-16, 2026-12-17
+Date: 2026-11-11, 2026-11-17, 2026-12-16, 2026-12-17, 2026-12-18
 
 Algorithm 6.4 (thesis Sections 6.2.4, 6.3.5 and 6.4.2). Revocation in HALAH is crypto-shredding in four steps:
 - the destruction of the keys of the consent-bound encrypted copy, and the deletion of that copy where the store
@@ -91,7 +91,8 @@ The three limits of the claim, in the words of Section 6.2.4:
 #
 # What is deleted in step 4 is the link held outside the audit ledger (decision D16, Chapter 6 point 19): in the consent
 # record the per-consent address, the token, the commitment c and its opening, and the signatures of the approvals over
-# c, which find the token as c does; and a link the caller holds (delete_link: the application passes the receipt of
+# c, which find the token as c does, with the recoveries of signatures that the process keeps
+# (identity_service._recover_message); and a link the caller holds (delete_link: the application passes the receipt of
 # the mint that the anchoring job keeps, anchor_service.forget_receipt). The audit ledger keeps its records, as the
 # chapter requires, and Section 6.2.4 lists what they keep of the token after a revocation: its ONCHAIN_MINT,
 # ONCHAIN_REVOKE and CAPACITY_TRANSITION records name the token or its transactions beside the consent, the REVOKE_CONSENT
@@ -363,9 +364,10 @@ def crypto_shred(consent_id, vault=None, now=None):
     """Algorithm 6.4, step 2: destroy the keys of the consent-bound encrypted copy in the key store, and delete the
     copy. The keys are destroyed first (decision D13), so a copy that cannot be deleted is left without a key. Returns
     the evidence of both, with the number of copies and keys that remain, which is zero. A failure of the key store or
-    of the store of the copies is raised once both were tried, the failure of the key store first. The capacity
-    transition calls it for the consent it retires, at once and before the revoke of its token is submitted (decision
-    D15, capacity_service.execute_transition). It sends no notice."""
+    of the store of the copies is raised once both were tried, the failure of the key store first. It sends no notice.
+    The capacity transition (decision D15, capacity_service.execute_transition) and _carry_out, the steps of revoke()
+    and complete_revocation(), call _shred instead, which returns the failures with the evidence of what was done, so
+    that a destruction that fails only in part is recorded with what it did."""
     evidence, failures = _shred(consent_id, vault if vault is not None else data_vault.default_vault(), now)
     if failures:
         raise failures[0]
@@ -402,14 +404,18 @@ def unlink_consent(consent, fields=LINK_FIELDS):
 def _delete_token_link(consent, delete_link):
     """Delete the link between the token and the patient that is held outside the audit ledger: first the link that is
     held outside the consent record, through the callable of the caller, which still sees the token, and then the
-    fields of the record and the signatures of its approvals over c (decision D16). The record keeps who approved and
-    the form of each approval, so the count of a revoked consent reads as before (identity_service.approval_check). A
-    consent whose record holds no token any more has no link left, so the callable is not called for it a second time."""
+    fields of the record and the signatures of its approvals over c (decision D16), with the recoveries of signatures
+    that the process keeps, which hold them. The record keeps who approved and the form of each approval, so the count
+    of a revoked consent reads as before (identity_service.approval_check). A consent whose record holds no token any
+    more has no link left, so the callable is not called for it a second time."""
     if delete_link is not None and _held(consent, TOKEN_FIELDS):
         delete_link(consent)
     signed = _signatures_over_c(consent)          # read while the record still holds c
     for entry in signed:
         entry["signature"] = None
+    if signed:
+        # the recoveries the process keeps (identity_service._recover_message) hold each approval with its signature
+        identity_service._recover_message.cache_clear()
     return unlink_consent(consent, TOKEN_FIELDS) + ([APPROVAL_SIGNATURES] if signed else [])
 
 

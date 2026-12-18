@@ -555,7 +555,9 @@ if role == "Patient":
             if _pt is None:
                 continue
             if _replaced and _due:
-                # re-issued, and the revocation of the old token on chain failed: the same click submits it again
+                # re-issued, and the destruction of the old copy and its keys (SHRED-FAILED) or the revocation of the old
+                # token on chain (REVOKE-FAILED) is still outstanding: the same click repeats the destruction and then
+                # submits the revocation
                 if st.button("Take over this consent (age of majority)", key=f"tr_{_c.consent_id}"):
                     st.session_state["consent_notes"] = _transition_notes(_take_over(_c, patient_did, _pt))
                     st.rerun()
