@@ -350,12 +350,16 @@ def _shred_retired(consent, vault, now):
     """Decision D15: destroy the keys of the consent-bound copy of the retired consent and delete the copy, the keys
     first (revocation_service._shred, step 2 of Algorithm 6.4). Returns the evidence: the modules deleted, the keys
     destroyed by this call and the references of every key destroyed, the copies and keys that remain and `shredded`
-    True; or `shredded` False with the error when the key store or the store of the copies failed (the failure of the
-    key store first), or a copy or a key remains. When only one of the two fails, the evidence keeps what the other
-    did, so the row records the keys destroyed or the copy deleted beside the error. It can be repeated: a key that is
-    destroyed is not destroyed twice."""
-    evidence, failures = revocation_service._shred(
-        consent.consent_id, vault if vault is not None else data_vault.default_vault(), now=now)
+    True; or `shredded` False with the error when the vault of the Controller could not be opened (nothing is
+    destroyed), when the key store or the store of the copies failed (the failure of the key store first), or when a
+    copy or a key remains. When only one of the two stores fails, the evidence keeps what the other did, so the row
+    records the keys destroyed or the copy deleted beside the error. It can be repeated: a key that is destroyed is not
+    destroyed twice."""
+    try:
+        store = vault if vault is not None else data_vault.default_vault()
+    except Exception as error:                                          # nothing was destroyed: the row says why
+        return {"consent_id": consent.consent_id, "shredded": False, "error": safe_text.redact(error)[:300]}
+    evidence, failures = revocation_service._shred(consent.consent_id, store, now=now)
     if failures:
         evidence["error"] = safe_text.redact(failures[0])[:300]
     elif evidence.get("shredded") is not True:

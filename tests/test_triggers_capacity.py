@@ -867,6 +867,39 @@ def test_destruction_that_fails_at_the_transition_submits_no_revoke_and_is_made_
     assert len(rows(new.consent_id, "ONCHAIN_MINT")) == 1               # nothing is minted a second time
 
 
+def test_vault_that_cannot_be_opened_at_the_transition_is_recorded_as_shred_failed_and_submits_no_revoke(monkeypatch):
+    """Decision D15 when no vault is given and the vault of the Controller cannot be opened at the retirement: the
+    successor is minted and the old consent retired, the failure is recorded in the CAPACITY_TRANSITION row
+    (REVOKE-PENDING, SHRED-FAILED, with the error) and the revoke of its token is not submitted. The next call, once the
+    vault opens, destroys the copy and its keys, submits the revoke and closes the transition."""
+    from services import data_vault
+    keys = KeyStore()
+    vault = DataVault(keys)
+    old, chain = minor(), Chain()
+    vault.seal_from_source(old, source)
+
+    def unreachable():
+        raise OSError("unable to open database file")
+    monkeypatch.setattr(data_vault, "_default", None)
+    monkeypatch.setattr(data_vault, "default_vault", unreachable)
+    r = cap.execute_transition(old, chain.mint, chain.revoke, now=BIRTHDAY, source=source)
+    new = r["successor"]
+    assert r["status"] == "REVOKE-PENDING" and r["reason"] == "SHRED-FAILED" and "unable to open" in r["error"]
+    assert r["shredded"] == {"consent_id": old.consent_id, "shredded": False, "error": r["error"]}
+    assert chain.calls == [("mint", new.consent_id)] and rows(old.consent_id, "ONCHAIN_REVOKE") == []
+    assert [(e["action"], e["result"]) for e in rows(old.consent_id)][-1:] == [("CAPACITY_TRANSITION", "REVOKE-PENDING")]
+    m = rows(old.consent_id, "CAPACITY_TRANSITION")[-1]["metadata"]
+    assert m["reason"] == "SHRED-FAILED" and m["error"] == r["error"] and m["shredded"] == r["shredded"]
+    assert old.revoked is True and old.successor_id == new.consent_id and old.transitions[0]["done"] is False
+    assert vault.has_copy(old.consent_id) and keys.has_key(old.consent_id)  # nothing was destroyed
+    # the vault opens again: the next call destroys the copy and its keys, submits the revoke and closes the transition
+    monkeypatch.setattr(data_vault, "default_vault", lambda: vault)
+    r = cap.execute_transition(old, chain.mint, chain.revoke, now=NEXT_DAY)
+    assert r["status"] == "COMPLETED" and r["shredded"]["shredded"] is True and r["shredded"]["keys_destroyed"] == 4
+    assert chain.calls == [("mint", new.consent_id), ("revoke", "SBT-1")] and old.transitions[0]["done"] is True
+    assert not vault.has_copy(old.consent_id) and not keys.has_key(old.consent_id)
+
+
 def test_transition_without_a_chain_writes_no_transaction_rows():
     old = minor(token="SBT-LOCAL-old")
     calls = []
