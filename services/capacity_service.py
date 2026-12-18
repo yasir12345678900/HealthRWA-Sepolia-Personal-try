@@ -2,7 +2,7 @@
 Capacity Transitions for HALAH
 History Access Link for Authorised Healthcare Version 1
 Authors: Charles, Yasir, Daniel, Kejia, Yasmin, Farookh
-Date: 2026-11-11, 2026-11-17, 2026-12-16, 2026-12-17
+Date: 2026-11-11, 2026-11-17, 2026-12-16, 2026-12-17, 2026-12-18
 '''
 # A capacity transition is a documented life event that changes who may consent for the patient (thesis
 # Sections 3.2.6 and 6.2.3). The thesis delivers one: the patient reaches the age of majority, after which the
@@ -50,8 +50,11 @@ Date: 2026-11-11, 2026-11-17, 2026-12-16, 2026-12-17
 # The re-issue also goes through the count of Algorithm 5.2 (decision D11, access_service.threshold_check): every
 # approval recorded in the old consent is verified again over its current c. A record whose stored c is not the
 # commitment of its fields, or whose approvals no longer verify, was changed after the guardians approved it and is not
-# re-issued (COMMITMENT-NOT-CURRENT, APPROVAL-NOT-VERIFIED, the reasons of the count). A consent whose approvals all
-# verify is re-issued whether or not they reached N: at majority the patient alone issues it, as built.
+# re-issued (COMMITMENT-NOT-CURRENT, APPROVAL-NOT-VERIFIED, the reasons of the count). Only an issued consent is
+# re-issued (decision Q3): its count is THRESHOLD-MET and its token is confirmed (ACTIVE, SUSPENDED or NOT_STARTED). A
+# consent whose approvals all verify and stay below N was never issued: it is refused with NOT-ISSUED, the code of its
+# state PENDING_SIGNATURE in the table of Section 6.3.1, after the reasons of the count, and nothing is minted, revoked
+# or destroyed.
 import copy
 import uuid
 from dataclasses import fields
@@ -62,7 +65,7 @@ from services import data_vault, revocation_service
 from services import identity_service as ids
 from services import safe_text, trigger_service
 from services.access_service import (COUNT_COMMITMENT_NOT_CURRENT, COUNT_APPROVAL_NOT_VERIFIED, APPROVAL_REJECTED,
-                                     threshold_check)
+                                     APPROVAL_THRESHOLD_MET, DENY_NOT_ISSUED, threshold_check)
 from services.state_service import lifecycle_state
 from services.trigger_service import DENY_AWAITING_TRIGGER, _ledger, _local, _store
 
@@ -82,6 +85,7 @@ CONSENT_REVOKED = trigger_service.CONSENT_REVOKED
 CONSENT_EXPIRED = trigger_service.CONSENT_EXPIRED
 RECORD_INVALID = trigger_service.RECORD_INVALID
 TOKEN_PENDING = "TOKEN-PENDING"                  # the mint of the old consent is not recorded yet
+NOT_ISSUED = DENY_NOT_ISSUED                     # the old consent was never issued: its count is PENDING (decision Q3)
 PATIENT_IDENTIFIER_INVALID = "PATIENT-IDENTIFIER-INVALID"
 PATIENT_SIGNATURE_INVALID = "PATIENT-SIGNATURE-INVALID"
 SUCCESSOR_MISMATCH = "SUCCESSOR-MISMATCH"        # the prepared consent is not the re-issue of this consent
@@ -107,6 +111,7 @@ def outcome_words(outcome):
     why = {NO_TRANSITION_DUE: "no transition is due.", ALREADY_TRANSITIONED: "it was re-issued before.",
            CONSENT_REVOKED: "it has ended.", CONSENT_EXPIRED: "it has ended.",
            TOKEN_PENDING: "its own token is not confirmed yet. Try again after the anchoring.",
+           NOT_ISSUED: "it was never issued, because the approvals of its guardians did not reach its threshold.",
            COMMITMENT_NOT_CURRENT: "the wallet address its record registers for the patient is not the one bound in "
                                    "its commitment c, or the record no longer holds the opening of c, so the record "
                                    "was changed after the guardians approved it.",
@@ -360,11 +365,13 @@ def execute_transition(consent, mint, revoke, now=None, successor=None, signatur
                        audit=None, save=None, source=None, vault=None):
     """Algorithm 6.3, capacity transition: re-issue `consent` at the majority of the patient.
     The steps: a majority transition must be due at `now`, and the consent must not be revoked, expired or still
-    waiting for its own mint. The successor is built (prepare_successor), the patient signs it and the signature
-    is verified. mint(successor) mints the new commitment. The two consents are linked through successor_id and
-    predecessor_id, the old consent is retired, the successor is sealed from the source record, the copy of the old
-    consent and its keys are destroyed, and revoke(consent) revokes its token. On chain the transition is therefore one
-    mint and one revocation. Every outcome is written to the audit ledger.
+    waiting for its own mint, and must have been issued (decision Q3: its count of Algorithm 5.2 is THRESHOLD-MET and
+    its token is confirmed, so its state is ACTIVE, SUSPENDED or NOT_STARTED). The successor is built
+    (prepare_successor), the patient signs it and the signature is verified. mint(successor) mints the new commitment.
+    The two consents are linked through successor_id and predecessor_id, the old consent is retired, the successor is
+    sealed from the source record, the copy of the old consent and its keys are destroyed, and revoke(consent) revokes
+    its token. On chain the transition is therefore one mint and one revocation. Every outcome is written to the audit
+    ledger.
 
     mint(successor): mints the token of the re-issued consent. It returns the token identifier or a receipt with
         token_id and, for a transaction on chain, tx_hash, block_number and status. It may attach the commitment
@@ -502,12 +509,18 @@ def execute_transition(consent, mint, revoke, now=None, successor=None, signatur
         return refuse(COMMITMENT_NOT_CURRENT, changed_fields=None)
     # Decision D11: the count of Algorithm 5.2 over the old consent (access_service.threshold_check). Every recorded
     # approval is verified again over its current c: a refused count means that the record was changed after the
-    # guardians approved it, and nothing is re-issued from it. The reason of the count is recorded. A count that is
-    # PENDING (fewer than N approvals, all of them verifying) is re-issued as built: the patient alone issues it.
+    # guardians approved it, and nothing is re-issued from it. The reason of the count is recorded.
     count = threshold_check(consent)
     if count["result"] == APPROVAL_REJECTED:
         return refuse(count["reason"], changed_fields=count["changed_fields"],
                       approvals_counted=count["approvals_counted"], approvals_not_counted=count["approvals_not_counted"],
+                      threshold=count["threshold"])
+    # Decision Q3: only an issued consent is re-issued, one whose count is THRESHOLD-MET and whose token is confirmed
+    # (ACTIVE, SUSPENDED or NOT_STARTED). A count that is PENDING (fewer than N approvals, all of them verifying) is that
+    # of a consent that was never issued: it is refused with NOT-ISSUED, after the reasons of a refused count above, and
+    # nothing is minted, revoked or destroyed.
+    if count["result"] != APPROVAL_THRESHOLD_MET or state not in ("ACTIVE", "SUSPENDED", "NOT_STARTED"):
+        return refuse(NOT_ISSUED, state=state, count=count["result"], approvals_counted=count["approvals_counted"],
                       threshold=count["threshold"])
 
     if successor is None:

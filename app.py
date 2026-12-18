@@ -2,7 +2,7 @@
 HALAH: A Blockchain-Based Patient Consent Management System
 History Access Link for Authorised Healthcare Version 1
 Authors: Charles, Yasir, Daniel, Kejia, Yasmin, Farookh
-Date (YYYY-MM-DD): 2026-06-08, 2026-08-02, 2026-11-17, 2026-12-12, 2026-12-16, 2026-12-17
+Date (YYYY-MM-DD): 2026-06-08, 2026-08-02, 2026-11-17, 2026-12-12, 2026-12-16, 2026-12-17, 2026-12-18
 '''
 from datetime import datetime, date, time
 import functools
@@ -306,7 +306,9 @@ def _take_over(_c, _patient, _t, _successor=None, _signature=None):
     consent is sealed from the source record, and the copy of the old consent and its keys are destroyed before its
     token is revoked (decision D15). With ConsentSBTv4 configured the new consent is minted on chain and the old token
     is revoked on chain. A consent contract that is configured and cannot be used refuses the take-over with the reason:
-    the re-issued consent is not given a token of the local ledger in place of its mint."""
+    the re-issued consent is not given a token of the local ledger in place of its mint. Only an issued consent is taken
+    over (decision Q3): one that was never issued is refused by execute_transition with NOT-ISSUED, and nothing is
+    minted, revoked or destroyed."""
     _problem = bc.configuration_problem()
     if _problem:
         return {"status": capacity_service.REFUSED, "reason": _CHAIN_NOT_USABLE, "error": _problem}

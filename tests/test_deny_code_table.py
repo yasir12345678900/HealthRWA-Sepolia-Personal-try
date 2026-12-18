@@ -4,7 +4,8 @@ each code the supervisor asked for, with the combination that produces it: REQUE
 the Algorithm 5.1 check or the request signature that failed beside it, APPROVAL-PENDING on the re-verified count of
 Algorithm 5.2 (the re-check of the recorded approvals sits in VA), NOT-ISSUED, NOT-STARTED, PROOF-FAILED and
 RECORD-INVALID for a block time that cannot be read. The registrar case of the November run: REQUESTER-NOT-NAMED stands
-first, and the identity record VALID agrees with VI false. The re-issue at majority goes through the same count.
+first, and the identity record VALID agrees with VI false. The re-issue at majority goes through the same count, and a
+consent that was never issued is not re-issued (NOT-ISSUED, decision Q3).
 
 The service tests run offline at a fixed time with the demonstration keys of the test harness. The request-path tests
 use the function the clinician screen calls (services/request_service.submit_request); the one on the time of the chain
@@ -347,7 +348,8 @@ def test_full_list_is_recorded_in_the_data_access_row_and_the_first_code_is_show
 def test_reissue_at_majority_goes_through_the_count_of_algorithm_5_2():
     """NEXT under D11: before the re-issue every approval of the old consent is verified again over its current c. A
     record whose approvals no longer verify is not re-issued, with the reason of the count; one whose approvals verify
-    is re-issued as built, whether or not they reached N."""
+    and reach N is re-issued, and one whose approvals verify and stay below N was never issued and is refused with
+    NOT-ISSUED (decision Q3)."""
     from test_triggers_capacity import minor, Chain, BIRTHDAY, FATHER, MOTHER
     changed, chain = minor(), Chain()
     changed.signature_data[MOTHER]["signature"] = changed.signature_data[FATHER]["signature"]     # her approval under his name
@@ -362,7 +364,35 @@ def test_reissue_at_majority_goes_through_the_count_of_algorithm_5_2():
     sound, chain = minor(), Chain()
     r = cap.execute_transition(sound, chain.mint, chain.revoke, now=BIRTHDAY)
     assert r["status"] == "COMPLETED" and [call[0] for call in chain.calls] == ["mint", "revoke"]
-    # one approval of two, all verifying: re-issued without a revocation, as built
+    # one approval of two, all verifying: the consent was never issued, and it is refused with NOT-ISSUED (decision Q3)
     pending, chain = minor(approvals=(FATHER,), token=None), Chain()
     r = cap.execute_transition(pending, chain.mint, chain.revoke, now=BIRTHDAY)
-    assert r["status"] == "COMPLETED" and r["revoke"] is None and [call[0] for call in chain.calls] == ["mint"]
+    assert (r["status"], r["reason"]) == ("REFUSED", "NOT-ISSUED") and chain.calls == []
+
+
+def test_consent_with_one_approval_of_two_is_refused_not_issued_at_majority():
+    """Decision Q3: at majority only an issued consent is taken over. A consent with one approval of two, the approval
+    verifying, was never issued (its count is PENDING and its state PENDING_SIGNATURE): the re-issue is refused with
+    NOT-ISSUED, the code of that state in the table, after the reasons of the count. Nothing is minted, revoked or
+    destroyed, the consent is unchanged, and the refusal is written to the audit ledger like the other refusals of the
+    transition."""
+    from database import audit_db
+    from services.data_vault import DataVault
+    from services.key_store import KeyStore
+    from test_triggers_capacity import minor, source, Chain, BIRTHDAY, FATHER
+    keys, chain = KeyStore(), Chain()
+    vault = DataVault(keys)
+    pending = minor(approvals=(FATHER,), token=None)
+    assert acc.threshold_check(pending)["result"] == "PENDING" and sm.lifecycle_state(pending, BIRTHDAY) == "PENDING_SIGNATURE"
+    before = copy.deepcopy(pending)
+    r = cap.execute_transition(pending, chain.mint, chain.revoke, now=BIRTHDAY, source=source, vault=vault)
+    assert (r["status"], r["reason"]) == ("REFUSED", acc.DENY_NOT_ISSUED) == ("REFUSED", "NOT-ISSUED")
+    assert chain.calls == [] and (r["successor"], r["mint"], r["revoke"], r["shredded"], r["sealed"]) == (None,) * 5
+    assert not keys.is_destroyed(pending.consent_id)                     # the destruction of the copy and keys never ran
+    assert pending == before and pending.successor_id is None and pending.transitions[0]["done"] is False
+    row = [e for e in audit_db.get() if e["consent_id"] == pending.consent_id and e["action"] == "CAPACITY_TRANSITION"][-1]
+    assert (row["result"], row["metadata"]["reason"], row["metadata"]["state"], row["metadata"]["count"]) == \
+        ("REJECTED", "NOT-ISSUED", "PENDING_SIGNATURE", "PENDING")
+    assert (row["metadata"]["approvals_counted"], row["metadata"]["threshold"]) == ([FATHER], 2)
+    assert cap.outcome_words(r) == ("The consent was not re-issued: it was never issued, because the approvals of its "
+                                    "guardians did not reach its threshold.")

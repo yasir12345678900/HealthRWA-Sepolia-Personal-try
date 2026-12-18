@@ -602,6 +602,7 @@ def test_transition_is_refused_for_a_consent_that_cannot_be_reissued():
              (consent(patient_birth_date=BORN, expiry_date="2027-12-31T00:00:00"), "CONSENT-EXPIRED"),
              (consent(patient_birth_date=BORN, expiry_date="not a date"), "RECORD-INVALID"),
              (minor(token=None), "TOKEN-PENDING"),                        # approved, the mint is not recorded yet
+             (minor(approvals=(FATHER,), token=None), "NOT-ISSUED"),      # one approval of two: never issued (decision Q3)
              (minor(patient_did="layan"), "PATIENT-IDENTIFIER-INVALID"),
              (consent(), "NO-TRANSITION-DUE"),                            # an adult consent has no transition
              (consent(transitions=[{"id": "m", "kind": "majority", "due": "soon", "done": False}]), "NO-TRANSITION-DUE"),
@@ -853,16 +854,6 @@ def test_destruction_that_fails_at_the_transition_submits_no_revoke_and_is_made_
         ("ONCHAIN_REVOKE", "SUCCESS"), ("CAPACITY_TRANSITION", "SUCCESS")]
     assert rows(old.consent_id, "CAPACITY_TRANSITION")[-1]["metadata"]["shredded"] == r["shredded"]
     assert len(rows(new.consent_id, "ONCHAIN_MINT")) == 1               # nothing is minted a second time
-
-
-def test_consent_that_was_never_minted_is_reissued_without_a_revocation():
-    old, chain = minor(approvals=(FATHER,), token=None), Chain()        # one of two approvals when she turns eighteen
-    r = cap.execute_transition(old, chain.mint, chain.revoke, now=BIRTHDAY)
-    new = r["successor"]
-    assert r["status"] == "COMPLETED" and r["revoke"] is None and chain.calls == [("mint", new.consent_id)]
-    assert old.revoked is True and old.successor_id == new.consent_id and old.transitions[0]["done"] is True
-    assert decide(new, NEXT_DAY)["ALLOW"] is True and rows(old.consent_id, "ONCHAIN_REVOKE") == []
-    assert rows(old.consent_id, "CAPACITY_TRANSITION")[-1]["metadata"]["onchain"] == ["mint"]
 
 
 def test_transition_without_a_chain_writes_no_transaction_rows():
