@@ -2,7 +2,7 @@
 Request Path of the Clinician Interface for HALAH
 History Access Link for Authorised Healthcare Version 1
 Authors: Charles, Yasir, Daniel, Kejia, Yasmin, Farookh
-Date: 2026-11-17, 2026-12-12, 2026-12-17
+Date: 2026-11-17, 2026-12-12, 2026-12-17, 2026-12-18
 '''
 # One access request as the running application carries it out (thesis Chapters 6 and 7), in this order:
 #
@@ -321,10 +321,16 @@ def statement_of_this_request(consent, requester, scope, purpose, context, prepa
 
 def _measured(value, places):
     """A time that was measured, rounded to `places`, or None for anything that is not a finite number of zero or more:
-    a field that a caller filled with something else is not recorded."""
-    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or value < 0:
+    a field that a caller filled with something else is not recorded. An int too large for a float is not a time either."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
         return None
-    return round(float(value), places)
+    try:
+        value = float(value)
+    except OverflowError:
+        return None
+    if not math.isfinite(value) or value < 0:
+        return None
+    return round(value, places)
 
 
 def proof_times(path, statement, measured, proof_made_at=None):

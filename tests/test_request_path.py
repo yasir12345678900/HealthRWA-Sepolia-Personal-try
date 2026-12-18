@@ -1040,6 +1040,15 @@ def test_refusal_without_a_proof_keeps_no_times(onchain, monkeypatch):
         assert not _holds_times(out["audit_event"]["metadata"]) and not _holds_times(out["state_check_event"]["metadata"])
 
 
+def test_a_time_that_is_not_a_finite_number_of_zero_or_more_is_kept_as_not_measured():
+    """A field of the times that holds anything but a finite number of zero or more is None, an int too large for a
+    float included, so that the record of the request is written all the same."""
+    from services import request_service
+    assert request_service._measured(1.23456789, 3) == 1.235 and request_service._measured(7, 6) == 7.0
+    for value in (10 ** 400, -1, float("nan"), float("inf"), True, "1.5", None):
+        assert request_service._measured(value, 6) is None
+
+
 @pytest.fixture(scope="module")
 def generated(tmp_path_factory):
     """The Groth16 verifier generated from the key of zk/build and compiled (tests/generated_verifier.py), so that a proof

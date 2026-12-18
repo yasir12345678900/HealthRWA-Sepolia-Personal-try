@@ -104,8 +104,9 @@ ATTESTATION_TYPES = {"EIP712Domain": [{"name": "name", "type": "string"}, {"name
                      "Attestation": [{"name": "attestationId", "type": "string"}, {"name": "consentId", "type": "string"},
                                      {"name": "patient", "type": "string"}, {"name": "event", "type": "string"},
                                      {"name": "attester", "type": "string"}, {"name": "signedAt", "type": "string"}]}
-# Keys of an attestation as the consent records it. consent_id names the consent that the attester signed for, and
-# signer the address of the key that signed it, which the check at presentation found bound to the attester.
+# Keys of an attestation as the consent records it. Beside them the record stores consent_id, the consent that the
+# attester signed for, and signer, the address of the key that signed it, which the check at presentation found bound
+# to the attester.
 _ATTESTATION_KEYS = ("id", "event", "attester_did", "signed_at", "signature")
 
 
