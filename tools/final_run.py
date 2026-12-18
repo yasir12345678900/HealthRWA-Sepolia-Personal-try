@@ -4,8 +4,9 @@ one evidence folder.
     python3 tools/final_run.py                 runs the stage that is due, and says which one that is
     python3 tools/final_run.py --stage 2       runs one stage (1, 2, 3, or close for the closing evidence alone)
     python3 tools/final_run.py --only S6-03,S6-04     runs these scenarios alone
-    python3 tools/final_run.py --same-day      a trial: runs stage 3 on the day of the transition. CS-08, the request
-                                               "the following day", is then recorded as failed
+    python3 tools/final_run.py --same-day      runs stage 3 on the day of the transition, without waiting for the
+                                               following day. CS-08, the request "the following day", is then recorded
+                                               as failed
     python3 tools/final_run.py --accept-build-change   continues a run although the files of the build have changed
                                                since its first start. README.md of the folder names the difference
     python3 tools/final_run.py --rehearsal     a rehearsal on a local test chain: test wallets of the tool sign in place
@@ -79,16 +80,17 @@ evidence folder of the run itself, do not mark the working tree as changed: the 
 The key of the run (decisions D17 and D19). On Sepolia every start stops unless zk/ceremony/halah_decision_ceremony.json,
 the record of the ceremony that zk/verify_ceremony.js writes, names the sha256 of zk/build/halah_decision.zkey and of
 zk/build/halah_decision_verification_key.json. At the first start the record, the verification key and
-zk/build/halah_decision_setup.txt are kept in setup/, with setup/zkey.sha256, the sha256 of the proving key. The one
-exception is the trial of decision D19 (--trial, on Sepolia only), made on a fresh rehearsal deployment with the
-development key before the ceremony: no record is checked, and the folder says on its first lines that it is not the
-final run. A trial and the run never share a folder. On a local test chain no record is checked (development key).
+zk/build/halah_decision_setup.txt, when it names that proving key, are kept in setup/, with setup/zkey.sha256, the
+sha256 of the proving key. The one exception is the trial of decision D19 (--trial, on Sepolia only), made on a fresh
+rehearsal deployment with the development key before the ceremony: no record is checked, and the folder says on its
+first lines that it is not the final run. A trial and the run never share a folder. On a local test chain no record is
+checked (development key).
 
 At the first start the tool also keeps the record of the deployment that python3 -m blockchain.deploy_v4 wrote beside
 the env file (deployment_<network>_block<block>.txt, the one whose lines name CONTRACT_V4_ADDRESS) as
-chain/deployment.txt, and preflight.txt says when there is none (a deployment the tool did not see); and it writes the
-machine of the run (environment() of tools/measure_local_timing.py) into preflight.json, the machine of the times the
-run measures itself: the request path of each request with its proof.
+chain/deployment.txt, through safe_text.redact, and preflight.txt says when there is none (a deployment the tool did
+not see); and it writes the machine of the run (environment() of tools/measure_local_timing.py) into preflight.json,
+the machine of the times the run measures itself: the request path of each request with its proof.
 
 The exit code is 0 when no scenario failed or broke off and, when the start made the closing evidence, the automated
 test suite passed, every decision of the ledger was taken at the block timestamp, every token passed its check at its
@@ -115,7 +117,6 @@ import json
 import os
 import re
 import secrets
-import shutil
 import socket
 import sqlite3
 import subprocess
@@ -326,42 +327,55 @@ def keep_setup(out, root=None):
     """The first start of a run whose key is the key of the ceremony: the record, the verification key and
     zk/build/halah_decision_setup.txt kept in setup/ of the evidence, with setup/zkey.sha256 (the sha256 of the proving
     key, as sha256sum prints it). The record and the key are checked again as they are copied (ceremony_key), so what
-    setup/ holds is what was checked. Returns the line of the preflight."""
+    setup/ holds is what was checked. halah_decision_setup.txt is kept only when one of its lines names that sha256 as
+    zk/build_decision.sh writes it ('<sha256>  halah_decision.zkey'): the setup record of another key (a development
+    build left beside the key of the ceremony) would contradict the record of the ceremony, and the line says that it
+    was not kept. Returns the line of the preflight."""
     root = root or REPO
     files, zkey = ceremony_key(root)
     folder = os.path.join(out, "setup")
     os.makedirs(folder, exist_ok=True)
-    missing = []
+    left = ""
     try:
         with open(os.path.join(root, SETUP_RECORD), "rb") as f:
-            files[SETUP_RECORD] = f.read()
+            setup = f.read()
     except OSError:
-        missing.append(SETUP_RECORD)
+        left = f"; {SETUP_RECORD} is not there and was not kept"
+    else:
+        if any(line.split() == [zkey, os.path.basename(ZKEY)] for line in setup.decode("utf-8", "replace").splitlines()):
+            files[SETUP_RECORD] = setup
+        else:
+            left = (f"; {SETUP_RECORD} does not match: none of its lines names the sha256 of {ZKEY} checked, so it is the "
+                    "setup record of another key and was not kept")
     for path, content in files.items():
         with open(os.path.join(folder, os.path.basename(path)), "wb") as f:
             f.write(content)
     with open(os.path.join(folder, "zkey.sha256"), "w", encoding="utf-8") as f:
         f.write(f"{zkey}  {os.path.basename(ZKEY)}\n")
-    return ("setup/: " + ", ".join(os.path.basename(path) for path in files) + " and zkey.sha256"
-            + (f"; {', '.join(missing)} is not there and was not kept" if missing else ""))
+    return "setup/: " + ", ".join(os.path.basename(path) for path in files) + " and zkey.sha256" + left
 
 
 def deployment_record(folder, network, address):
     """The record of the deployment that blockchain/deploy_v4.write_record wrote into `folder`, the folder of the env
     file: of the files deployment_<network>_block<block>.txt (named by the block of the first of the four contracts),
     the one whose lines name `address`, CONTRACT_V4_ADDRESS. None when none names it: a deployment the tool did not see
-    (a deployment made elsewhere and checked with python3 -m blockchain.deploy_v4 --check writes no record)."""
+    (a deployment made elsewhere and checked with python3 -m blockchain.deploy_v4 --check writes no record). Two records
+    name the same address only on a local test chain deployed again after a reset; the one written last is taken, by the
+    time on its first line ('Deployment of <UTC time>'), then by the larger block as a number."""
     if not address:
         return None
     wanted = re.compile(r"(?<![0-9a-fx])" + re.escape(str(address).lower()) + r"(?![0-9a-f])")      # the whole address
-    for path in sorted(glob.glob(os.path.join(glob.escape(folder), f"deployment_{network}_block*.txt"))):
+    found = []
+    for path in glob.glob(os.path.join(glob.escape(folder), f"deployment_{network}_block*.txt")):
+        block = re.search(r"_block(\d+)\.txt$", path)
         try:
             with open(path, encoding="utf-8") as f:
-                if any(wanted.search(line.lower()) for line in f):
-                    return path
+                lines = f.read().splitlines()
         except (OSError, UnicodeDecodeError):
             continue
-    return None
+        if any(wanted.search(line.lower()) for line in lines):
+            found.append(((lines or [""])[0], int(block.group(1)) if block else -1, path))
+    return max(found)[2] if found else None
 
 
 def child_environment(env, remove=RUN_SETTINGS):
@@ -1351,7 +1365,10 @@ class Run:
         the setup of the key of the ceremony in setup/ (keep_setup); the record of the deployment that
         blockchain/deploy_v4 wrote into `env_folder`, the folder of the env file, as chain/deployment.txt (decision D18),
         or the line that it is missing; and the machine of the run (environment() of tools/measure_local_timing.py), the
-        machine of the times that the run measures itself. Returns (the lines of the preflight, the machine)."""
+        machine of the times that the run measures itself. The record is copied through safe_text.redact, as every text
+        of another program that the evidence keeps, so that no RPC endpoint reaches the evidence whatever the record
+        holds; its explorer links are kept to their host (links.md has one for each contract and transaction). Returns
+        (the lines of the preflight, the machine)."""
         from tools.measure_local_timing import environment
         lines = []
         if self.sepolia and not self.trial:
@@ -1359,8 +1376,11 @@ class Run:
         address = os.environ.get("CONTRACT_V4_ADDRESS")
         found = deployment_record(env_folder, self.network, address)
         if found:
-            shutil.copyfile(found, self.path("chain", "deployment.txt"))
-            words = f"chain/deployment.txt, a copy of {os.path.basename(found)}"
+            with open(found, encoding="utf-8") as f:
+                record = f.read()
+            with open(self.path("chain", "deployment.txt"), "w", encoding="utf-8") as f:
+                f.write(redact(record))
+            words = f"chain/deployment.txt, a copy of {os.path.basename(found)} (safe_text.redact)"
         else:
             words = (f"missing: no deployment_{self.network}_block*.txt beside the env file names CONTRACT_V4_ADDRESS "
                      f"{address}, so this is a deployment the tool did not see; the run goes on without its record")
@@ -3184,8 +3204,8 @@ class Run:
                 after = next_midnight(now)
                 if self.sepolia:
                     raise Stop(f"Stage 3 is due after {after:%Y-%m-%d %H:%M} (time zone of this machine), the day after the transition. "
-                               "Start the tool again after it. For a trial, --same-day runs the stage now, and CS-08 is then "
-                               "recorded as failed, because its request is not made on the following day.")
+                               "Start the tool again after it. --same-day runs the stage now, and CS-08 is then recorded as "
+                               "failed, because its request is not made on the following day.")
                 self.move_time(after + timedelta(minutes=5), "the following day begins")
 
     def use_credentials(self):
@@ -3591,8 +3611,9 @@ class Run:
                     f"State of this folder: {self.local_timing_words()}.\n\n"
                     "The same command times the request path without a chain with the decision-rule proof made on the keys "
                     "of zk/build and verified locally, with no transaction (request_path_with_decision_proof_s, set beside "
-                    "the request path of the run in Section 7.6.2; decisions D22 and D27). Without the build of the "
-                    "decision circuit in zk/build it stops in the same way and writes no file.\n\n"
+                    "the request path of the run in Section 7.6.2; decisions D22 and D27). It is measured with the key of "
+                    "the run in zk/build, whose sha256 is that of ../setup/zkey.sha256, as Table 7.5 below. Without the "
+                    "build of the decision circuit in zk/build it stops in the same way and writes no file.\n\n"
                     "Table 7.5, the proving and verification times (decision D27). The final run does not measure them "
                     "either: they are measured on the machine of the measurement, from the repository root, on a clean tree "
                     "at the tagged commit of the run, with the key of the run in zk/build, whose sha256 is that of "
@@ -3752,11 +3773,13 @@ class Run:
                   "| timings/ | README.md (the commands of Table 5.8 and Table 7.5), submit_confirmation.json, gas_sequence.json, gas_depth.json, gas_of_the_run.json |",
                   "| timings/proof_timing.json | Table 7.5, once tools/measure_proof_timing.py has made it on the keys of setup/zkey.sha256 (timings/README.md) |",
                   "| setup/ | the key of the run at the first start (decision D17): the record of the ceremony, the verification key and "
-                  "halah_decision_setup.txt of zk/build, and zkey.sha256, the sha256 of the proving key. A trial or a run on a local "
-                  "test chain checks no record and has no setup/ |",
+                  "halah_decision_setup.txt of zk/build when it names that proving key (preflight.txt says otherwise), and "
+                  "zkey.sha256, the sha256 of the proving key. A trial or a run on a local test chain checks no record and has "
+                  "no setup/ |",
                   "| chain/deployment.txt | the record of the deployment of the four contracts that python3 -m blockchain.deploy_v4 "
-                  "wrote: addresses, transactions, blocks and gas (decision D18). Missing for a deployment the tool did not see: "
-                  "preflight.txt says so |",
+                  "wrote: addresses, transactions, blocks and gas (decision D18), copied through safe_text.redact, so that its "
+                  "explorer links name their host only (links.md has the links). Missing for a deployment the tool did not "
+                  "see: preflight.txt says so |",
                   "| parties.json | every party by label, address and did:key, and the Refusals account; no key |",
                   "| preflight.txt, preflight.json | the read-only checks before anything was sent, and the machine of the run (preflight.json) |",
                   "| run_state.json | the state of the run: the build, stages, consent identifiers, what each scenario observed. It holds no key |",
@@ -3859,10 +3882,15 @@ def write_preflight(run, stage, lines, facts, first_start, env_folder):
     """preflight.txt, one block for each start with the lines as printed, and preflight.json, the facts of this start.
     The first start adds the lines of what it keeps (Run.keep_at_first_start, `env_folder` the folder of the env file)
     and writes the machine of the run, which preflight.json keeps from then on. The preflight.txt of a trial opens with
-    TRIAL_LINE. `lines` is extended with the lines added."""
+    TRIAL_LINE. `lines` is extended with the lines added. A file that the first start cannot write stops the start with
+    one sentence; the build is not yet recorded, so the next start is a first start again."""
     record = os.path.join(run.out, "preflight.json")
     if first_start:
-        more, machine = run.keep_at_first_start(env_folder)
+        try:
+            more, machine = run.keep_at_first_start(env_folder)
+        except OSError as error:
+            raise Stop(f"What the first start keeps in {run.out} (setup/, chain/deployment.txt) could not be written "
+                       f"({error.strerror or error}); the next start keeps it again.") from None
         lines += more
     else:
         try:
@@ -3880,14 +3908,17 @@ def write_preflight(run, stage, lines, facts, first_start, env_folder):
 
 
 def evidence_folder(args, network):
-    """The folder of the run: the one that is named, else a run of this network that is not closed, else a new one."""
+    """The folder of the run: the one that is named, else a run of this network that is not closed, else a new one.
+    `network` is the whole last part of the name (sepolia, trial_sepolia, rehearsal_chain31337, chain31337), so a run
+    start never takes the open folder of a trial or of a rehearsal, whose names end with the same network, nor the
+    reverse."""
     named = args.out or os.environ.get("FINAL_RUN_OUT")
     if named:
         return os.path.abspath(named)
     base = os.path.join(REPO, "evidence")
     for name in sorted(os.listdir(base) if os.path.isdir(base) else [], reverse=True):
         state = os.path.join(base, name, "run_state.json")
-        if name.startswith("final_run_") and name.endswith("_" + network) and os.path.exists(state):
+        if re.fullmatch(r"final_run_\d{4}-\d{2}-\d{2}_" + re.escape(network), name) and os.path.exists(state):
             with open(state, encoding="utf-8") as f:
                 if not json.load(f).get("closed"):
                     return os.path.join(base, name)
@@ -3934,7 +3965,8 @@ def main(argv=None, ask=input):
     parser.add_argument("--stage", choices=("1", "2", "3", "close"), help="run this stage (default: the stage that is due)")
     parser.add_argument("--only", help="run these scenarios alone, for example S6-03,S6-04")
     parser.add_argument("--same-day", action="store_true",
-                        help="a trial: run stage 3 on the day of the transition (CS-08 is then recorded as failed)")
+                        help="run stage 3 on the day of the transition, without waiting for the following day (CS-08 "
+                             "is then recorded as failed)")
     parser.add_argument("--accept-build-change", action="store_true",
                         help="continue a run although the files of the build have changed since its first start")
     parser.add_argument("--rehearsal", action="store_true",
@@ -4014,10 +4046,13 @@ def main(argv=None, ask=input):
         print("REHEARSAL on a local test chain: test wallets of the tool sign in place of the MetaMask accounts.")
     print(f"Stage that is due: {run.due_stage()}" + ("" if args.stage is None else f" (asked for: {args.stage})"))
     lines, facts = preflight(run, signer, int(stage) if stage.isdigit() else 0)
+    print("\n".join(lines))                            # shown before the first start keeps its files, which can stop it
+    shown = len(lines)
     first_start = "build" not in run.state
     from blockchain import deploy_v4                   # the record of a deployment is written beside its env file
     write_preflight(run, stage, lines, facts, first_start, os.path.dirname(deploy_v4.ENV_FILE))
-    print("\n".join(lines))
+    if lines[shown:]:
+        print("\n".join(lines[shown:]))
     differ = run.check_build(f"start of stage {stage}", accept=args.accept_build_change)
     print(f"Build of this run: {build_words(run.state['build'])}. " + (
         "Do not pull and do not edit the repository until the run is closed: the application reads its files again at "

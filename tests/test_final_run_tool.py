@@ -131,7 +131,7 @@ def test_scenario_passes_only_when_decision_deny_code_and_failed_checks_are_the_
     # a further check of the scenario that is false fails it, and is named
     result, why = tool.compare(s, dict(good, checks={"nothing is released": True, "the row has the scope": False}))
     assert result == "FAIL" and why == ["check failed: the row has the scope"]
-    # the request of CS-08 made on the day of the transition (a trial with --same-day) is a failed scenario
+    # the request of CS-08 made on the day of the transition (with --same-day) is a failed scenario
     d = listed.by_id["CS-08"]
     seen = {"outcome": "GRANTED", "failed_checks": [], "modules_released": ["Observation", "Medication"], "deny_code": None}
     assert tool.compare(d, dict(seen, following_day=True)) == ("PASS", [])
@@ -385,6 +385,37 @@ def test_evidence_folder_is_the_named_one_or_an_open_run_of_the_same_network(too
     monkeypatch.setenv("FINAL_RUN_OUT", str(tmp_path / "elsewhere"))
     assert tool.evidence_folder(args, "sepolia") == str(tmp_path / "elsewhere")
     assert tool.evidence_folder(SimpleNamespace(out=str(tmp_path / "named")), "sepolia") == str(tmp_path / "named")
+
+
+def test_a_run_start_never_takes_the_open_folder_of_a_trial_or_of_a_rehearsal_nor_the_reverse(tool, monkeypatch, tmp_path):
+    """Decision D19 (choice 5): the trial is made before the final run, and its folder, final_run_<date>_trial_sepolia,
+    can stay open (a start with --only does not reach the closing). Its name ends with _sepolia, and a start of the run
+    takes a new final_run_<date>_sepolia; a start of the trial does not take an open folder of the run, also when both
+    are of the same day; and a rehearsal and a run of the same local test chain do not take each other's folder."""
+    monkeypatch.setattr(tool, "REPO", str(tmp_path))
+    monkeypatch.delenv("FINAL_RUN_OUT", raising=False)
+    args = SimpleNamespace(out=None)
+    today = datetime.now().strftime("%Y-%m-%d")
+
+    def folder(name):
+        (tmp_path / "evidence" / name).mkdir(parents=True)
+        (tmp_path / "evidence" / name / "run_state.json").write_text(json.dumps({"closed": False}))
+        return str(tmp_path / "evidence" / name)
+    trial = folder("final_run_2026-12-20_trial_sepolia")
+    assert tool.evidence_folder(args, "sepolia") == str(tmp_path / "evidence" / f"final_run_{today}_sepolia")
+    assert tool.evidence_folder(args, "trial_sepolia") == trial
+    run = folder("final_run_2026-12-21_sepolia")
+    assert tool.evidence_folder(args, "sepolia") == run and tool.evidence_folder(args, "trial_sepolia") == trial
+    folder("final_run_2026-12-22_sepolia_trial")                      # a name of another form is no folder of the tool
+    assert tool.evidence_folder(args, "sepolia") == run
+    for name in ("final_run_2026-12-21_trial_sepolia", "final_run_2026-12-21_rehearsal_chain31337"):
+        folder(name)
+    assert tool.evidence_folder(args, "sepolia") == run                # the same day: still the folder of the run
+    assert tool.evidence_folder(args, "trial_sepolia") == str(tmp_path / "evidence" / "final_run_2026-12-21_trial_sepolia")
+    assert tool.evidence_folder(args, "chain31337") == str(tmp_path / "evidence" / f"final_run_{today}_chain31337")
+    local = folder("final_run_2026-12-20_chain31337")
+    assert tool.evidence_folder(args, "chain31337") == local
+    assert tool.evidence_folder(args, "rehearsal_chain31337") == str(tmp_path / "evidence" / "final_run_2026-12-21_rehearsal_chain31337")
 
 
 def test_run_is_continued_only_on_the_contracts_it_was_started_on(tool, listed, tmp_path):
@@ -1154,6 +1185,9 @@ def test_the_timings_readme_names_the_commands_of_table_7_5_and_of_the_request_p
     evidence = os.path.relpath(str(tmp_path), ROOT)
     assert f"    python3 tools/measure_proof_timing.py --out {os.path.join(evidence, 'timings', 'proof_timing.json')}\n" in text
     assert "request_path_with_decision_proof_s" in text and f"python3 tools/measure_local_timing.py --out " in text
+    # the row of the request path with the proof is measured on the key of the run, as Table 7.5 (decision D27)
+    assert ("It is measured with the key of the run in zk/build, whose sha256 is that of ../setup/zkey.sha256, as Table 7.5 "
+            "below." in " ".join(text.split()))
     assert run.proof_timing_words() == "not measured yet: run the command above on the machine of the measurement"
     measured = {"environment": {"git_commit": "a" * 40, "git_tracked_files_changed": 0},
                 "circuits": [{"key": "one_predicate", "zkey_sha256": "11" * 32}, {"key": "decision_depth_16", "zkey_sha256": "22" * 32}]}
@@ -1486,7 +1520,9 @@ def _key_files(root, zkey=b"the proving key of zk/build", verification_key=b'{"p
     record.parent.mkdir(parents=True, exist_ok=True)
     (build / "halah_decision.zkey").write_bytes(zkey)
     (build / "halah_decision_verification_key.json").write_bytes(verification_key)
-    (build / "halah_decision_setup.txt").write_text("HALAH decision circuit, setup record\n")
+    (build / "halah_decision_setup.txt").write_text(              # its sha256 lines, as zk/build_decision.sh writes them
+        f"HALAH decision circuit, setup record\nsha256:\n{hashlib.sha256(zkey).hexdigest()}  halah_decision.zkey\n"
+        f"{hashlib.sha256(verification_key).hexdigest()}  halah_decision_verification_key.json\n")
     if named_zkey is False:
         record.unlink(missing_ok=True)
         return None
@@ -1631,6 +1667,131 @@ def test_the_first_start_keeps_the_setup_of_the_key_the_record_of_the_deployment
     run.write_readme()
     assert (trial / "README.md").read_text().splitlines()[0] == tool.TRIAL_LINE
     assert json.loads((trial / "run_state.json").read_text())["trial"] is True
+
+
+def test_setup_keeps_the_setup_record_of_the_key_checked_only_and_the_deployment_record_written_last_redacted(tool, listed, monkeypatch, tmp_path):
+    """Decisions D17 and D18: setup/ keeps zk/build/halah_decision_setup.txt only when one of its lines names the sha256
+    of the proving key checked against the record of the ceremony, and its line says so otherwise, also when the file is
+    not there; of two records of the deployment that name CONTRACT_V4_ADDRESS (a local test chain deployed again after a
+    reset) the one written last is kept, then the one of the larger block; and chain/deployment.txt is the record
+    through safe_text.redact. All files are temporary."""
+    root = tmp_path / "repository"
+    zkey = _key_files(root)
+    setup = root / "zk" / "build" / "halah_decision_setup.txt"
+    kept = "setup/: halah_decision_ceremony.json, halah_decision_verification_key.json"
+    setup.write_text(f"HALAH decision circuit, setup record\nsha256:\n{'ab' * 32}  halah_decision.r1cs\n{zkey}  halah_decision.zkey\n")
+    assert tool.keep_setup(str(tmp_path / "a"), root=str(root)) == f"{kept}, halah_decision_setup.txt and zkey.sha256"
+    assert (tmp_path / "a" / "setup" / "halah_decision_setup.txt").read_bytes() == setup.read_bytes()
+    # the setup record of another key, left in zk/build beside the key of the ceremony, is not kept
+    setup.write_text(f"HALAH decision circuit, setup record\nsha256:\n{'cd' * 32}  halah_decision.zkey\n{zkey}  halah_decision.r1cs\n")
+    assert tool.keep_setup(str(tmp_path / "b"), root=str(root)) == (
+        f"{kept} and zkey.sha256; zk/build/halah_decision_setup.txt does not match: none of its lines names the sha256 of "
+        "zk/build/halah_decision.zkey checked, so it is the setup record of another key and was not kept")
+    assert sorted(os.listdir(tmp_path / "b" / "setup")) == ["halah_decision_ceremony.json", "halah_decision_verification_key.json",
+                                                             "zkey.sha256"]
+    # no setup record: the start goes on, and its line says so
+    setup.unlink()
+    assert tool.keep_setup(str(tmp_path / "c"), root=str(root)) == (
+        f"{kept} and zkey.sha256; zk/build/halah_decision_setup.txt is not there and was not kept")
+    assert not (tmp_path / "c" / "setup" / "halah_decision_setup.txt").exists()
+    # two records name the same address: the one written last, by the time on its first line, then the larger block
+    folder, address = tmp_path / "settings", SEPOLIA_SETTINGS["CONTRACT_V4_ADDRESS"]
+    folder.mkdir()
+    first = "Deployment of 2026-12-0{} 10:00:00 (UTC), python3 -m blockchain.deploy_v4\n"
+    (folder / "deployment_chain31337_block100.txt").write_text(first.format(1) + f"ConsentSBTv4  {address}\n")
+    (folder / "deployment_chain31337_block9.txt").write_text(first.format(2) + f"ConsentSBTv4  {address}\n")
+    assert os.path.basename(tool.deployment_record(str(folder), "chain31337", address)) == "deployment_chain31337_block9.txt"
+    (folder / "deployment_chain31337_block100.txt").write_text(first.format(2) + f"ConsentSBTv4  {address}\n")
+    assert os.path.basename(tool.deployment_record(str(folder), "chain31337", address)) == "deployment_chain31337_block100.txt"
+    # the copy goes through safe_text.redact: no RPC endpoint reaches the evidence, whatever the record holds
+    endpoint = "https://node.example.org/v3/a-provider-key"
+    monkeypatch.setenv("RPC_URL", endpoint)
+    monkeypatch.setenv("CONTRACT_V4_ADDRESS", address)
+    (folder / "deployment_chain31337_block100.txt").write_text(first.format(2) + f"ConsentSBTv4  {address}  tx 0x{'02' * 32}\n"
+                                                               f"Chain 31337 at {endpoint}\n")
+    import tools.measure_local_timing as timing
+    monkeypatch.setattr(timing, "environment", lambda: {"statement": "a machine"})
+    run = _run(tool, listed, tmp_path / "local")
+    run.sepolia, run.network = False, "chain31337"
+    lines, machine = run.keep_at_first_start(str(folder))
+    copy = (tmp_path / "local" / "chain" / "deployment.txt").read_text()
+    assert "a-provider-key" not in copy and "/v3/" not in copy and "Chain 31337 at https://node.example.org" in copy
+    assert f"ConsentSBTv4  {address}  tx 0x{'02' * 32}" in copy
+    assert tool.preflight_line("Deployment record", "chain/deployment.txt, a copy of deployment_chain31337_block100.txt "
+                               "(safe_text.redact)") in lines
+    assert not (tmp_path / "local" / "setup").exists() and machine == {"statement": "a machine"}
+    # a file that the first start cannot write stops the start with one sentence, before its build is recorded
+
+    def full(env_folder):
+        raise OSError(28, "No space left on device")
+    run.keep_at_first_start = full
+    with pytest.raises(tool.Stop) as stopped:
+        tool.write_preflight(run, "1", [], {}, True, str(folder))
+    assert str(stopped.value) == (f"What the first start keeps in {run.out} (setup/, chain/deployment.txt) could not be written "
+                                  "(No space left on device); the next start keeps it again.")
+    assert "build" not in run.state
+
+
+def test_main_on_sepolia_starts_a_trial_in_its_own_folder_and_the_run_beside_an_open_trial(tool, monkeypatch, tmp_path, capsys):
+    """Decision D19 (choice 5), end to end through main(): on Sepolia, python3 tools/final_run.py --trial starts a Run with
+    trial set in evidence/final_run_<date>_trial_sepolia; the plain start that follows, while the trial folder is still
+    open, starts the run in evidence/final_run_<date>_sepolia, and a later --trial continues the trial folder. main gives
+    write_preflight the folder of the env file of blockchain/deploy_v4, and prints the lines of the preflight before the
+    first start keeps its files, so a start stopped there has shown them. The chain answers through stubs; nothing is
+    sent, and the evidence folders are temporary."""
+    import web3
+    from blockchain import deploy_v4
+    settings = {"RPC_URL": "http://127.0.0.1:8545", "CONTRACT_V4_ADDRESS": "0x" + "11" * 20, "VERIFIER_ADDRESS": "0x" + "22" * 20,
+                "POSEIDON_ADDRESS": "0x" + "33" * 20, "GROTH16_VERIFIER_ADDRESS": "0x" + "44" * 20, "PRIVATE_KEY": "0x" + "55" * 32,
+                "CHAIN_ID": "11155111", "HALAH_DB_PATH": "", "HALAH_VAULT_PATH": "", "HALAH_KEYSTORE_PATH": "",
+                "HALAH_STATUS_LIST_PATH": ""}
+    monkeypatch.chdir(ROOT)
+    monkeypatch.setattr(tool, "REPO", str(tmp_path))
+    monkeypatch.delenv("FINAL_RUN_OUT", raising=False)
+    monkeypatch.delenv(tool.REFUSALS_ENV, raising=False)
+    monkeypatch.setattr(tool, "settings_without_refusals_key", lambda load: None)
+    monkeypatch.setattr(tool, "refusals_key", lambda typed, rehearsal, interactive=None: None)   # stands for the key typed
+
+    class Answers:                                                    # the endpoint answers for Sepolia
+        HTTPProvider = staticmethod(lambda url, request_kwargs=None: url)
+
+        def __init__(self, provider):
+            self.eth = SimpleNamespace(chain_id=tool.SEPOLIA)
+    monkeypatch.setattr(web3, "Web3", Answers)
+
+    class Started(tool.Run):                                          # what main reads of the chain, from stubs
+        def connect(self):
+            self.chain_id, self.sepolia, self.network = tool.SEPOLIA, True, "sepolia"
+
+        def same_contracts(self):
+            pass
+
+        def use_credentials(self):
+            pass
+
+        def due_stage(self):
+            return 1
+    started = []
+
+    def write_preflight(run, stage, lines, facts, first_start, env_folder):
+        started.append({"out": run.out, "trial": run.trial, "env_folder": env_folder, "first_start": first_start})
+        run.save()                                                    # the folder is now a started run that is not closed
+        raise tool.Stop("the first start could not keep its files")
+    monkeypatch.setattr(tool, "Run", Started)
+    monkeypatch.setattr(tool, "preflight", lambda run, signer, stage: (["Chain                              11155111 (Sepolia)"], {}))
+    monkeypatch.setattr(tool, "write_preflight", write_preflight)
+    today = datetime.now().strftime("%Y-%m-%d")
+    for argv, folder, trial in ((["--trial"], f"final_run_{today}_trial_sepolia", True), ([], f"final_run_{today}_sepolia", False),
+                                (["--trial"], f"final_run_{today}_trial_sepolia", True)):
+        for name, value in settings.items():                         # main takes PRIVATE_KEY out of its environment
+            monkeypatch.setenv(name, value)
+        with pytest.raises(tool.Stop, match="the first start could not keep its files"):
+            tool.main(argv)
+        assert started.pop() == {"out": str(tmp_path / "evidence" / folder), "trial": trial,
+                                 "env_folder": os.path.dirname(deploy_v4.ENV_FILE), "first_start": True}
+        assert json.loads((tmp_path / "evidence" / folder / "run_state.json").read_text())["trial"] is trial
+        assert "Chain                              11155111 (Sepolia)" in capsys.readouterr().out
+    assert sorted(os.listdir(tmp_path / "evidence")) == [f"final_run_{today}_sepolia", f"final_run_{today}_trial_sepolia"]
 
 
 def test_a_trial_and_the_run_never_share_a_folder_and_a_trial_runs_on_sepolia_only(tool, listed, monkeypatch, tmp_path, capsys):
