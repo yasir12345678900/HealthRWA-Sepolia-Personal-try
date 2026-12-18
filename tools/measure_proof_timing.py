@@ -14,7 +14,8 @@ decision-rule circuit (zk/halah_decision.circom) at the deployed tree depth 16 a
                 before the timing, then verify_decision_proof (node zk/verify_decision.js) of that proof. The one-predicate
                 circuit: zk_service.generate_proof (node zk/prove.js, which computes the commitment with circomlibjs before
                 it proves) and zk_service.verify_proof (node zk/verify.js). These are the rows of Table 7.5 measured again,
-                and each includes the start of a process, the loading of snarkjs and the reading of the keys.
+                and each includes the fixed cost that each process pays again: the start of the process, the loading of
+                snarkjs and of the keys, the BN254 curve built with its worker threads, and the end of the process.
   one process   node zk/time_proof.js run once with N runs on the inputs of one request: Node start, loading snarkjs and
                 loading the keys, once; then the witness generation, the proving and the verification of each run, the
                 first run reported apart from runs 2 to N. The whole Node process is also timed from the call.
@@ -58,22 +59,30 @@ CIRCUITS = (("one_predicate", "One-predicate circuit", "consent_validity", None,
 # What each timing includes (decision D27).
 PER_PROCESS = {
     "prove": ("Groth16 proof generation, a process for each proof",
-              {"one_predicate": "zk_service.generate_proof as the application calls it: a Node process started for the "
-                                "proof (node zk/prove.js), node started, snarkjs and circomlibjs loaded, the commitment "
-                                "computed with circomlibjs, the wasm and the zkey read from zk/build, the witness computed "
-                                "and the proof made (snarkjs groth16.fullProve), the proof printed and read back",
+              {"one_predicate": "zk_service.generate_proof as the application calls it, a Node process started for the "
+                                "proof (node zk/prove.js): the fixed cost that each process pays again (node started, "
+                                "snarkjs and circomlibjs loaded, the wasm and the zkey read from zk/build, the wasm "
+                                "compiled into the witness calculator, the BN254 curve built and its worker threads "
+                                "started, and the process ended), the commitment computed with circomlibjs, the witness "
+                                "computed and the proof made (snarkjs groth16.fullProve), and the proof printed and read "
+                                "back",
                "decision": "zk_decision_service.run_prover as the request path calls it (the prover step of Algorithm "
-                           "7.2): a Node process started for the proof (node zk/prove_decision.js), node started, snarkjs "
-                           "loaded, the wasm and the zkey read from zk/build, the witness computed and the proof made "
-                           "(snarkjs groth16.fullProve), the proof printed and read back; the circuit inputs of a fresh "
-                           "request (Algorithm 7.1 and the two Merkle paths) assembled before the timing"}),
+                           "7.2), a Node process started for the proof (node zk/prove_decision.js): the fixed cost that "
+                           "each process pays again (node started, snarkjs loaded, the wasm and the zkey read from "
+                           "zk/build, the wasm compiled into the witness calculator, the BN254 curve built and its worker "
+                           "threads started, and the process ended), the witness computed and the proof made (snarkjs "
+                           "groth16.fullProve), and the proof printed and read back; the circuit inputs of a fresh request "
+                           "(Algorithm 7.1 and the two Merkle paths) assembled before the timing"}),
     "verify": ("Groth16 proof verification, a process for each verification",
-               {"one_predicate": "zk_service.verify_proof as the application calls it: a Node process started for the "
-                                 "verification (node zk/verify.js), node started, snarkjs loaded, the verification key "
-                                 "read, the proof verified (snarkjs groth16.verify) and the answer read back",
-                "decision": "zk_decision_service.verify_decision_proof: a Node process started for the verification (node "
-                            "zk/verify_decision.js), node started, snarkjs loaded, the verification key read, the proof "
-                            "verified (snarkjs groth16.verify) and the answer read back"}),
+               {"one_predicate": "zk_service.verify_proof as the application calls it, a Node process started for the "
+                                 "verification (node zk/verify.js): the fixed cost that each process pays again (node "
+                                 "started, snarkjs loaded, the verification key read, the BN254 curve built and its worker "
+                                 "threads started, and the process ended), the proof verified (snarkjs groth16.verify), and "
+                                 "the answer read back",
+                "decision": "zk_decision_service.verify_decision_proof, a Node process started for the verification (node "
+                            "zk/verify_decision.js): the fixed cost that each process pays again (node started, snarkjs "
+                            "loaded, the verification key read, the BN254 curve built and its worker threads started, and "
+                            "the process ended), the proof verified (snarkjs groth16.verify), and the answer read back"}),
 }
 ONE_PROCESS = (   # key in the output of zk/time_proof.js, row, what it includes
     ("node_start_ms", "one process, Node start (once)",
@@ -240,7 +249,14 @@ class OnePredicateCircuit:
 
     def prove(self, _):
         from services import zk_service
-        proof = zk_service.generate_proof(self.consent)
+        try:
+            proof = zk_service.generate_proof(self.consent)
+        except subprocess.TimeoutExpired:
+            # the text of the exception holds the command line, and with it the secret of the consent: it is not passed on
+            raise Refused("the one-predicate prover gave no proof: it did not answer in time") from None
+        except (RuntimeError, OSError, ValueError, KeyError) as error:
+            raise Refused("the one-predicate prover gave no proof: %s"
+                          % (str(error).splitlines() or [type(error).__name__])[-1]) from None
         if proof.get("mode") != "groth16":
             raise Refused("the one-predicate prover gave no Groth16 proof")
         return proof

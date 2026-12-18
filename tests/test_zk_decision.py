@@ -686,10 +686,12 @@ def test_circuit_gives_no_proof_for_an_opening_with_a_widened_scope():
 
 def _dishonest(zd, inputs):
     """The refusal of the circuit for circuit inputs changed by the prover. No proof results, and no predicate of the
-    statement is named, because nothing was checked before the prover."""
+    statement is named, because nothing was checked before the prover. The refusal is a failed constraint, and its
+    detail names the template and the line of that constraint."""
     with pytest.raises(zd.DecisionProofError) as refused:
         zd.run_prover(inputs, 16)
-    assert refused.value.failed == [] and "line:" in refused.value.detail
+    assert refused.value.failed == [] and refused.value.detail.startswith("PROVE_FAILED")
+    assert "Assert Failed" in refused.value.detail and "line:" in refused.value.detail
     return refused.value
 
 
@@ -761,13 +763,17 @@ def test_dishonest_prover_gets_no_proof_for_a_tag_that_opens_to_another_requeste
 
 def test_dishonest_prover_gets_no_proof_for_a_time_of_more_than_64_bits():
     """The valid request with the public time t set to 2^64, one more than the largest value of 64 bits. The comparators
-    of the window are sound only for values of 64 bits, and the range check of t refuses it before them (family 4)."""
+    of the window are sound only for values of 64 bits, and the range check of t (tBits.in <== t, family 4) refuses it
+    before them: the constraint that fails is the one of Num2Bits that the 64 bits add up to the value."""
     zd = _need_circuit()
     consent, tree, revocations = _issued()
     statement = zd.build_statement(consent, zd.tree_roots(tree, revocations), **_request())
     inputs = zd.assemble_witness(statement, tree, revocations)[0]
     refused = _dishonest(zd, dict(inputs, t=str(2 ** 64)))
-    assert _circuit_line(refused) == "tBits.in <== t;"
+    assert "template Num2Bits" in refused.detail
+    number = int(refused.detail.rsplit("line:", 1)[1].strip())
+    with open(os.path.join(ZK, "node_modules", "circomlib", "circuits", "bitify.circom")) as f:
+        assert f.read().splitlines()[number - 1].strip() == "lc1 === in;"
 
 
 def test_tampered_public_input_or_proof_is_rejected(proved):
@@ -807,9 +813,9 @@ def test_exported_solidity_verifier_accepts_the_proof_on_the_in_memory_chain(pro
     """The Groth16 verifier that snarkjs exports from the key of zk/build, compiled with solc 0.8.24 as
     blockchain/abi/HalahDecisionVerifier.json is (tests/generated_verifier.py, in a temporary folder) and deployed on the
     in-memory chain, accepts the proof of the valid request and rejects it for a changed public input. The committed
-    contracts/HalahDecisionVerifier.sol carries the key of the setup ceremony and is neither used nor written here, so the
-    test runs with whatever key zk/build holds; tests/test_contract_v4_groth16.py checks that the two differ in the key
-    only (decision D26)."""
+    contracts/HalahDecisionVerifier.sol carries the key of the deployed setup, which the D17 ceremony replaces, and is
+    neither used nor written here, so the test runs with whatever key zk/build holds; tests/test_contract_v4_groth16.py
+    checks that the two differ in the key only (decision D26)."""
     zd, _, _, _, proof = proved
     pytest.importorskip("eth_tester")
     from generated_verifier import generate
@@ -959,3 +965,30 @@ def test_proof_timing_tool_stops_and_writes_nothing_without_a_build_or_with_fewe
         with pytest.raises(SystemExit):
             tool.main(argv)
     assert not out.exists()
+
+
+@pytest.mark.parametrize("failure", ["refused", "timeout"])
+def test_proof_timing_tool_stops_with_a_sentence_when_the_one_predicate_prover_gives_no_proof(tmp_path, monkeypatch,
+                                                                                                capsys, failure):
+    """A prover of the one-predicate circuit that fails or does not answer in time stops the measurement with the
+    sentence of the tool, and nothing is written. The command line, which holds the secret of the consent, is not
+    printed."""
+    from services import zk_service
+    tool = _proof_timing_tool()
+    monkeypatch.chdir(ROOT)
+    monkeypatch.setattr(tool, "check_builds", lambda: None)
+    monkeypatch.setattr(zk_service, "zk_available", lambda: True)
+    given = []
+
+    def node(script, arg, timeout=120):
+        given.append(json.loads(arg))
+        if failure == "timeout":
+            raise subprocess.TimeoutExpired(["node", script, arg], timeout)
+        raise RuntimeError("PROVE_FAILED Error: Assert Failed.")
+    monkeypatch.setattr(zk_service, "_node", node)
+    out = tmp_path / "proof_timing.json"
+    assert tool.main(["--runs", "2", "--out", str(out)]) == 1
+    err = capsys.readouterr().err
+    assert "The measurement stopped: the one-predicate prover gave no proof" in err and not out.exists()
+    assert ("did not answer in time" if failure == "timeout" else "PROVE_FAILED Error: Assert Failed.") in err
+    assert len(given) == 1 and given[0]["secret"] not in err

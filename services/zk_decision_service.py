@@ -271,7 +271,11 @@ def run_prover(inputs, depth=TREE_DEPTH, failed=()):
         # the text of the exception holds the command line, and with it the witness: it is not passed on
         raise DecisionProofError(failed, "the prover did not answer within %s seconds" % error.timeout) from None
     except (RuntimeError, OSError) as error:
-        raise DecisionProofError(failed, (str(error).splitlines() or ["node failed"])[-1]) from None
+        # the line of the refusal that names the failed constraint (PROVE_FAILED, with the template and the line of the
+        # constraint; the lines after it name the templates that called it), and otherwise the last line node printed
+        lines = str(error).splitlines() or ["node failed"]
+        raise DecisionProofError(failed, next((line for line in lines if line.startswith("PROVE_FAILED")),
+                                              lines[-1])) from None
     except (ValueError, KeyError, IndexError, TypeError) as error:
         raise DecisionProofError(failed, "the prover printed no proof: %s" % error) from None
     return {"mode": "groth16", "scheme": "%s, tree depth %d" % (SCHEME, int(depth)), "circuit": name,

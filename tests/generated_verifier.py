@@ -8,8 +8,8 @@ compile_verifier(path)  solc 0.8.24 with the optimizer on at 200 runs, as tools/
                         source name, so the same source gives the same code byte for byte
 
 Nothing outside `folder` is written. contracts/HalahDecisionVerifier.sol and blockchain/abi/HalahDecisionVerifier.json
-are never replaced: they carry the key of the setup ceremony (decision D17), and zk/build may hold a development key
-(zk/build/halah_decision_setup.txt says which). The proofs of the tests come from the key of zk/build, so the verifier
+are never replaced: they carry the key of the deployed setup, which the D17 ceremony replaces, and zk/build may hold
+a development key (zk/build/halah_decision_setup.txt says which). The proofs of the tests come from the key of zk/build, so the verifier
 that checks them is generated from that key.
 
 What is missing on this machine skips the calling test with the reason: Node, the circuit build of zk/build, or snarkjs
