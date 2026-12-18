@@ -12,11 +12,12 @@ from datetime import date, datetime, timedelta
 from models.consent import Consent
 from models.access import AccessRequest
 from services import access_service as acc
+from services import commitment_service
 from services import state_service as sm
 from services import time_source
 from services.access_service import decision_matrix, evaluate_allow, evaluate_request, deny_code, guardian_approvals
 from services.consent_service import create_consent
-from services.identity_service import sign_consent, verify_signature, verify_vc, is_valid_did
+from services.identity_service import sign_consent, sign_consent_v2, verify_signature, verify_vc, is_valid_did
 
 NOW = datetime(2026, 11, 11, 12, 0, 0)
 START, EXPIRY = (NOW - timedelta(days=1)).isoformat(), (NOW + timedelta(days=30)).isoformat()
@@ -597,9 +598,10 @@ def test_transition_policy_table():
                  ("PENDING_TOKEN", "ACTIVE"), ("PENDING_SIGNATURE", "EXPIRED"), ("PENDING_TOKEN", "EXPIRED"),
                  ("PENDING_TOKEN", "NOT_STARTED"), ("NOT_STARTED", "ACTIVE"), ("NOT_STARTED", "SUSPENDED"),
                  ("ACTIVE", "SUSPENDED"), ("SUSPENDED", "ACTIVE"), ("ACTIVE", "EXPIRED"), ("SUSPENDED", "EXPIRED"),
-                 ("PENDING_SIGNATURE", "REVOKED"), ("ACTIVE", "REVOKED"), ("SUSPENDED", "REVOKED"), ("EXPIRED", "REVOKED")]
+                 ("PENDING_SIGNATURE", "REVOKED"), ("ACTIVE", "REVOKED"), ("SUSPENDED", "REVOKED"), ("EXPIRED", "REVOKED"),
+                 ("ACTIVE", "PENDING_SIGNATURE")]                    # an approval no longer verifies over c (decision D11)
     refused = [("REVOKED", "ACTIVE"), ("EXPIRED", "ACTIVE"), ("REVOKED", "SUSPENDED"), ("EXPIRED", "SUSPENDED"),
-               ("REVOKED", "EXPIRED"), ("REVOKED", "REVOKED"), ("EXPIRED", "NOT_STARTED"), ("ACTIVE", "PENDING_SIGNATURE"),
+               ("REVOKED", "EXPIRED"), ("REVOKED", "REVOKED"), ("EXPIRED", "NOT_STARTED"),
                ("ACTIVE", "NOT_STARTED"), ("ACTIVE", "ACTIVE"), ("PENDING_SIGNATURE", "ACTIVE"), ("ACTIVE", "FROZEN"),
                ("FROZEN", "ACTIVE"), (None, "ACTIVE")]
     for old, new in permitted:
@@ -622,6 +624,37 @@ def test_no_path_of_the_policy_leads_from_REVOKED_or_EXPIRED_back_to_ACTIVE():
     for alive in ("CREATED", "PENDING_SIGNATURE", "PENDING_TOKEN", "NOT_STARTED", "SUSPENDED"):
         assert sm.state_reachable(alive, "ACTIVE") and sm.reentry_refused(alive, "ACTIVE") is False
     assert sm.state_reachable("PENDING_SIGNATURE", "ACTIVE") and not sm.transition_allowed("PENDING_SIGNATURE", "ACTIVE")
+
+
+def test_issued_record_whose_approvals_no_longer_verify_goes_back_to_PENDING_SIGNATURE():
+    """Decision D11 (Section 6.2.4): the policy has the step from PENDING_TOKEN, NOT_STARTED, ACTIVE and SUSPENDED back
+    to PENDING_SIGNATURE, the state lifecycle_state derives when a recorded approval no longer verifies over the current
+    c. A committed record in each of these states, its scope widened after the guardians approved it, reads
+    PENDING_SIGNATURE, and a request on it is refused with NOT-ISSUED."""
+    def committed(**kw):
+        c = consent(signers=[], **kw)
+        commitment_service.commit_consent(c)
+        for g in G[:2]:                                                # both guardians approve over c
+            sig, addr = sign_consent_v2(g, c.consent_id, c.commitment)
+            c.signatures.append(g)
+            c.signature_data[g] = {"scheme": "EIP-712", "version": 2, "signer": addr, "signature": sig}
+        return c
+    issued = {"PENDING_TOKEN": committed(token=None), "NOT_STARTED": committed(start_date=LATER),
+              "ACTIVE": committed(), "SUSPENDED": committed(triggers=[dict(TRIGGER)])}
+    for old, c in issued.items():
+        assert sm.transition_allowed(old, "PENDING_SIGNATURE") is True
+        assert sm.evaluate_state(c, NOW) == old
+        c.scope = ["Observation", "Medication", "Condition"]          # the record is rewritten after the approvals
+        count = acc.threshold_check(c)
+        assert (count["result"], count["reason"]) == ("REJECTED", "COMMITMENT-NOT-CURRENT")
+        assert state(c) == "PENDING_SIGNATURE" and sm.evaluate_state(c, NOW) == "PENDING_SIGNATURE"
+        r = sm.validate_lifecycle(c, NOW)
+        assert (r["VALID"], r["state"], r["deny_code"]) == (False, "PENDING_SIGNATURE", "NOT-ISSUED")
+        m = decide(c, request_purpose="Treatment", request_scope=["Observation"])
+        assert m["ALLOW"] is False and m["DENY"] == ["APPROVAL-PENDING", "NOT-ISSUED"] + (
+            ["PRE-VALIDITY"] if old == "NOT_STARTED" else [])
+    # these four and CREATED are the only states with a step into PENDING_SIGNATURE: none leads there from EXPIRED or REVOKED
+    assert {s for s in sm.TRANSITION_POLICY if sm.transition_allowed(s, "PENDING_SIGNATURE")} == {"CREATED", *issued}
 
 
 def test_revoked_consent_does_not_re_enter_ACTIVE():
@@ -767,6 +800,7 @@ def test_algorithm_6_2_checks_a_requested_transition_against_the_policy():
     suspended = consent(triggers=[dict(TRIGGER)])
     assert ask(suspended, "ACTIVE") == (True, None)                    # resume
     assert ask(consent(), "SUSPENDED") == (True, None) and ask(consent(), "EXPIRED") == (True, None)
+    assert ask(consent(), "PENDING_SIGNATURE") == (True, None)         # the step back of decision D11 is in the table
     assert ask(consent(token=None), "ACTIVE") == (True, None)          # activation when the token is recorded
     # no way back into ACTIVE from REVOKED or EXPIRED
     assert ask(consent(revoked=True), "ACTIVE") == (False, "REVOKED")
@@ -777,7 +811,6 @@ def test_algorithm_6_2_checks_a_requested_transition_against_the_policy():
     # table does not list are refused
     assert ask(consent(start_date=LATER), "ACTIVE") == (False, "NOT-STARTED")
     assert ask(consent(signers=[G[0]]), "ACTIVE") == (False, "TRANSITION-NOT-PERMITTED")
-    assert ask(consent(), "PENDING_SIGNATURE") == (False, "TRANSITION-NOT-PERMITTED")
     assert ask(consent(), "ACTIVE") == (False, "TRANSITION-NOT-PERMITTED")
     assert ask(consent(), "FROZEN") == (False, "TRANSITION-NOT-PERMITTED")
     # revocation is accepted from every state that is not REVOKED, inside or outside the window

@@ -2,7 +2,7 @@
 # Consent State Machine for HALAH
 History Access Link for Authorised Healthcare Version 1
 Authors: Charles, Yasir, Daniel, Kejia, Yasmin, Farookh
-Date: 2026-06-22, 2026-08-01, 2026-10-11, 2026-11-11, 2026-12-12, 2026-12-16, 2026-12-17
+Date: 2026-06-22, 2026-08-01, 2026-10-11, 2026-11-11, 2026-12-12, 2026-12-16, 2026-12-17, 2026-12-18
 '''
 import os
 from datetime import datetime
@@ -24,14 +24,18 @@ TERMINAL_STATES = ("EXPIRED", "REVOKED")
 # before its first evaluation. A state that stays as it is makes no transition and is not listed. Revocation is
 # accepted from every state that is not REVOKED already, because it only narrows access.
 # A pending consent (PENDING_SIGNATURE or PENDING_TOKEN) becomes EXPIRED at the end te of its window (decision D12).
+# A consent in PENDING_TOKEN, NOT_STARTED, ACTIVE or SUSPENDED goes back to PENDING_SIGNATURE when a recorded approval
+# no longer verifies over the current c: lifecycle_state derives that state from the count of Algorithm 5.2 (decision
+# D11). The step has no guard, nobody requests it, and nothing is written on chain.
 # Central invariant: no path of this table leads from REVOKED or EXPIRED back to ACTIVE.
 TRANSITION_POLICY = {
     "CREATED": ("PENDING_SIGNATURE", "REVOKED"),
     "PENDING_SIGNATURE": ("PENDING_TOKEN", "EXPIRED", "REVOKED"),                  # the threshold N is reached, or t > te
-    "PENDING_TOKEN": ("NOT_STARTED", "ACTIVE", "SUSPENDED", "EXPIRED", "REVOKED"),  # the token is confirmed, or t > te
-    "NOT_STARTED": ("ACTIVE", "SUSPENDED", "REVOKED"),                             # the window opens
-    "ACTIVE": ("SUSPENDED", "EXPIRED", "REVOKED"),
-    "SUSPENDED": ("ACTIVE", "EXPIRED", "REVOKED"),                                 # the trigger or the transition is met
+    # the token is confirmed, or t > te
+    "PENDING_TOKEN": ("PENDING_SIGNATURE", "NOT_STARTED", "ACTIVE", "SUSPENDED", "EXPIRED", "REVOKED"),
+    "NOT_STARTED": ("PENDING_SIGNATURE", "ACTIVE", "SUSPENDED", "REVOKED"),        # the window opens
+    "ACTIVE": ("PENDING_SIGNATURE", "SUSPENDED", "EXPIRED", "REVOKED"),
+    "SUSPENDED": ("PENDING_SIGNATURE", "ACTIVE", "EXPIRED", "REVOKED"),            # the trigger or the transition is met
     "EXPIRED": ("REVOKED",),                                                       # an expired consent can still be revoked
     "REVOKED": (),                                                                 # revocation is irreversible
 }
