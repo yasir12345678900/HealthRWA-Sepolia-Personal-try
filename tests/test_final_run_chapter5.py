@@ -15,7 +15,8 @@ registrar, without the granted request of CS-05, which needs the built circuit):
     confirm times (D27), and the gas of the run's own mints is measured from its sequence file at depths 16 and 8 (D28);
   - a token is never checked at its mint without its receipt compared with its ONCHAIN_MINT row: a receipt that cannot
     be read fails the token and the closing check of the mints;
-  - a refused transaction is sent only after the contract reverted the same call, and never twice.
+  - a refused transaction is sent only after the contract reverted the same call, never when the call is refused for
+    another reason than the one expected, and never twice; a kept one whose receipt comes late is never dropped.
 And that the run itself (not a rehearsal) never lets a test wallet sign for a MetaMask account: such a step is made by
 hand, and the tool waits for the application to record it.
 
@@ -784,9 +785,10 @@ def test_a_refusal_whose_send_failed_never_shares_its_nonce_with_the_next_one(re
 def test_a_kept_refusal_whose_nonce_was_used_is_dropped_and_signed_again(rehearsal, monkeypatch):
     """Decision D20, a state that an earlier build could leave: S5-08 kept a signed transaction that never reached the
     node, and S5-09 was mined with the same nonce. The kept transaction can never be mined. S5-08 run again finds no
-    receipt and the nonce used, records the transaction as dropped with its hash and the cause, and signs a new one at
-    the nonce of the account: one mined transaction of status 0 per scenario, distinct nonces, both REFUSED. An error
-    of a send that is not the node saying it holds the transaction stops the attempt, also on a later one."""
+    receipt, the nonce used and no block that holds the transaction, records it as dropped with its hash and the cause
+    (no receipt found in DROPPED_WAIT seconds), and signs a new one at the nonce of the account: one mined transaction of
+    status 0 per scenario, distinct nonces, both REFUSED. An error of a send that is not the node saying it holds the
+    transaction stops the attempt, also on a later one."""
     r, run, w3 = rehearsal, rehearsal.run, rehearsal.chain.w3
     monkeypatch.setattr(r.tool, "DROPPED_WAIT", 1)
     account, written = run.refusals, rehearsal.out / "chain" / "refusals.json"
@@ -815,7 +817,8 @@ def test_a_kept_refusal_whose_nonce_was_used_is_dropped_and_signed_again(rehears
     # S5-08 again: no receipt and the nonce used, so it is dropped and a new one is signed, once
     run.current = "S5-08"
     one = run.refused("mintConsent by the Refusals account", mint)
-    assert one is pending and one["dropped_tx_hash"] == lost_hash and "another transaction with its nonce" in one["dropped_because"]
+    assert one is pending and one["dropped_tx_hash"] == lost_hash and one["dropped_because"] == (
+        f"the nonce {first} of the account is used, the node names no block that holds the transaction, and no receipt found in 1 s")
     assert one["tx_hash"] != lost_hash and (one["nonce"], one["status"], run.refusal_outcome(one)) == (first + 1, 0, "REFUSED")
     assert run.refusal_outcome(two) == "REFUSED" and w3.eth.get_transaction_count(account.address) == first + 2
     assert [w3.eth.get_transaction_receipt(e["tx_hash"])["status"] for e in (one, two)] == [0, 0]
@@ -826,7 +829,74 @@ def test_a_kept_refusal_whose_nonce_was_used_is_dropped_and_signed_again(rehears
     kept = _json(written)
     assert sorted((e["scenario"], e["status"], e["nonce"]) for e in kept) == [("S5-08", 0, first + 1), ("S5-09", 0, first)]
     assert "signed_transaction" not in written.read_text()
-    assert any("was never mined and cannot be" in remark for remark in run.state["results"]["S5-08"]["notes"])
+    assert [remark for remark in run.state["results"]["S5-08"]["notes"] if "dropped" in remark] == [
+        f"the transaction {lost_hash} of 'mintConsent by the Refusals account' was recorded as dropped ({one['dropped_because']}); "
+        "a new one is signed"]
+
+
+def test_a_kept_refusal_whose_receipt_comes_late_from_a_block_is_never_dropped(rehearsal, monkeypatch):
+    """Decision D20: the node took the transaction of S5-08 and mined it, and the attempt broke off before its receipt
+    was read. The next attempt finds no receipt at first, the nonce used, and no receipt within DROPPED_WAIT seconds,
+    but the node names the block that holds the transaction: it is mined, so its receipt is waited for and read, and
+    the transaction is never recorded as dropped. No second transaction is signed."""
+    from web3.exceptions import TimeExhausted, TransactionNotFound
+    r, run, w3 = rehearsal, rehearsal.run, rehearsal.chain.w3
+    account = run.refusals
+    first = w3.eth.get_transaction_count(account.address)
+    mint = run.token.contract.functions.mintConsent(account.address, 4242)
+    send = w3.eth.send_raw_transaction
+
+    def taken_then_lost(raw):                                         # the node takes it, and the answer is lost
+        send(raw)
+        raise ConnectionError("the connection was lost")
+    monkeypatch.setattr(w3.eth, "send_raw_transaction", taken_then_lost)
+    run.current = "S5-08"
+    with pytest.raises(ConnectionError):
+        run.refused("mintConsent by the Refusals account", mint)
+    monkeypatch.setattr(w3.eth, "send_raw_transaction", send)
+    (kept,) = run.state["refusals"]
+    assert kept["status"] is None and w3.eth.get_transaction_count(account.address) == first + 1      # mined already
+    receipt, wait = w3.eth.get_transaction_receipt, w3.eth.wait_for_transaction_receipt
+    late = {"lookups": 0, "waits": 0}
+
+    def no_receipt_yet(tx_hash):                                      # the node does not give the receipt at first
+        late["lookups"] += 1
+        raise TransactionNotFound("not found")
+
+    def wait_late(tx_hash, timeout=120, poll_latency=0.1):
+        late["waits"] += 1
+        if late["waits"] == 1:                                        # the first wait, DROPPED_WAIT seconds, finds none
+            raise TimeExhausted("no receipt")
+        return receipt(tx_hash)
+    monkeypatch.setattr(w3.eth, "get_transaction_receipt", no_receipt_yet)
+    monkeypatch.setattr(w3.eth, "wait_for_transaction_receipt", wait_late)
+    again = run.refused("mintConsent by the Refusals account", mint)
+    assert again is kept and late == {"lookups": 1, "waits": 2}
+    assert (again["status"], run.refusal_outcome(again), again["nonce"]) == (0, "REFUSED", first)
+    assert "dropped_tx_hash" not in again and "dropped_because" not in again and "signed_transaction" not in again
+    assert w3.eth.get_transaction_count(account.address) == first + 1 and len(run.state["refusals"]) == 1
+    assert receipt(again["tx_hash"])["status"] == 0
+
+
+def test_a_call_refused_for_another_reason_than_the_one_expected_is_not_sent(rehearsal):
+    """Decision D20: with the reason the scenario expects (`expect`), a call that the contract refuses for another reason
+    is not signed and not sent, and the part fails with that reason: nothing is kept in the state of the run, the
+    account sends nothing and chain/refusals.json holds nothing. The same call with the reason it gives is sent."""
+    r, run, w3 = rehearsal, rehearsal.run, rehearsal.chain.w3
+    account = run.refusals
+    first = w3.eth.get_transaction_count(account.address)
+    mint = run.token.contract.functions.mintConsent(account.address, 4242)
+    run.current = "S5-08"
+    with pytest.raises(RuntimeError) as failed:
+        run.refused("mintConsent by the Refusals account", mint, expect="tag already seen")
+    assert str(failed.value) == "refused for another reason: Ownable: caller is not the owner, not sent"
+    assert run.state["refusals"] == [] and w3.eth.get_transaction_count(account.address, "pending") == first
+    assert not (rehearsal.out / "chain" / "refusals.json").exists()
+    entry = run.refused("mintConsent by the Refusals account", mint, gas=r.tool.VERIFY_REFUSAL_GAS,
+                        expect="Ownable: caller is not the owner")
+    assert (entry["status"], entry["reason"], entry["reason_at_block"]) == (0, "Ownable: caller is not the owner",
+                                                                            "Ownable: caller is not the owner")
+    assert entry["gas_limit"] == w3.eth.get_transaction(entry["tx_hash"])["gas"] == r.tool.VERIFY_REFUSAL_GAS
 
 
 def test_stage_1_starts_again_after_s5_11_broke_off_past_its_revocation(rehearsal):

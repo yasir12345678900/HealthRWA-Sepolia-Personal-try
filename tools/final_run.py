@@ -37,11 +37,11 @@ screenshots before and after. At the first start the tool asks for the did:key o
 'Wallet identifier (did:key)' of the application shows it) and checks it against the public address of the account in
 the scenario list, then issues the credentials of the run to the did:key identifiers, with the dates of birth that make
 the transition at majority fall inside the run (tools/issue_demo_credentials.py, wallet_credentials). The refused
-transactions of S5-08, S5-09 and S5-10 are sent from the Refusals account, a second funded account whose key is typed
-by hand when the run starts: in the variable FINAL_RUN_REFUSALS_KEY of the shell, or at a prompt that does not show it.
-It is never read from a file of the repository, never printed and never written to the evidence, and the run does not
-start without it. For the steps made by hand the browser that holds MetaMask opens the application on localhost or, in a
-Codespace, at the address to which the Codespace forwards its port,
+transactions of S5-08 to S5-10, S7-07 to S7-10, CS-09 and CS-12 are sent from the Refusals account, a second funded
+account whose key is typed by hand when the run starts: in the variable FINAL_RUN_REFUSALS_KEY of the shell, or at a
+prompt that does not show it. It is never read from a file of the repository, never printed and never written to the
+evidence, and the run does not start without it. For the steps made by hand the browser that holds MetaMask opens the
+application on localhost or, in a Codespace, at the address to which the Codespace forwards its port,
 https://<CODESPACE_NAME>-<port>.<GITHUB_CODESPACES_PORT_FORWARDING_DOMAIN>, the one address that the tool adds to the
 origins the application accepts (decision Q7). The tool prints that address; the port stays private to the owner of the
 Codespace, and --port keeps the same port at every start. In a rehearsal (--rehearsal, on a local test chain only) test
@@ -49,9 +49,14 @@ wallets of the tool stand in for the MetaMask accounts and for the Refusals acco
 so on its first lines.
 
 The application holds the owner key and sends every transaction of the issuance, the revocations and the
-verifications. The tool sends the refused transactions of the Refusals account and nothing else; the other attacks on
-the deployed contracts are made as calls (eth_call), which return the refusal and send nothing. The scenarios that
-have no screen are run with the functions of the same build, on copies of the records and with a ledger of the tool.
+verifications. The tool sends the refused transactions of the Refusals account and nothing else (decision D20): the
+mint, the revoke and the transfer of S5-08 to S5-10, and the eight proofs put to the deployed ConsentDecisionVerifier
+in S7-07 to S7-10, CS-09 and CS-12. Each is sent only after the same call was refused, a proof only with the reason
+its scenario expects, and the proof of S7-10 and of CS-09, built before a revocation, within the tolerance of the
+verifier: the tool waits for the revocation root to change at most TOLERANCE, read from the deployed contract, less the
+age of the proof. The transfer by the holder of a token (S5-10), for which nobody holds a key, and the reads of the
+contracts are calls (eth_call), which send nothing. The scenarios that have no screen are run with the functions of
+the same build, on copies of the records and with a ledger of the tool.
 The tool writes to two stores of the application only: the credential store of the run, once at stage 1 as the issuer
 issues the credentials, and the credential status list, in the step of scenario S5-11 where the issuer revokes one
 credential.
@@ -156,13 +161,22 @@ RUN_SETTINGS = ("FINAL_RUN_OUT", "HALAH_DB_PATH", "HALAH_STATUS_LIST_PATH", "HAL
                 "CONTRACT_V4_DEPLOY_BLOCK", "CHAIN_ID", "HALAH_CREDENTIALS_PATH", REFUSALS_ENV)
 # Gas of one whole run, rounded up: 11 mints, 5 revocations and 8 verifications at the gas read on a local chain.
 ESTIMATED_GAS = 15_000_000
-# A refused transaction of the Refusals account is sent with this gas limit, so that no estimate (which the node refuses
-# for a call that reverts) is needed; the three of them are paid from that account.
+# A refused transaction of the Refusals account is sent with a fixed gas limit, so that no estimate (which the node
+# refuses for a call that reverts) is needed: REFUSAL_GAS for a refused mint, revoke or transfer of ConsentSBTv4, and
+# VERIFY_REFUSAL_GAS for a refused verification, the limit with which the client of the application sends one
+# (blockchain/contract_v4.DecisionVerifierContract.verify_decision).
 REFUSAL_GAS = 300_000
+VERIFY_REFUSAL_GAS = 600_000
 DROPPED_WAIT = 30           # seconds a receipt is waited for before a kept refusal whose nonce is used counts as dropped
 # what a node answers when it is sent a transaction that it holds already, or whose nonce is used
 NODE_HOLDS_IT = ("already known", "alreadyknown", "known transaction", "already imported", "nonce too low", "oldnonce")
-REFUSALS_SENT = 3
+# The gas limits of the refused transactions of one run, which the Refusals account pays (decision D20): S5-08, S5-09 and
+# S5-10 at REFUSAL_GAS, and the eight refused verifications, two of S7-07, one each of S7-08, S7-09, S7-10 and CS-09, and
+# two of CS-12, at VERIFY_REFUSAL_GAS.
+REFUSALS_SENT = (REFUSAL_GAS,) * 3 + (VERIFY_REFUSAL_GAS,) * 8
+# Seconds after which CS-09 builds its proof again while it waits for Layan's revocation by hand (approved run-tool
+# choice 6), so that the proof it sends after the revocation is within the tolerance of the verifier (decision D20).
+REBUILD_EVERY = 30
 # The mark, in the state of the run, that S5-11 revoked the credential of guardian D (kept before the revocation).
 S5_11_REVOKED = "S5-11_revoked_did_parent_D"
 # The receipt of a confirmed mint is read again after these pauses (seconds) when the node does not give it, about
@@ -684,6 +698,8 @@ def time_source_words(sources):
 
 # The reason of ConsentDecisionVerifier for a time t that is older than its TOLERANCE at the block (decision D19).
 TIME_TOO_OLD = "time is too old"
+# The other reasons of ConsentDecisionVerifier that the refused verifications of the run expect (decision D20).
+PROOF_NOT_VALID, TAG_SEEN, ROOT_NOT_CURRENT = "proof is not valid", "tag already seen", "revocation root is not current"
 
 
 def refused_as_too_old(row):
@@ -1531,13 +1547,6 @@ class Run:
         while self.trusted()["time"] < target:
             time.sleep(min(15, max(1, seconds)))
 
-    def fresh_address(self):
-        """An address that owns nothing and is not the owner of any contract. On a local test chain it is given
-        test ether first, because that chain refuses a call from an empty address before it reaches the contract."""
-        address = self.w3.eth.account.from_key("0x" + secrets.token_hex(32)).address
-        self.fund(address)
-        return address
-
     def fund(self, address):
         """On a local test chain only: give an address test ether from the first account the node holds, because such a
         chain refuses a call from an empty address before it reaches the contract. Never on Sepolia."""
@@ -1565,27 +1574,30 @@ class Run:
         self.evidence("chain/calls.json")
         return entry
 
-    def refused(self, label, function, **more):
-        """One transaction of the Refusals account that the contract must refuse (decision D20, Table 5.7). The same
-        call is made first: it gives the revert reason, and the transaction is sent only when the contract reverted the
-        call, so a call that the contract would accept is never sent, and a call that failed for another cause (a node
-        that did not answer, a connection error) stops the scenario with nothing sent. The transaction is signed with a
-        fixed gas limit (REFUSAL_GAS) and the nonce of the account at "pending", and kept in the state of the run with its
-        hash before it goes to the node (send_refusal), so that a crash or a receipt that does not come never makes a
-        second one: a later attempt of the same scenario sends the same signed transaction again and reads its receipt.
-        While one transaction of the account is kept without its receipt, no other one is signed (sign_refusal): two
-        transactions never hold the same nonce. A kept transaction whose nonce the chain has used for another one can
-        never be mined: it is recorded as dropped, and that attempt signs a new one at the nonce of the account.
-        It is mined with status 0 and kept in chain/refusals.json with its hash, block, gas and reason; the reason is read
-        again by the same call at the block before it. The key of the account stays in the memory of the tool."""
+    def refused(self, label, function, gas=REFUSAL_GAS, expect=None, **more):
+        """One transaction of the Refusals account that the contract must refuse (decision D20, Tables 5.7 and 7.4). The
+        same call is made first: it gives the revert reason, and the transaction is sent only when the contract reverted
+        the call, so a call that the contract would accept is never sent, and a call that failed for another cause (a node
+        that did not answer, a connection error) stops the scenario with nothing sent. With `expect`, the reason the
+        scenario expects, a call refused for another reason is not signed and not sent either: the part fails with
+        'refused for another reason: <reason>, not sent' (a kept proof whose time t has grown too old, for one). The
+        transaction is signed with the fixed gas limit `gas` (REFUSAL_GAS, or VERIFY_REFUSAL_GAS for a verification) and
+        the nonce of the account at "pending", and kept in the state of the run with its hash before it goes to the node
+        (send_refusal), so that a crash or a receipt that does not come never makes a second one: a later attempt of the
+        same scenario sends the same signed transaction again and reads its receipt. While one transaction of the account
+        is kept without its receipt, no other one is signed (sign_refusal): two transactions never hold the same nonce. A
+        kept transaction whose nonce the account has used, which no block holds and whose receipt does not come, is
+        recorded as dropped, and that attempt signs a new one at the nonce of the account. It is mined with status 0 and
+        kept in chain/refusals.json with its hash, block, gas and reason; the reason is read again by the same call at the
+        block before it. The key of the account stays in the memory of the tool."""
         kept = [e for e in self.state.setdefault("refusals", []) if e["scenario"] == self.current and e["transaction"] == label]
         entry = kept[-1] if kept else None
         if entry is not None:
             self.remark(f"the transaction '{label}' was not sent a second time: its record of the earlier attempt was used")
             if entry.get("tx_hash") and entry.get("status") is None:       # sent, its receipt not read: the same one again
                 if not self.send_refusal(entry, function, again=True):
-                    self.remark(f"the transaction {entry['dropped_tx_hash']} of '{label}' was never mined and cannot be: "
-                                f"{entry['dropped_because']}; a new one is signed")
+                    self.remark(f"the transaction {entry['dropped_tx_hash']} of '{label}' was recorded as dropped "
+                                f"({entry['dropped_because']}); a new one is signed")
         # a new transaction: the first attempt, or a record whose transaction was dropped and has none
         if entry is None or (entry.get("call_refused") and not entry.get("tx_hash")):
             if self.refusals is None:
@@ -1594,7 +1606,7 @@ class Run:
             if new:
                 entry = {"scenario": self.current, "transaction": label, "function": function.fn_name, "from": account.address,
                          "to": function.address, "call_refused": False, "reason": None, "sent": False, "tx_hash": None,
-                         "status": None, "block_number": None, "gas_used": None, "gas_limit": REFUSAL_GAS, "sent_at": None,
+                         "status": None, "block_number": None, "gas_used": None, "gas_limit": gas, "sent_at": None,
                          "confirmed_at": None, "reason_at_block": None, **more}
             refused, reason = False, None
             try:
@@ -1604,6 +1616,8 @@ class Run:
                     raise RuntimeError(f"the call of '{label}' did not answer with a revert, and nothing was sent: "
                                        f"{(redact(error).splitlines() or [''])[0][:200]}") from None
                 refused, reason = True, self.v4.revert_reason(error)
+            if refused and expect is not None and reason != expect:
+                raise RuntimeError(f"refused for another reason: {reason}, not sent")
             if refused:
                 self.sign_refusal(entry, function, account, reason)
                 self.send_refusal(entry, function)
@@ -1639,7 +1653,7 @@ class Run:
                                        f"{other['scenario']} is run again first")
             nonce = self.w3.eth.get_transaction_count(account.address, "pending")
             signed = account.sign_transaction(function.build_transaction(
-                {"from": account.address, "nonce": nonce, "chainId": self.w3.eth.chain_id, "gas": REFUSAL_GAS}))
+                {"from": account.address, "nonce": nonce, "chainId": self.w3.eth.chain_id, "gas": entry["gas_limit"]}))
             raw = getattr(signed, "raw_transaction", None) or getattr(signed, "rawTransaction")
             # kept before it goes to the node: an attempt that breaks off after this line never signs another one
             entry.update(call_refused=True, reason=reason, sent=True, tx_hash=Web3.to_hex(signed.hash), nonce=nonce,
@@ -1653,12 +1667,15 @@ class Run:
         An error of the first send stops the attempt (the record stays, and the next attempt sends the same transaction).
         `again` is a later attempt, after one that broke off once the record was kept. Its receipt is looked for first:
         the transaction may be mined already. Without a receipt, when the count of the account at "latest" is above the
-        nonce of the transaction, another transaction was mined with that nonce and this one can never be: it is recorded
-        as dropped (its hash and the cause stay in the record), its signed transaction leaves the record, and False is
-        returned so that the caller signs a new one; no second transaction is mined by this. Otherwise it is sent again,
-        and an error of that send is accepted only when the node says that it holds the transaction or that its nonce is
-        used (mined between the two reads); any other error stops the attempt. The signed transaction leaves the record
-        once its receipt is read. Returns True when the receipt was read."""
+        nonce of the transaction, the nonce is used, by this transaction (a receipt that comes late) or by another one: the
+        receipt is waited for DROPPED_WAIT seconds, and when none comes the node is asked for the transaction itself. A
+        block number in its answer means that a block holds it: it is mined, and its receipt is waited for, never dropped.
+        Without one it is recorded as dropped (its hash and the cause, no receipt found in DROPPED_WAIT seconds, stay in
+        the record), its signed transaction leaves the record, and False is returned so that the caller signs a new one;
+        no second transaction is mined by this. Otherwise it is sent again, and an error of that send is accepted only
+        when the node says that it holds the transaction or that its nonce is used (mined between the two reads); any
+        other error stops the attempt. The signed transaction leaves the record once its receipt is read. Returns True
+        when the receipt was read."""
         from web3.exceptions import TimeExhausted, TransactionNotFound
         receipt = None
         if again:
@@ -1670,12 +1687,18 @@ class Run:
                 try:                # the nonce is used: by this transaction (a receipt that comes late), or by another one
                     receipt = self.w3.eth.wait_for_transaction_receipt(entry["tx_hash"], timeout=DROPPED_WAIT)
                 except TimeExhausted:
-                    entry.update(dropped_tx_hash=entry["tx_hash"], dropped_at=datetime.now().isoformat(), tx_hash=None, sent=False,
-                                 dropped_because=f"the account has mined another transaction with its nonce {entry['nonce']}, "
-                                                 f"and no receipt of it was found in {DROPPED_WAIT} s")
-                    entry.pop("signed_transaction", None)
-                    self.save()
-                    return False
+                    try:
+                        in_a_block = self.w3.eth.get_transaction(entry["tx_hash"]).get("blockNumber") is not None
+                    except TransactionNotFound:
+                        in_a_block = False
+                    if not in_a_block:
+                        entry.update(dropped_tx_hash=entry["tx_hash"], dropped_at=datetime.now().isoformat(), tx_hash=None,
+                                     sent=False, dropped_because=f"the nonce {entry['nonce']} of the account is used, the node "
+                                     f"names no block that holds the transaction, and no receipt found in {DROPPED_WAIT} s")
+                        entry.pop("signed_transaction", None)
+                        self.save()
+                        return False
+                    receipt = self.w3.eth.wait_for_transaction_receipt(entry["tx_hash"], timeout=240)
         if receipt is None:
             try:
                 self.w3.eth.send_raw_transaction(entry["signed_transaction"])
@@ -1715,12 +1738,46 @@ class Run:
         self.evidence("chain/calls.json")
         return entry["answer"]
 
-    def present(self, label, proof, signals=None):
-        """Present a proof to verifyDecision as a call from a fresh address. The contract answers, nothing is sent."""
+    def refused_proof(self, label, proof, expect, signals=None):
+        """A proof put to verifyDecision of the deployed ConsentDecisionVerifier as a transaction of the Refusals account
+        that the contract must refuse with the reason `expect` (decision D20, Table 7.4), through refused(), with the gas
+        limit of a refused verification (VERIFY_REFUSAL_GAS). `signals` stand in place of the public signals of the proof
+        when one of them is changed. Returns the entry of chain/refusals.json, which keeps the public signals by name."""
         a, b, c = self.v4.proof_to_calldata(proof)
         signals = [int(s) for s in (signals if signals is not None else proof["publicSignals"])]
-        return self.call(label, self.verifier.contract.functions.verifyDecision(a, b, c, signals), self.fresh_address(),
-                         public_signals=dict(zip(self.v4.PUBLIC_SIGNALS, (str(s) for s in signals))))
+        return self.refused(label, self.verifier.contract.functions.verifyDecision(a, b, c, signals), gas=VERIFY_REFUSAL_GAS,
+                            expect=expect, public_signals=dict(zip(self.v4.PUBLIC_SIGNALS, (str(s) for s in signals))))
+
+    def rejected(self, *sent):
+        """The outcome of the refused verifications of a scenario and the number of them refused: REJECTED when each was
+        mined with status 0 after its call was refused, else the outcome of the first one that was not (refusal_outcome)."""
+        outcomes = [self.refusal_outcome(entry) for entry in sent]
+        other = [outcome for outcome in outcomes if outcome != "REFUSED"]
+        return (other[0] if other else "REJECTED"), outcomes.count("REFUSED")
+
+    def tolerance(self):
+        """TOLERANCE of the deployed ConsentDecisionVerifier: the largest age, in seconds, of the time t of a proof at the
+        block that checks it (decision D19)."""
+        return int(self.verifier.contract.functions.TOLERANCE().call())
+
+    def root_changed(self, proof):
+        """Decision D20, a refused verification sent within the tolerance: before the kept proof of S7-10 or CS-09 is sent,
+        wait until the revocation root of ConsentSBTv4 differs from the root the proof holds, at most the TOLERANCE of the
+        deployed ConsentDecisionVerifier less the age of the proof (the time of the latest block less its t). Returns
+        what was read, for the evidence of the scenario. When the root is still that of the proof by then, the proof is
+        too old to be refused on the root: nothing is sent and the part fails."""
+        tolerance, before = self.tolerance(), int(proof["publicSignals"][6])
+        age = int(self.trusted()["unix"]) - int(proof["publicSignals"][0])
+        bound, start = max(0, tolerance - age), time.time()
+        while True:
+            root = int(self.token.revocation_root())
+            if root != before:
+                return {"revocation_root_of_the_proof": str(before), "revocation_root_on_chain": str(root), "tolerance_s": tolerance,
+                        "age_of_the_proof_s": age, "bound_s": bound, "waited_s": round(time.time() - start, 1)}
+            if time.time() - start >= bound:
+                raise RuntimeError(f"the revocation root on chain is still the root of the kept proof after {bound} s, the "
+                                   f"TOLERANCE of the verifier ({tolerance} s) less the age of the proof ({age} s): nothing was sent")
+            time.sleep(1)
 
     def trees(self):
         from services import merkle_service
@@ -2736,22 +2793,28 @@ class Run:
             row = json.load(f)
         return Consent(**{name: value for name, value in row.items() if name in Consent.__dataclass_fields__})
 
-    def patient_revoke(self, key, shot_before, shot_after):
-        """The patient's Revoke on the screen. Returns the REVOKE_CONSENT and ONCHAIN_REVOKE rows and the two roots."""
+    def patient_revoke(self, key, shot_before, shot_after, while_waiting=None, limit=None):
+        """The patient's Revoke on the screen. Returns the REVOKE_CONSENT and ONCHAIN_REVOKE rows and the two roots.
+        For a revocation by hand, `while_waiting` is called each time the tool looks for the revocation in the ledger
+        (CS-09 builds its proof again there), and `limit` is a line of the hand step that says how soon it must be made."""
         consent_id, number = self.cid(key), self.token_of(key)
         if not self.record(consent_id)["revoked"]:                    # a continued run does not revoke a second time
             self.state["kept"][f"root_before_{key}"] = str(self.token.revocation_root())
             self.save()
             patient = self.about["consents"]["L" if key == "L2" else key]["patient"]
             if self.parties.by_hand(patient):
+                def revoked():
+                    if while_waiting:
+                        while_waiting()
+                    return self.record(consent_id)["revoked"]
                 self.screens.my_consents(patient, self.shot(shot_before))
                 self.hand_step(patient, [
                     f"revoke the consent {key} ({consent_id}) as the patient {patient}.",
                     f"Open {self.url} in the browser that holds MetaMask, role Patient, select {patient}. Under 'My "
                     f"Consents' open 'Sign the revocation request of `{consent_id[:8]}...` before revoking', click 'Sign the "
-                    "revocation request with wallet' and confirm in MetaMask, then click 'Revoke' in the row of the consent.",
-                    "The tool waits until the application has recorded the revocation."],
-                    lambda: self.record(consent_id)["revoked"], shots=[f"{shot_after}_metamask"] if shot_after else [])
+                    "revocation request with wallet' and confirm in MetaMask, then click 'Revoke' in the row of the consent."]
+                    + ([limit] if limit else []) + ["The tool waits until the application has recorded the revocation."],
+                    revoked, shots=[f"{shot_after}_metamask"] if shot_after else [])
                 self.screens.my_consents(patient, self.shot(shot_after))
             else:
                 self.screens.patient_revoke(patient, consent_id, self.shot(shot_before), self.shot(shot_after))
@@ -3040,38 +3103,54 @@ class Run:
         self.unprovable(self.consent(self.cid("K22")), "a copy of the record of K22, requester did:hospital:002",
                         requester_did=self.did(REGISTRAR), scope=["Observation"])
 
+    # ---- the refused verifications (decision D20): transactions of the Refusals account ---------------------------
+    # S7-07 to S7-10 put proofs to the deployed ConsentDecisionVerifier as transactions of the Refusals account, each
+    # sent only when the same call is refused with the reason the scenario expects (refused_proof, refused), so that it
+    # is mined with status 0 and its hash is cited in Table 7.4.
     def s7_07(self):
         proof = self.prove(self.consent(self.cid("K22")), scope=["Observation"])
         signals = list(proof["publicSignals"])
         signals[2] = "2" if signals[2] == "1" else "1"
-        first = self.present("the proof with its purpose signal changed", proof, signals)
+        first = self.refused_proof("the proof with its purpose signal changed", proof, PROOF_NOT_VALID, signals)
         bent = copy.deepcopy(proof)
         bent["proof"]["pi_a"][0] = str(int(bent["proof"]["pi_a"][0]) + 1)
-        second = self.present("the proof with one coordinate of its first point changed", bent)
+        second = self.refused_proof("the proof with one coordinate of its first point changed", bent, PROOF_NOT_VALID)
         seen = self.verifier.tag_seen(int(proof["tag"]))
-        self.service({"called": "prove_decision for a request of did:hospital:001 on K22 (not submitted)", "tag": proof["tag"],
-                      "public_signals": proof["publicSignals"], "calls": [first, second], "tag_seen_afterwards": seen})
-        refused = [c for c in (first, second) if c["refused"]]
-        self.note(outcome="REJECTED" if len(refused) == 2 else "ACCEPTED", reason_text=first["reason"], calls_refused=len(refused),
-                  checks={"both calls give the same reason": first["reason"] == second["reason"], "the tag stays unseen": seen is False})
+        self.service({"called": "prove_decision for a request of did:hospital:001 on K22 (not submitted by the application)",
+                      "tag": proof["tag"], "public_signals": proof["publicSignals"],
+                      "transactions": [first["tx_hash"], second["tx_hash"]], "tag_seen_afterwards": seen})
+        outcome, refused = self.rejected(first, second)
+        self.note(outcome=outcome, reason_text=first["reason"], transactions_refused=refused,
+                  transactions=[first["tx_hash"], second["tx_hash"]],
+                  checks={"both transactions give the same reason": first["reason"] == second["reason"],
+                          "the mined transactions revert for the reason of the call":
+                              all(e["reason_at_block"] == e["reason"] for e in (first, second)),
+                          "the tag stays unseen": seen is False})
 
     def s7_08(self):
         tx_hash = self.state["kept"].get("S7-01_tx")
         if not tx_hash:
             raise NotRun("the accepted proof of S7-01 is missing")
         submitted = self.verifier.submitted_proof(tx_hash)
-        answer = self.present("the accepted proof of S7-01, presented a second time", submitted["proof"], submitted["publicSignals"])
-        self.note(outcome="REJECTED" if answer["refused"] else "ACCEPTED", reason_text=answer["reason"])
+        sent = self.refused_proof("the accepted proof of S7-01, sent a second time", submitted["proof"], TAG_SEEN,
+                                  submitted["publicSignals"])
+        outcome, refused = self.rejected(sent)
+        self.note(outcome=outcome, reason_text=sent["reason"], transactions_refused=refused, transaction=sent["tx_hash"],
+                  checks={"the mined transaction reverts for the reason of the call": sent["reason_at_block"] == sent["reason"]})
 
     def s7_09(self):
-        consent = self.consent(self.cid("K22"))
-        self.move_time(datetime.fromisoformat(consent.start_date) + timedelta(seconds=305), "the consent K22 has existed for 301 seconds")
-        back = self.trusted()["unix"] - 301
+        # the proof is back-dated by TOLERANCE + 1 seconds, the TOLERANCE read from the deployed verifier (decision D19)
+        consent, tolerance = self.consent(self.cid("K22")), self.tolerance()
+        self.move_time(datetime.fromisoformat(consent.start_date) + timedelta(seconds=tolerance + 5),
+                       f"the consent K22 has existed for {tolerance + 1} seconds")
+        back = self.trusted()["unix"] - (tolerance + 1)
         proof = self.prove(consent, scope=["Observation"], now_ts=back)
-        answer = self.present("a proof whose time is 301 seconds before the latest block", proof)
-        self.service({"called": "prove_decision with the time of the latest block minus 301 seconds", "t": back,
-                      "public_signals": proof["publicSignals"], "call": answer})
-        self.note(outcome="REJECTED" if answer["refused"] else "ACCEPTED", reason_text=answer["reason"])
+        sent = self.refused_proof("a proof whose time is TOLERANCE + 1 seconds before the latest block", proof, TIME_TOO_OLD)
+        self.service({"called": f"prove_decision with the time of the latest block minus TOLERANCE + 1 ({tolerance + 1}) seconds",
+                      "tolerance_s": tolerance, "t": back, "public_signals": proof["publicSignals"], "transaction": sent["tx_hash"]})
+        outcome, refused = self.rejected(sent)
+        self.note(outcome=outcome, reason_text=sent["reason"], transactions_refused=refused, transaction=sent["tx_hash"],
+                  checks={"the mined transaction reverts for the reason of the call": sent["reason_at_block"] == sent["reason"]})
 
     def s7_10_keep(self):
         proof = self.prove(self.consent(self.cid("K22")), scope=["Observation"])
@@ -3082,12 +3161,16 @@ class Run:
         proof = self.state["kept"].get("S7-10")
         if not proof:
             raise NotRun("the proof that was to be built before the revocation of S6-02 is missing")
-        answer = self.present("the proof built before the revocation of KGR, presented after it", proof)
+        waited = self.root_changed(proof)                  # decision D20: sent within the tolerance
+        sent = self.refused_proof("the proof built before the revocation of KGR, sent after it", proof, ROOT_NOT_CURRENT)
         on_chain = str(self.token.revocation_root())
-        self.service({"called": "prove_decision before the revocation of S6-02 (not submitted)", "public_signals": proof["publicSignals"],
-                      "revocation_root_in_the_proof": proof["publicSignals"][6], "revocation_root_on_chain": on_chain, "call": answer})
-        self.note(outcome="REJECTED" if answer["refused"] else "ACCEPTED", reason_text=answer["reason"],
-                  checks={"the root of the proof is not the root on chain": str(proof["publicSignals"][6]) != on_chain})
+        self.service({"called": "prove_decision before the revocation of S6-02 (not submitted by the application)",
+                      "public_signals": proof["publicSignals"], "revocation_root_in_the_proof": proof["publicSignals"][6],
+                      "revocation_root_on_chain": on_chain, "wait_for_the_root": waited, "transaction": sent["tx_hash"]})
+        outcome, refused = self.rejected(sent)
+        self.note(outcome=outcome, reason_text=sent["reason"], transactions_refused=refused, transaction=sent["tx_hash"],
+                  checks={"the root of the proof is not the root on chain": str(proof["publicSignals"][6]) != on_chain,
+                          "the mined transaction reverts for the reason of the call": sent["reason_at_block"] == sent["reason"]})
 
     # ---- the dishonest prover (Chapter 7, point 7, decision D1) ------------------------------------------------
     # The server is the prover. In S7-11 to S7-13 it does not give the circuit the witness that assemble_witness
@@ -3394,24 +3477,57 @@ class Run:
         # before it. This revocation destroys the copy of L2 and its keys, whose ciphertext is kept here, before it.
         blobs = {"L": self.retained("L"), "L2": self.retain("L2")}
         retained = {f"{key}:{module}": blob for key, held in blobs.items() for module, blob in held.items()}
-        kept = self.prove(self.consent(self.cid("L2")), scope=["Observation"])
+        # Decision D20, sent within the tolerance (approved run-tool choice 6): the proof that the contract must refuse on
+        # the revocation root is built from the record of L2 that retain() kept, with its opening, against the roots of
+        # the chain, and built again every REBUILD_EVERY seconds while the tool waits for Layan's revocation by hand, as
+        # long as the revocation root is the root of the proof. The proof sent is the last one built before the root
+        # changed. A build that fails (the revocation reached the chain while it was made, or the chain did not answer)
+        # leaves the one built before, which the contract must still refuse with the reason expected, or nothing is sent.
+        record, tolerance = self.kept_record("L2"), self.tolerance()
+        kept = {"proof": self.prove(record, scope=["Observation"]), "built": 1, "at": time.time()}
+
+        def build_again():
+            if time.time() - kept["at"] < REBUILD_EVERY:
+                return
+            kept["at"], root = time.time(), str(kept["proof"]["publicSignals"][6])
+            try:
+                if str(self.token.revocation_root()) != root:
+                    return
+                proof = self.prove(record, scope=["Observation"])
+            except Exception:
+                return
+            if str(proof["publicSignals"][6]) == root:
+                kept.update(proof=proof, built=kept["built"] + 1)
+        limit = (f"Make the revocation without a pause once you begin it: while it waits, the tool builds a proof for Layan's "
+                 f"consent again every {REBUILD_EVERY} seconds, and it must send the last one within {tolerance} seconds of the "
+                 "time t of that proof (the TOLERANCE of the deployed ConsentDecisionVerifier), after the revocation is "
+                 "confirmed on chain.")
         revoke, onchain, root_before, root_after, number = self.patient_revoke(
-            "L2", "CS-09_01_patient_my_consents_before", "CS-09_02_patient_revoked_keys_destroyed")
-        presented = self.present("the proof built before Layan's revocation, presented at once after it", kept)
-        self.state["kept"]["CS-09_presented"] = presented
+            "L2", "CS-09_01_patient_my_consents_before", "CS-09_02_patient_revoked_keys_destroyed", while_waiting=build_again,
+            limit=limit)
+        waited = self.root_changed(kept["proof"])
+        sent = self.refused_proof("the proof built before Layan's revocation, sent at once after it", kept["proof"], ROOT_NOT_CURRENT)
         evidence = self.revocation_evidence("L2", retained)
         m = (revoke or {}).get("metadata") or {}
         self.service({"called": "revocation_evidence with the copies of the ciphertext kept from before",
                       "consents": {"L": self.cid("L"), "L2": self.cid("L2")}, "blobs_kept": sorted(retained),
-                      "revocation_evidence": evidence, "proof_kept_from_before_presented_after": presented})
+                      "revocation_evidence": evidence,
+                      "proof_kept_from_before_sent_after": {"proofs_built": kept["built"],
+                                                            "public_signals": [str(s) for s in kept["proof"]["publicSignals"]],
+                                                            "wait_for_the_root": waited, "transaction": sent["tx_hash"]}})
+        outcome, refused = self.rejected(sent)
         self.note(outcome=m.get("revocation") if revoke and revoke["result"] == "SUCCESS" else "REFUSED",
                   revoker_role=m.get("revoker_role"), deletion=evidence["deletion"], unintelligibility=evidence["unintelligibility"],
                   link_deleted=evidence["link_deleted"], onchain_revoke=(onchain or {}).get("result"),
+                  transactions_refused=refused, transaction=sent["tx_hash"],
                   checks={"copies of both consents were kept from before":
                               all(blobs.values()) and evidence["retained_blobs_tested"] == len(retained),
                           "no kept blob opens": evidence["retained_blobs_opened"] == [],
                           "the token is not valid any more": self.token.check_valid(number) is False,
-                          "the revocation root has changed": root_before != root_after})
+                          "the revocation root has changed": root_before != root_after,
+                          "the proof built before the revocation is refused on the revocation root":
+                              outcome == "REJECTED" and sent["reason"] == ROOT_NOT_CURRENT,
+                          "the mined transaction reverts for the reason of the call": sent["reason_at_block"] == sent["reason"]})
 
     def cs_10(self):
         check, notices = self.notified("L2", "CS-10_01_clinician_notice", replaced=("L",), recipient="Mitchell")
@@ -3428,24 +3544,31 @@ class Run:
 
     def cs_12(self):
         new = self.no_proof(self.kept_record("L2"), scope=["Observation"])
-        presented = self.state["kept"].get("CS-09_presented")
+        presented = [e for e in self.state.get("refusals", []) if e["scenario"] == "CS-09"]
         tx_hash = self.state["kept"].get("CS-08_tx")
         if not presented or not tx_hash:
-            raise NotRun("the proof kept in CS-09 or the accepted proof of CS-08 is missing")
+            raise NotRun("the transaction of CS-09 with the proof built before the revocation, or the accepted proof of CS-08, "
+                         "is missing")
+        presented = presented[-1]
         submitted = self.verifier.submitted_proof(tx_hash)
-        replay = self.present("the accepted proof of CS-08, presented again", submitted["proof"], submitted["publicSignals"])
+        replay = self.refused_proof("the accepted proof of CS-08, sent again", submitted["proof"], TAG_SEEN, submitted["publicSignals"])
         signals = list(submitted["publicSignals"])
         signals[2] = 2 if int(signals[2]) == 1 else 1
-        tampered = self.present("the accepted proof of CS-08 with one public signal changed", submitted["proof"], signals)
+        tampered = self.refused_proof("the accepted proof of CS-08 with one public signal changed", submitted["proof"], TAG_SEEN, signals)
         self.service({"called": "prove_decision with the record of L2 kept from before the revocation", "new_proof": new,
-                      "proof_built_before_the_revocation": presented, "replayed": replay, "tampered": tampered})
-        refused = [c for c in (presented, replay, tampered) if c["refused"]]
-        self.note(outcome="REJECTED" if len(refused) == 3 and not new["proof_made"] else "ACCEPTED",
-                  new_proof="NO PROOF" if not new["proof_made"] else "A PROOF WAS MADE", calls_refused=len(refused),
+                      "proof_built_before_the_revocation": {k: v for k, v in presented.items() if k != "signed_transaction"},
+                      "replayed": replay["tx_hash"], "tampered": tampered["tx_hash"]})
+        outcome, refused = self.rejected(replay, tampered)
+        self.note(outcome=outcome if not new["proof_made"] else "A PROOF WAS MADE",
+                  new_proof="NO PROOF" if not new["proof_made"] else "A PROOF WAS MADE", reason_text=replay["reason"],
+                  transactions_refused=refused, transactions=[replay["tx_hash"], tampered["tx_hash"]],
                   checks={"the new proof fails on NOT_REVOKED": new["failed_predicates"] == ["NOT_REVOKED"],
-                          "the proof built before is refused on the revocation root": presented["reason"] == "revocation root is not current",
-                          "the replayed proof is refused on its tag": replay["reason"] == "tag already seen",
-                          "the tampered copy is refused on its tag": tampered["reason"] == "tag already seen"})
+                          "the proof built before is refused on the revocation root":
+                              self.refusal_outcome(presented) == "REFUSED" and presented["reason"] == ROOT_NOT_CURRENT,
+                          "the replayed proof is refused on its tag": replay["reason"] == TAG_SEEN,
+                          "the tampered copy is refused on its tag": tampered["reason"] == TAG_SEEN,
+                          "the mined transactions revert for the reason of the call":
+                              all(e["reason_at_block"] == e["reason"] for e in (replay, tampered))})
 
     def cs_13(self):
         self.screens.audit(self.cid("L"), self.shot("CS-13_01_auditor_lifecycle_L"))
@@ -4143,8 +4266,9 @@ class Run:
                   "The owner of the contracts is the application's account only. The parties sign with their own wallets: "
                   "the parties of the scenario consents with test wallets of the tool, the parties of Layan's case by hand "
                   "in MetaMask" + (" (in this rehearsal: test wallets standing in for them)" if self.state.get("rehearsal") else "")
-                  + f"; parties.json names each by address and did:key. Refused transactions of S5-08 to S5-10 from the "
-                  f"Refusals account {self.parties.refusals_address or '(not given)'}: chain/refusals.json.",
+                  + f"; parties.json names each by address and did:key. Refused transactions of S5-08 to S5-10, S7-07 to "
+                  f"S7-10, CS-09 and CS-12 from the Refusals account {self.parties.refusals_address or '(not given)'}: "
+                  "chain/refusals.json.",
                   f"Hand steps recorded: {len(self.state.get('hand_steps') or [])} (run_state.json, \"hand_steps\").", "",
                   "Stages:"]
         lines += [f"- stage {n}: started {s.get('started', '-')}, ended {s.get('ended', 'not ended')}" for n, s in sorted(self.state["stages"].items())]
@@ -4189,9 +4313,13 @@ class Run:
                   "total and the stage that dominates, t of its ConsentVerified event, the time of the block that included it "
                   "and the age of t then; at the foot the largest age and twice its value (decisions D19 and D22) |",
                   "| chain/events.json | the decoded events of those receipts, with the timestamp of their block |",
-                  "| chain/calls.json | every call that sent nothing: the attacks on the contracts and the refused proofs |",
+                  "| chain/calls.json | every call and read that sent nothing: the transfer by the holder of a token (S5-10), "
+                  "the reads of the contracts, and the proof of S7-01 read back from its transaction and verified again |",
                   "| links.md, links.csv | one explorer link for each contract and each transaction |",
-                  "| chain/refusals.json | the refused transactions of the Refusals account (S5-08 to S5-10): hash, block, status 0, gas, reason |",
+                  "| chain/refusals.json | the refused transactions of the Refusals account (S5-08 to S5-10, and the refused "
+                  "proofs of S7-07 to S7-10, CS-09 and CS-12 with their public signals): hash, block, status 0, gas limit and gas "
+                  "used, reason, and the reason read again at the block before; a transaction recorded as dropped keeps its "
+                  "hash and the cause (dropped_tx_hash, dropped_because) |",
                   "| chain/mints.json | every mint in order: token, block, gas, submit and confirm times, the result of its check at the mint |",
                   "| verification/tokens/ | each token checked right after its mint (text and JSON of tools/verify_poc.verify_token) |",
                   "| verification/verify_poc.txt, verify_poc.json | the output of the independent verification tool over the database of the run, closing run |",
@@ -4283,13 +4411,14 @@ def preflight(run, signer, stage):
     if not parties.rehearsal and refusals.lower() != str(parties.refusals_address or "").lower():
         raise Stop(f"The key typed is the key of {refusals}, and the Refusals account of the scenario list is "
                    f"{parties.refusals_address}.")
-    need = REFUSALS_SENT * REFUSAL_GAS * price_now
+    need = sum(REFUSALS_SENT) * price_now
     held = w3.eth.get_balance(refusals)
-    say("Refusals account", f"{refusals}, {w3.from_wei(held, 'ether'):.6f} ETH (the three refused transactions need at most "
-                            f"{w3.from_wei(need, 'ether'):.6f} ETH at this price)")
+    say("Refusals account", f"{refusals}, {w3.from_wei(held, 'ether'):.6f} ETH (the {len(REFUSALS_SENT)} refused transactions "
+                            f"need at most {sum(REFUSALS_SENT):,} gas = {w3.from_wei(need, 'ether'):.6f} ETH at this price)")
     if stage == 1 and held < need:
         raise Stop(f"The Refusals account {refusals} holds {w3.from_wei(held, 'ether'):.6f} ETH, below the "
-                   f"{w3.from_wei(need, 'ether'):.6f} ETH that the three refused transactions may need.")
+                   f"{w3.from_wei(need, 'ether'):.6f} ETH ({sum(REFUSALS_SENT):,} gas at this price) that the "
+                   f"{len(REFUSALS_SENT)} refused transactions may need.")
     balance, price = w3.eth.get_balance(signer), w3.eth.gas_price
     cost = ESTIMATED_GAS * price
     say("Balance of the signer", f"{w3.from_wei(balance, 'ether'):.6f} ETH")

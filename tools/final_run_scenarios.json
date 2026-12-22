@@ -35,7 +35,7 @@
    "service call": "a function of the services of the same build, called in the process of the tool on copies of the records, with a ledger of its own. It writes to no store of the running application",
    "contract call": "a read or a call (eth_call) against the deployed contracts. Nothing is sent and no gas is spent",
    "test suite": "the automated tests named in the entry, taken from the test-suite output of the same run",
-   "transaction": "a transaction sent from the Refusals account (the second funded account, decision D20) to the deployed contract, which refuses it: it is mined with status 0, and its hash, block, gas and revert reason are kept in chain/refusals.json and chain/receipts. The same call is made first and the transaction is sent only when the call is refused, so a call that the contract would accept is never sent",
+   "transaction": "a transaction sent from the Refusals account (the second funded account, decision D20) to the deployed contract, which refuses it: it is mined with status 0, and its hash, block, gas and revert reason are kept in chain/refusals.json and chain/receipts. The same call is made first and the transaction is sent only when the call is refused, and a proof only when it is refused with the reason its scenario expects, so a call that the contract would accept, or a proof it would refuse for another reason, is never sent",
    "by hand": "a signature made by hand in MetaMask with the account named, in Layan's case (decision D4): the tool says which screen and which account to use, waits until the application has recorded the step, and takes its own screenshots before and after. In a rehearsal on a local chain a test wallet of the tool signs in place of MetaMask, and README.md of the evidence says so"
   },
   "stages": {
@@ -383,17 +383,20 @@
    ],
    "calls_that_send_nothing": [
     "S5-10 (the transfer by the holder)",
-    "S6-19",
-    "S7-07",
-    "S7-08",
-    "S7-09",
-    "S7-10",
-    "CS-12"
+    "S6-19"
    ],
    "refused_transactions_from_the_refusals_account": [
     "S5-08",
     "S5-09",
-    "S5-10"
+    "S5-10",
+    "S7-07 (the purpose signal changed)",
+    "S7-07 (one coordinate of the first point changed)",
+    "S7-08",
+    "S7-09",
+    "S7-10",
+    "CS-09",
+    "CS-12 (the accepted proof of CS-08 again)",
+    "CS-12 (one public signal changed)"
    ]
   },
   "revised": "2026-12-17: the run of the revised build (decisions D3, D4, D9, D11, D20, D21, D25, D27, D28, D39)",
@@ -502,7 +505,7 @@
    }
   },
   "accounts": {
-   "rule": "The owner of the contracts (PRIVATE_KEY) is the application's account only: no party signs with it and it is not the Refusals account. The Refusals account sends the refused transactions of S5-08, S5-09 and S5-10 (decision D20). Its key is typed by hand in the Codespace when the run asks for it, in the variable FINAL_RUN_REFUSALS_KEY set in the shell or at a prompt that does not show it; it is never read from a file of the repository, never printed and never written to the evidence. The preflight checks that it is the account below, that it is not the owner and that it holds enough for the three transactions.",
+   "rule": "The owner of the contracts (PRIVATE_KEY) is the application's account only: no party signs with it and it is not the Refusals account. The Refusals account sends the refused transactions of S5-08 to S5-10, S7-07 to S7-10, CS-09 and CS-12 (decision D20). Its key is typed by hand in the Codespace when the run asks for it, in the variable FINAL_RUN_REFUSALS_KEY set in the shell or at a prompt that does not show it; it is never read from a file of the repository, never printed and never written to the evidence. The preflight checks that it is the account below, that it is not the owner and that it holds enough for the eleven transactions: three at a gas limit of 300,000 and eight refused verifications at 600,000, 5,700,000 gas at the price of the day.",
    "Refusals": {
     "address": "0x1669776d64D7f43c1579BA00b37b9f1Db96809cb"
    }
@@ -2181,8 +2184,8 @@
     "receipt: verification of the proof (block, gas, ConsentVerified)",
     "chain/calls.json (entry S7-01)",
     "service/S7-01.json",
-    "test: tests/test_contract_v4.py::test_accepted_proof_emits_consent_verified_with_the_public_inputs",
-    "test: tests/test_contract_v4.py::test_third_party_reverifies_from_the_chain_alone",
+    "test: tests/test_contract_v4_groth16.py::test_real_proof_is_accepted_on_chain_and_its_event_carries_the_public_inputs",
+    "test: tests/test_contract_v4_groth16.py::test_real_proof_is_verified_again_from_the_chain_alone",
     "test: tests/test_zk_decision.py::test_valid_request_proves_and_verifies"
    ],
    "runs_in": [
@@ -2383,35 +2386,37 @@
    "stage": 1,
    "what": "A9: a tampered proof or public signal is rejected by the verifier contract.",
    "steps": [
-    "service call: a valid proof for a request of did:hospital:001 on K22 (scope Observation), which is not submitted",
-    "contract call: the proof with its purpose signal changed from 1 to 2",
-    "contract call: the proof with one coordinate of its first point changed"
+    "service call: a valid proof for a request of did:hospital:001 on K22 (scope Observation), which the application does not submit",
+    "transaction from the Refusals account: verifyDecision with the proof and its purpose signal changed from 1 to 2, with a fixed gas limit of 600,000, after the same call has been refused with the reason 'proof is not valid'",
+    "transaction from the Refusals account: verifyDecision with the proof and one coordinate of its first point changed, with a fixed gas limit of 600,000, after the same call has been refused with the reason 'proof is not valid'"
    ],
-   "expected": "Both calls are refused by the contract with the reason 'proof is not valid'. Nothing is sent, and the tag of the proof stays unseen.",
+   "expected": "Both transactions are mined and reverted (status 0) with the reason 'proof is not valid', and their hashes are kept. The tag of the proof stays unseen.",
    "expected_check": {
     "outcome": "REJECTED",
     "reason_text": "proof is not valid",
-    "calls_refused": 2
+    "transactions_refused": 2
    },
    "deny_code": null,
    "evidence": [
-    "chain/calls.json (entry S7-07, two calls)",
+    "chain/refusals.json (entry S7-07, two transactions)",
+    "receipt: the reverted transactions of S7-07 (chain/receipts)",
     "service/S7-07.json",
-    "test: tests/test_contract_v4.py::test_A9_tampered_proof_or_public_signal_is_rejected",
-    "test: tests/test_zk_decision.py::test_tampered_public_input_or_proof_is_rejected",
-    "test: tests/test_adversarial.py::test_A9_tampered_proof_fails_verification (the one-predicate circuit, skipped where that circuit is not built)"
+    "test: tests/test_contract_v4_groth16.py::test_A9_real_proof_with_a_changed_public_signal_is_rejected",
+    "test: tests/test_contract_v4_groth16.py::test_A9_real_proof_with_a_changed_point_is_rejected_with_its_reason_within_600000_gas",
+    "test: tests/test_zk_decision.py::test_tampered_public_input_or_proof_is_rejected"
    ],
    "runs_in": [
     "service call",
-    "contract call",
+    "transaction",
     "test suite"
    ],
    "needs": [
     "K22 issued, not revoked (before S6-20)",
     "on-chain mode: RPC_URL, PRIVATE_KEY, CONTRACT_V4_ADDRESS, VERIFIER_ADDRESS, and the preflight passed",
-    "the circuit build in zk/build that matches the deployed Groth16 verifier"
+    "the circuit build in zk/build that matches the deployed Groth16 verifier",
+    "the Refusals account, funded, with its key typed by hand"
    ],
-   "can_run_against": "Not on a screen: the application makes a proof only for a request that the decision rule allows, and has no field in which a proof could be presented. The proof is made in the process of the tool with the prover of the same build and is put to the deployed verifier contract as a call (eth_call), which returns the contract's refusal and sends nothing, so no refused proof is left on chain. The same refusals run in the automated tests on the in-memory chain."
+   "can_run_against": "Not on a screen: the application makes a proof only for a request that the decision rule allows, and has no field in which a proof could be presented. The proof is made in the process of the tool with the prover of the same build and is sent to the deployed verifier contract as a transaction from the Refusals account, the second funded account of S5-08 to S5-10 (decision D20): the same call is made first, and the transaction is sent only when the contract refuses it with the reason the scenario expects, so a proof that the contract would accept, or refuse for another reason, is never sent. It is mined with status 0 and stands on the explorer as a failed transaction, and its hash is cited in Table 7.4. The reason is read again by the same call at the block before the transaction. The same refusals run in the automated tests on the in-memory chain, against the Groth16 verifier generated from the key of zk/build."
   },
   {
    "id": "S7-08",
@@ -2422,27 +2427,30 @@
    "stage": 1,
    "what": "A replayed proof is rejected on its tag.",
    "steps": [
-    "contract call: the proof of S7-01, decoded from the input of its transaction, is presented to verifyDecision a second time"
+    "transaction from the Refusals account: the proof of S7-01, decoded from the input of its transaction, sent to verifyDecision a second time, with a fixed gas limit of 600,000, after the same call has been refused with the reason 'tag already seen'"
    ],
-   "expected": "The call is refused by the contract with the reason 'tag already seen'.",
+   "expected": "The transaction is mined and reverted (status 0) with the reason 'tag already seen', and its hash is kept.",
    "expected_check": {
     "outcome": "REJECTED",
-    "reason_text": "tag already seen"
+    "reason_text": "tag already seen",
+    "transactions_refused": 1
    },
    "deny_code": null,
    "evidence": [
-    "chain/calls.json (entry S7-08)",
-    "test: tests/test_contract_v4.py::test_replayed_proof_is_rejected_on_its_tag"
+    "chain/refusals.json (entry S7-08)",
+    "receipt: the reverted transaction of S7-08 (chain/receipts)",
+    "test: tests/test_contract_v4_groth16.py::test_replayed_real_proof_is_rejected_on_its_tag"
    ],
    "runs_in": [
-    "contract call",
+    "transaction",
     "test suite"
    ],
    "needs": [
     "the accepted proof of S7-01",
-    "on-chain mode: RPC_URL, PRIVATE_KEY, CONTRACT_V4_ADDRESS, VERIFIER_ADDRESS, and the preflight passed"
+    "on-chain mode: RPC_URL, PRIVATE_KEY, CONTRACT_V4_ADDRESS, VERIFIER_ADDRESS, and the preflight passed",
+    "the Refusals account, funded, with its key typed by hand"
    ],
-   "can_run_against": "Not on a screen: the application makes a proof only for a request that the decision rule allows, and has no field in which a proof could be presented. The proof is made in the process of the tool with the prover of the same build and is put to the deployed verifier contract as a call (eth_call), which returns the contract's refusal and sends nothing, so no refused proof is left on chain. The same refusals run in the automated tests on the in-memory chain."
+   "can_run_against": "Not on a screen: the application makes a proof only for a request that the decision rule allows, and has no field in which a proof could be presented. The proof is made in the process of the tool with the prover of the same build and is sent to the deployed verifier contract as a transaction from the Refusals account, the second funded account of S5-08 to S5-10 (decision D20): the same call is made first, and the transaction is sent only when the contract refuses it with the reason the scenario expects, so a proof that the contract would accept, or refuse for another reason, is never sent. It is mined with status 0 and stands on the explorer as a failed transaction, and its hash is cited in Table 7.4. The reason is read again by the same call at the block before the transaction. The same refusals run in the automated tests on the in-memory chain, against the Groth16 verifier generated from the key of zk/build."
   },
   {
    "id": "S7-09",
@@ -2453,31 +2461,36 @@
    "stage": 1,
    "what": "A back-dated proof is rejected on its time.",
    "steps": [
-    "service call: a valid proof for a request of did:hospital:001 on K22 whose time t is the time of the latest block minus 301 seconds (the consent had started by then)",
-    "contract call: the proof presented to verifyDecision"
+    "contract call: TOLERANCE of the deployed ConsentDecisionVerifier",
+    "service call: a valid proof for a request of did:hospital:001 on K22 whose time t is the time of the latest block minus TOLERANCE + 1 seconds (the consent had started by then)",
+    "transaction from the Refusals account: verifyDecision with that proof, with a fixed gas limit of 600,000, after the same call has been refused with the reason 'time is too old'"
    ],
-   "expected": "The call is refused by the contract with the reason 'time is too old' (the contract accepts a time at most 300 seconds before the block).",
+   "expected": "The transaction is mined and reverted (status 0) with the reason 'time is too old' (the contract accepts a time at most TOLERANCE seconds before the block), and its hash is kept.",
    "expected_check": {
     "outcome": "REJECTED",
-    "reason_text": "time is too old"
+    "reason_text": "time is too old",
+    "transactions_refused": 1
    },
    "deny_code": null,
    "evidence": [
-    "chain/calls.json (entry S7-09)",
+    "chain/refusals.json (entry S7-09)",
+    "receipt: the reverted transaction of S7-09 (chain/receipts)",
     "service/S7-09.json",
-    "test: tests/test_contract_v4.py::test_back_dated_proof_is_rejected_on_its_time"
+    "test: tests/test_contract_v4_groth16.py::test_back_dated_real_proof_is_rejected_on_its_time"
    ],
    "runs_in": [
     "service call",
     "contract call",
+    "transaction",
     "test suite"
    ],
    "needs": [
-    "K22 issued at least 301 seconds earlier, not revoked (before S6-20)",
+    "K22 issued at least TOLERANCE + 1 seconds earlier, not revoked (before S6-20)",
     "on-chain mode: RPC_URL, PRIVATE_KEY, CONTRACT_V4_ADDRESS, VERIFIER_ADDRESS, and the preflight passed",
-    "the circuit build in zk/build that matches the deployed Groth16 verifier"
+    "the circuit build in zk/build that matches the deployed Groth16 verifier",
+    "the Refusals account, funded, with its key typed by hand"
    ],
-   "can_run_against": "Not on a screen: the application makes a proof only for a request that the decision rule allows, and has no field in which a proof could be presented. The proof is made in the process of the tool with the prover of the same build and is put to the deployed verifier contract as a call (eth_call), which returns the contract's refusal and sends nothing, so no refused proof is left on chain. The same refusals run in the automated tests on the in-memory chain."
+   "can_run_against": "Not on a screen: the application makes a proof only for a request that the decision rule allows, and has no field in which a proof could be presented. The proof is made in the process of the tool with the prover of the same build and is sent to the deployed verifier contract as a transaction from the Refusals account, the second funded account of S5-08 to S5-10 (decision D20): the same call is made first, and the transaction is sent only when the contract refuses it with the reason the scenario expects, so a proof that the contract would accept, or refuse for another reason, is never sent. It is mined with status 0 and stands on the explorer as a failed transaction, and its hash is cited in Table 7.4. The reason is read again by the same call at the block before the transaction. The same refusals run in the automated tests on the in-memory chain, against the Groth16 verifier generated from the key of zk/build."
   },
   {
    "id": "S7-10",
@@ -2488,34 +2501,39 @@
    "stage": 1,
    "what": "A proof against a stale root is rejected: a proof built before a revocation is presented after it.",
    "steps": [
-    "service call, before S6-02: a valid proof for a request of did:hospital:001 on K22 (scope Observation), kept and not submitted",
-    "after the revocation of S6-02 has changed the revocation root: contract call presenting the kept proof"
+    "service call, before S6-02: a valid proof for a request of did:hospital:001 on K22 (scope Observation), kept and not submitted by the application",
+    "contract call, after the revocation of S6-02: the revocation root of ConsentSBTv4, read until it differs from the root of the kept proof, at most TOLERANCE of the deployed ConsentDecisionVerifier less the age of the proof",
+    "transaction from the Refusals account: verifyDecision with the kept proof, with a fixed gas limit of 600,000, after the same call has been refused with the reason 'revocation root is not current'"
    ],
-   "expected": "The call is refused by the contract with the reason 'revocation root is not current'.",
+   "expected": "The transaction is mined and reverted (status 0) with the reason 'revocation root is not current', and its hash is kept.",
    "expected_check": {
     "outcome": "REJECTED",
-    "reason_text": "revocation root is not current"
+    "reason_text": "revocation root is not current",
+    "transactions_refused": 1
    },
    "deny_code": null,
    "evidence": [
-    "chain/calls.json (entry S7-10: the revocation root in the proof and the root on chain)",
-    "service/S7-10.json",
-    "test: tests/test_contract_v4.py::test_proof_against_the_revocation_root_from_before_a_revocation_is_rejected",
-    "test: tests/test_contract_v4.py::test_consent_root_must_be_current_or_among_the_last_eight"
+    "chain/refusals.json (entry S7-10)",
+    "receipt: the reverted transaction of S7-10 (chain/receipts)",
+    "service/S7-10.json (the revocation root in the proof and the root on chain)",
+    "test: tests/test_contract_v4_groth16.py::test_real_proof_against_the_revocation_root_from_before_a_revocation_is_rejected",
+    "test: tests/test_contract_v4_groth16.py::test_real_proof_against_a_consent_root_nine_mints_old_is_rejected"
    ],
    "runs_in": [
     "service call",
     "contract call",
+    "transaction",
     "test suite"
    ],
    "needs": [
     "K22 issued, not revoked",
-    "the revocation of S6-02 between the two steps, within 300 seconds of the proof or the refusal would be on the time",
+    "the revocation of S6-02 between the two steps, so that the kept proof reaches the contract within TOLERANCE seconds of its time t",
     "on-chain mode: RPC_URL, PRIVATE_KEY, CONTRACT_V4_ADDRESS, VERIFIER_ADDRESS, and the preflight passed",
-    "the circuit build in zk/build that matches the deployed Groth16 verifier"
+    "the circuit build in zk/build that matches the deployed Groth16 verifier",
+    "the Refusals account, funded, with its key typed by hand"
    ],
-   "can_run_against": "Not on a screen: the application makes a proof only for a request that the decision rule allows, and has no field in which a proof could be presented. The proof is made in the process of the tool with the prover of the same build and is put to the deployed verifier contract as a call (eth_call), which returns the contract's refusal and sends nothing, so no refused proof is left on chain. The same refusals run in the automated tests on the in-memory chain. The other stale root, a consent-tree root that is no longer among the current one and the last eight, would need nine further mints with no revocation between the proof and its presentation: it runs in the automated tests only.",
-   "note": "The contract checks the time before the roots. The kept proof must be presented within 300 seconds of its time t, so the tool builds it immediately before the guardian's Revoke click of S6-02 and presents it immediately after the revoke is confirmed. If the confirmation takes longer than that, the observed reason is 'time is too old' and the scenario is reported FAIL with that reason: it can be run again alone, against the next revocation of the run."
+   "can_run_against": "Not on a screen: the application makes a proof only for a request that the decision rule allows, and has no field in which a proof could be presented. The proof is made in the process of the tool with the prover of the same build and is sent to the deployed verifier contract as a transaction from the Refusals account, the second funded account of S5-08 to S5-10 (decision D20): the same call is made first, and the transaction is sent only when the contract refuses it with the reason the scenario expects, so a proof that the contract would accept, or refuse for another reason, is never sent. It is mined with status 0 and stands on the explorer as a failed transaction, and its hash is cited in Table 7.4. The reason is read again by the same call at the block before the transaction. The same refusals run in the automated tests on the in-memory chain, against the Groth16 verifier generated from the key of zk/build. The other stale root, a consent-tree root that is no longer among the current one and the last eight, would need nine further mints with no revocation between the proof and its presentation: it runs in the automated tests only.",
+   "note": "The contract checks the time before the roots, so the kept proof must reach it within TOLERANCE seconds of its time t (decision D20). The tool builds it immediately before the guardian's Revoke click of S6-02 and, after the revoke, reads the revocation root until it differs from the root of the proof, at most TOLERANCE less the age of the proof, then sends it. When the root has not changed by then, or the call is refused for another reason (such as 'time is too old'), nothing is sent and the scenario is recorded with that reason."
   },
   {
    "id": "S7-11",
@@ -2942,20 +2960,21 @@
    "stage": 3,
    "what": "Layan revokes: the revoke is submitted on chain, the consent-bound copy of L2 is deleted and its keys destroyed (those of L were destroyed at the transition).",
    "steps": [
-    "service call, read only, before the revocation: export the sealed copy of L2 (the copy of L was exported at CS-07, before the transition destroyed it), keep a copy of the record of L2 with its opening, and build one valid proof for a request of did:hospital:001 on L2 that is not submitted (for CS-12)",
-    "PATIENT_REVOKE L2, by hand: Layan signs the revocation request in MetaMask (account Layan). Screenshots CS-09_01_patient_my_consents_before.png, CS-09_02_patient_revoked_keys_destroyed.png",
-    "contract call, at once after the revoke is confirmed: the proof kept in the first step is presented to verifyDecision, and the answer is kept for CS-12",
+    "service call, read only, before the revocation: export the sealed copy of L2 (the copy of L was exported at CS-07, before the transition destroyed it), keep a copy of the record of L2 with its opening, and build from it one valid proof for a request of Dr Mitchell on L2 (scope Observation), which the application does not submit",
+    "PATIENT_REVOKE L2, by hand: Layan signs the revocation request in MetaMask (account Layan). While the tool waits, it builds the proof again every 30 seconds from the kept record against the roots of the chain, as long as the revocation root is the root of the proof, and the hand step gives TOLERANCE of the deployed ConsentDecisionVerifier as the limit. Screenshots CS-09_01_patient_my_consents_before.png, CS-09_02_patient_revoked_keys_destroyed.png",
+    "after the revoke is confirmed: the revocation root read until it differs from the root of the last proof built, at most TOLERANCE less the age of that proof, then a transaction from the Refusals account: verifyDecision with that proof, with a fixed gas limit of 600,000, after the same call has been refused with the reason 'revocation root is not current'. CS-12 reads its record",
     "service call, read only: revocation_evidence for L2 with the copies kept of L (at CS-07) and of L2, at least one blob of each",
     "contract call: the receipt of the revoke and its ConsentRevoked event"
    ],
-   "expected": "REVOKE_CONSENT SUCCESS by the patient, ONCHAIN_REVOKE SUCCESS for the token of L2. The copy of L and its keys were destroyed at the transition (CS-07); this revocation deletes the copy of L2 and destroys its keys, so no copy of either remains and no key (copies_remaining 0, keys_remaining 0). The opening and the token link are deleted in both records, and no retained blob of L or of L2 opens. deletion, unintelligibility and link_deleted are true. Without a kept blob of L or of L2 the scenario fails.",
+   "expected": "REVOKE_CONSENT SUCCESS by the patient, ONCHAIN_REVOKE SUCCESS for the token of L2. The copy of L and its keys were destroyed at the transition (CS-07); this revocation deletes the copy of L2 and destroys its keys, so no copy of either remains and no key (copies_remaining 0, keys_remaining 0). The opening and the token link are deleted in both records, and no retained blob of L or of L2 opens. deletion, unintelligibility and link_deleted are true. Without a kept blob of L or of L2 the scenario fails. The proof built before the revocation, sent at once after it from the Refusals account, is mined and reverted (status 0) with the reason 'revocation root is not current', and its hash is kept.",
    "expected_check": {
     "outcome": "REVOKED",
     "revoker_role": "Patient",
     "deletion": true,
     "unintelligibility": true,
     "link_deleted": true,
-    "onchain_revoke": "SUCCESS"
+    "onchain_revoke": "SUCCESS",
+    "transactions_refused": 1
    },
    "deny_code": null,
    "evidence": [
@@ -2963,17 +2982,21 @@
     "screens/CS-09_02_patient_revoked_keys_destroyed.png",
     "ledger: STATE_CHECK (transition to REVOKED), ONCHAIN_REVOKE, REVOKE_CONSENT SUCCESS (shredded, link)",
     "service/CS-09.json",
+    "chain/refusals.json (entry CS-09)",
+    "receipt: the reverted transaction of CS-09 (chain/receipts)",
     "receipt: revoke of L2",
     "test: tests/test_revocation_release.py::test_revoking_a_reissued_consent_covers_the_consent_it_replaced"
    ],
    "runs_in": [
     "browser",
     "service call",
-    "contract call"
+    "contract call",
+    "transaction"
    ],
    "needs": [
     "CS-08",
-    "on-chain mode: RPC_URL, PRIVATE_KEY, CONTRACT_V4_ADDRESS, VERIFIER_ADDRESS, and the preflight passed"
+    "on-chain mode: RPC_URL, PRIVATE_KEY, CONTRACT_V4_ADDRESS, VERIFIER_ADDRESS, and the preflight passed",
+    "the Refusals account, funded, with its key typed by hand"
    ]
   },
   {
@@ -3054,29 +3077,33 @@
    "what": "After the revocation no proof is accepted for Layan's consent.",
    "steps": [
     "service call with the record of L2 kept from before the revocation and the trees rebuilt from the chain: the prover is asked for a new proof",
-    "the answer that CS-09 kept for the proof built before the revocation and presented at once after it",
-    "contract call: the accepted proof of CS-08, decoded from its transaction, is presented again, and a copy of it with one public signal changed"
+    "the record of the transaction of CS-09 in chain/refusals.json: the proof built before the revocation, sent at once after it",
+    "transactions from the Refusals account: the accepted proof of CS-08, decoded from its transaction, sent to verifyDecision again, then a copy of it with one public signal changed, each with a fixed gas limit of 600,000, after the same call has been refused with the reason 'tag already seen'"
    ],
-   "expected": "No new proof is produced (NOT_REVOKED). The proof built before the revocation is refused with 'revocation root is not current'. The replayed proof is refused with 'tag already seen', and its tampered copy is refused as well (the contract meets the tag first, so the reason is again 'tag already seen').",
+   "expected": "No new proof is produced (NOT_REVOKED). The proof built before the revocation was refused at CS-09 with 'revocation root is not current'. The replayed proof and its tampered copy are each mined and reverted (status 0) with the reason 'tag already seen' (the contract meets the tag first, so the reason of the tampered copy is again 'tag already seen'), and their hashes are kept.",
    "expected_check": {
     "outcome": "REJECTED",
     "new_proof": "NO PROOF",
-    "calls_refused": 3
+    "reason_text": "tag already seen",
+    "transactions_refused": 2
    },
    "deny_code": null,
    "evidence": [
     "service/CS-12.json",
-    "chain/calls.json (entry CS-12, three calls)",
-    "test: tests/test_contract_v4.py::test_proof_against_the_revocation_root_from_before_a_revocation_is_rejected"
+    "chain/refusals.json (entry CS-09 and the two entries of CS-12)",
+    "receipt: the reverted transactions of CS-12 (chain/receipts)",
+    "test: tests/test_contract_v4_groth16.py::test_real_proof_against_the_revocation_root_from_before_a_revocation_is_rejected",
+    "test: tests/test_contract_v4_groth16.py::test_replayed_real_proof_is_rejected_on_its_tag"
    ],
    "runs_in": [
     "service call",
-    "contract call"
+    "transaction"
    ],
    "needs": [
-    "CS-09 and the proof it kept",
+    "CS-09 and its refused transaction of the proof built before the revocation",
     "the accepted proof of CS-08",
-    "the circuit build in zk/build that matches the deployed Groth16 verifier"
+    "the circuit build in zk/build that matches the deployed Groth16 verifier",
+    "the Refusals account, funded, with its key typed by hand"
    ],
    "note": "This event is Stage 5 of the case study of Chapter 7. It can be left out without touching another entry."
   },

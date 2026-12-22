@@ -2,12 +2,15 @@
 scenario list and its order, the comparison of observed with expected, the summary table, the messages when a setting is
 missing, the environment of the child processes, the stores it may only read, and the request path on a copy with a
 ledger of the tool. The three dishonest-witness scenarios of Chapter 7 (S7-11 to S7-13) run alone on the in-memory chain
-(no network) with the circuit of zk/build, and are skipped without it. The run itself needs the application, a chain and
-a browser, and is made outside the test suite."""
+(no network) with the circuit of zk/build, and are skipped without it; so are the refused verifications of S7-07 to
+S7-10, CS-09 and CS-12, sent as transactions of the Refusals account to ConsentDecisionVerifier wired to the Groth16
+verifier generated from the key of zk/build (decision D20). The run itself needs the application, a chain and a
+browser, and is made outside the test suite."""
 import copy
 import dataclasses
 import json
 import os
+import re
 import sqlite3
 from datetime import date, datetime, timedelta
 from types import SimpleNamespace
@@ -102,7 +105,40 @@ def test_scenario_list_is_complete_and_every_deny_code_is_one_of_the_table(tool,
     table = listed.about["section_5_5"]
     assert [row["id"] for row in table["rows"]] == [f"S5-{n:02d}" for n in range(1, 13)]
     assert all(r["runs_as"].startswith("transaction from the Refusals account") for r in table["rows"] if r["id"] in ("S5-08", "S5-09", "S5-10"))
-    assert listed.about["transactions_of_the_run"]["refused_transactions_from_the_refusals_account"] == ["S5-08", "S5-09", "S5-10"]
+    # decision D20: the refused verifications are transactions of the Refusals account too, eleven refused transactions in
+    # all, and the calls that send nothing are the transfer by the holder of a token and S6-19
+    sent = listed.about["transactions_of_the_run"]
+    assert sent["refused_transactions_from_the_refusals_account"] == [
+        "S5-08", "S5-09", "S5-10", "S7-07 (the purpose signal changed)", "S7-07 (one coordinate of the first point changed)",
+        "S7-08", "S7-09", "S7-10", "CS-09", "CS-12 (the accepted proof of CS-08 again)", "CS-12 (one public signal changed)"]
+    assert len(sent["refused_transactions_from_the_refusals_account"]) == len(tool.REFUSALS_SENT) == 11
+    assert sent["calls_that_send_nothing"] == ["S5-10 (the transfer by the holder)", "S6-19"]
+    # each refused verification is a transaction with the reason it expects and the real-verifier tests as its tests
+    real = "test: tests/test_contract_v4_groth16.py::"
+    reasons = {"S7-07": ("proof is not valid", 2), "S7-08": ("tag already seen", 1), "S7-09": ("time is too old", 1),
+               "S7-10": ("revocation root is not current", 1), "CS-12": ("tag already seen", 2)}
+    for sid, (reason, n) in reasons.items():
+        s = listed.by_id[sid]
+        assert "transaction" in s["runs_in"] and any(e.startswith("chain/refusals.json") for e in s["evidence"])
+        assert {k: s["expected_check"][k] for k in ("outcome", "reason_text", "transactions_refused")} == \
+            {"outcome": "REJECTED", "reason_text": reason, "transactions_refused": n}
+        assert "eth_call" not in json.dumps(s) and "calls_refused" not in s["expected_check"]
+        assert all(e.startswith(real) or "test_contract_v4.py" not in e for e in s["evidence"])
+    assert listed.by_id["CS-09"]["expected_check"]["outcome"] == "REVOKED" and listed.by_id["CS-09"]["expected_check"]["transactions_refused"] == 1
+    assert "transaction" in listed.by_id["CS-09"]["runs_in"] and "chain/refusals.json (entry CS-09)" in listed.by_id["CS-09"]["evidence"]
+    assert [e for e in listed.by_id["S7-07"]["evidence"] if e.startswith("test: ")] == [
+        real + "test_A9_real_proof_with_a_changed_public_signal_is_rejected",
+        real + "test_A9_real_proof_with_a_changed_point_is_rejected_with_its_reason_within_600000_gas",
+        "test: tests/test_zk_decision.py::test_tampered_public_input_or_proof_is_rejected"]
+    assert real + "test_replayed_real_proof_is_rejected_on_its_tag" in listed.by_id["S7-08"]["evidence"]
+    assert real + "test_back_dated_real_proof_is_rejected_on_its_time" in listed.by_id["S7-09"]["evidence"]
+    stale = real + "test_real_proof_against_the_revocation_root_from_before_a_revocation_is_rejected"
+    assert stale in listed.by_id["S7-10"]["evidence"] and stale in listed.by_id["CS-12"]["evidence"]
+    assert real + "test_real_proof_against_a_consent_root_nine_mints_old_is_rejected" in listed.by_id["S7-10"]["evidence"]
+    assert real + "test_replayed_real_proof_is_rejected_on_its_tag" in listed.by_id["CS-12"]["evidence"]
+    assert [e for e in listed.by_id["S7-01"]["evidence"] if e.startswith(real)] == [
+        real + "test_real_proof_is_accepted_on_chain_and_its_event_carries_the_public_inputs",
+        real + "test_real_proof_is_verified_again_from_the_chain_alone"]
     with pytest.raises(tool.Stop):
         tool.load_scenarios(os.path.join(ROOT, "tools", "no_such_list.json"))
 
@@ -914,10 +950,14 @@ class _CaseStudy:
         """A start of the tool for CS-09: Layan's revocation of L2, and the proof and the chain around it, stand in."""
         run = self.start(tool, listed, folder)
         run.state["consents"]["L2"] = "c-L2"
-        run.prove = lambda consent, **request: {"proof": "kept before the revocation", "publicSignals": []}
-        run.present = lambda label, proof, signals=None: {"answer": False}
+        run.kept_record = lambda key: SimpleNamespace(consent_id="c-L2")
+        run.tolerance = lambda: 300
+        run.prove = lambda consent, **request: {"proof": "kept before the revocation", "publicSignals": ["0"] * 7}
+        run.root_changed = lambda proof: {"waited_s": 0}
+        run.refused_proof = lambda label, proof, expect, signals=None: {          # the refused verification of decision D20
+            "sent": True, "status": 0, "tx_hash": "0x" + "c9" * 32, "reason": expect, "reason_at_block": expect}
 
-        def patient_revoke(key, shot_before, shot_after):
+        def patient_revoke(key, shot_before, shot_after, while_waiting=None, limit=None):
             self.copies.pop("c-L2", None)
             self.keys.pop("c-L2", None)
             return ({"result": "SUCCESS", "metadata": {"revocation": "REVOKED", "revoker_role": "Patient"}}, {"result": "SUCCESS"}, "1", "2", 9)
@@ -1421,7 +1461,9 @@ def test_summary_names_the_reason_of_a_refusal_in_the_decision_columns(tool, lis
     assert row["S5-08"]["expected decision"] == "REFUSED (Ownable: caller is not the owner)"
     assert row["S5-10"]["expected decision"] == "REFUSED (ERC721: caller is not token owner or approved)"
     assert listed.by_id["S5-10"]["expected_check"]["holder_reason"] == "Soulbound Token"      # the holder's refusal stays a call
-    assert row["S5-11"]["expected decision"] == "REFUSED (CREDENTIAL_REVOKED)" and row["CS-12"]["expected decision"] == "REJECTED (new proof: NO PROOF)"
+    assert row["S5-11"]["expected decision"] == "REFUSED (CREDENTIAL_REVOKED)"
+    assert row["CS-12"]["expected decision"] == "REJECTED (tag already seen; new proof: NO PROOF)"
+    assert row["CS-09"]["expected decision"] == "REVOKED"           # its refused verification is a check, not its decision
     # a request that is denied keeps its plain decision: its code has its own column, which holds a code of the table or nothing
     assert (row["S6-03"]["expected decision"], row["S6-03"]["observed decision"], row["S6-03"]["observed deny code"]) == ("DENIED", "DENIED", "OUT-OF-SCOPE")
     from services import access_service
@@ -1480,7 +1522,7 @@ def _preflight_run(tool, listed, folder, monkeypatch, owner, consent_count=0, ba
 def test_preflight_refuses_a_refusals_account_that_is_missing_another_unfunded_or_the_owner(tool, listed, monkeypatch, tmp_path):
     """Decision D20 and package W15: the run does not start without the key of the Refusals account, with the key of
     another address than the one of the scenario list, with the owner of the contracts as that account or as a party,
-    when that account cannot pay its three refused transactions, on contracts that already hold tokens at the first
+    when that account cannot pay its eleven refused transactions, on contracts that already hold tokens at the first
     start, or on another chain than CHAIN_ID names. Nothing is sent: the chain is read through stubs."""
     from eth_account import Account
     from services import identity_service
@@ -1513,11 +1555,15 @@ def test_preflight_refuses_a_refusals_account_that_is_missing_another_unfunded_o
     run = _preflight_run(tool, listed, tmp_path / "g", monkeypatch, owner, consent_count=3, refusals=typed)
     with pytest.raises(tool.Stop, match=r"holds 3 tokens before the first start of the run: the run is made on fresh contracts"):
         tool.preflight(run, signer, 1)
-    # the Refusals account must pay its three refused transactions at stage 1 (REFUSALS_SENT x REFUSAL_GAS x the price)
-    need = tool.REFUSALS_SENT * tool.REFUSAL_GAS * 10 ** 9
+    # the Refusals account must pay its eleven refused transactions at stage 1 (decision D20): three at REFUSAL_GAS and the
+    # eight refused verifications at VERIFY_REFUSAL_GAS, 5,700,000 gas at the price
+    assert tool.REFUSALS_SENT == (300_000,) * 3 + (600_000,) * 8 and sum(tool.REFUSALS_SENT) == 5_700_000
+    assert tool.VERIFY_REFUSAL_GAS == 600_000
+    need = 5_700_000 * 10 ** 9
     run = _preflight_run(tool, listed, tmp_path / "h", monkeypatch, owner, refusals=typed, balances={typed.address: need - 1})
     run.parties.refusals_address = typed.address                      # the key typed is the key of the listed account
-    with pytest.raises(tool.Stop, match=f"The Refusals account {typed.address} holds 0.000900 ETH, below the 0.000900 ETH"):
+    with pytest.raises(tool.Stop, match=re.escape(f"The Refusals account {typed.address} holds 0.005700 ETH, below the 0.005700 ETH "
+                                                  "(5,700,000 gas at this price) that the 11 refused transactions may need.")):
         tool.preflight(run, signer, 1)
     lines, facts = tool.preflight(run, signer, 2)                     # a later stage sends no refused transaction
     assert facts["Refusals account"].startswith(typed.address)
@@ -1525,6 +1571,8 @@ def test_preflight_refuses_a_refusals_account_that_is_missing_another_unfunded_o
     run.parties.refusals_address = typed.address
     lines, facts = tool.preflight(run, signer, 1)
     assert facts["Tokens issued so far"] == 0 and facts["Owner of ConsentSBTv4"].startswith(owner)
+    assert facts["Refusals account"] == (f"{typed.address}, 0.005700 ETH (the 11 refused transactions need at most 5,700,000 "
+                                         "gas = 0.005700 ETH at this price)")
     assert not [line for line in lines if typed.key.hex()[-64:] in line]          # the key is never printed
     # the chain of the endpoint, CHAIN_ID and the chain the signatures are made for must be one chain
     run = _preflight_run(tool, listed, tmp_path / "j", monkeypatch, owner, refusals=typed, chain_id=31337)
@@ -2584,3 +2632,168 @@ def test_dishonest_witness_gives_no_proof_at_the_constraint_its_suite_test_names
         assert (service["index_of_k22"], service["position_j"]) == (0, 1)
     # the evidence names what the prover changed, and holds no value of the witness of the opening
     assert not any(opening["blinding"] in text for opening in dishonest_chain.openings.values())
+
+
+# ---- the refused verifications of the run (decision D20) on the in-memory chain ----------------------------------------------
+
+REFUSALS_KEY_LABEL = "halah final run refused verifications owner"   # the owner key is derived from this label (not a secret)
+
+
+@pytest.fixture()
+def refusals_chain(tool, listed, tmp_path, monkeypatch):
+    """A rehearsal start of the tool on the in-memory chain (no network): the Groth16 verifier generated from the key of
+    zk/build (tests/generated_verifier.py), PoseidonT3, ConsentSBTv4 and ConsentDecisionVerifier wired to that verifier,
+    deployed from a test key, and the tokens of K22, KGR and L2 minted in that order. The Refusals account is a test
+    wallet of the tool, funded on this chain. The run reads the three records as it reads the database of the run
+    (Run.record), and the token of each from the state of this fixture (Run.token_of). Skipped, with the reason,
+    without the decision circuit of zk/build, Node, snarkjs or solc 0.8.24 in zk/node_modules, or eth-tester."""
+    import generated_verifier
+    pytest.importorskip("eth_tester", reason="eth-tester not installed")
+    (tmp_path / "generated_verifier").mkdir()
+    generated = generated_verifier.generate(tmp_path / "generated_verifier")
+    from web3 import Web3, EthereumTesterProvider
+    from blockchain import contract_v4 as v4
+    from services import commitment_service
+    from services.consent_service import create_consent
+    w3 = Web3(EthereumTesterProvider())
+    key = Web3.keccak(text=REFUSALS_KEY_LABEL)
+    w3.eth.send_transaction({"from": w3.eth.accounts[0], "to": w3.eth.account.from_key(key).address, "value": 10 ** 20,
+                             "gas": 21000})
+    deployed = w3.eth.get_transaction_receipt(w3.eth.contract(abi=generated["abi"], bytecode=generated["bytecode"]).constructor()
+                                              .transact({"from": w3.eth.accounts[0], "gas": 6_000_000}))
+    poseidon, _ = v4.deploy_contract(w3, key, "PoseidonT3")
+    token, _ = v4.deploy_contract(w3, key, "ConsentSBTv4", poseidon)
+    verifier, _ = v4.deploy_contract(w3, key, "ConsentDecisionVerifier", deployed.contractAddress, token)
+    owner = v4.ConsentContractV4(w3=w3, address=token, private_key=key)
+    run = tool.Run(str(tmp_path / "run"), listed.about, listed.scenarios, say=lambda line: None, rehearsal=True)
+    run.parties.load()
+    run.v4, run.w3, run.sepolia, run.chain_id = v4, w3, False, w3.eth.chain_id
+    run.network, run.url = f"chain{run.chain_id}", "the application of the test"
+    run.token = v4.ConsentContractV4(w3=w3, address=token, read_only=True)
+    run.verifier = v4.DecisionVerifierContract(w3=w3, address=verifier, read_only=True)
+    run.refusals = run.parties.account("Refusals")
+    run.fund(run.refusals.address)
+    now = datetime.fromtimestamp(w3.eth.get_block("latest")["timestamp"])
+    records, tokens = {}, {}
+    for number, (name, spec_of) in enumerate((("K22", "K22"), ("KGR", "KGR"), ("L2", "L")), start=1):
+        spec = listed.about["consents"][spec_of]
+        guardians, threshold = (([spec["patient"]], 1) if name == "L2" else (run.dids(spec["guardians"]), spec["threshold"]))
+        c = create_consent(spec["patient"], run.did(spec["clinician"]), guardians, spec["scope"], "Treatment",
+                           (now - timedelta(days=1)).isoformat(), (now + timedelta(days=30)).isoformat(), threshold=threshold,
+                           context="AU")
+        commitment_service.commit_consent(c)
+        assert owner.mint_consent("0x" + f"{number:040x}", c.commitment)["token_id"] == number
+        records[c.consent_id], tokens[name] = dataclasses.asdict(c), number
+        run.state["consents"][name] = c.consent_id
+    run.record = lambda consent_id: copy.deepcopy(records.get(consent_id))
+    run.token_of = lambda key: tokens[key]
+    return SimpleNamespace(run=run, w3=w3, key=key, owner=owner, records=records, tokens=tokens,
+                           sender=v4.DecisionVerifierContract(w3=w3, address=verifier, private_key=key))
+
+
+def test_refused_verifications_are_transactions_mined_with_status_0_and_the_reason_they_expect(refusals_chain, tool, monkeypatch):
+    """Decision D20 on the in-memory chain, with ConsentDecisionVerifier wired to the Groth16 verifier generated from the key
+    of zk/build: S7-07 to S7-10, CS-09 and CS-12, run as the run makes them, send each refused verification as a
+    transaction of the Refusals account with the gas limit of a refused verification (600,000). Each is mined with status
+    0 and no log, the reason read again at the block before it equals the reason its scenario expects, and its hash is in
+    chain/refusals.json and chain/receipts, eight transactions in all. The accepted proofs of S7-01 and CS-08 stand in as
+    sent by the owner key, as the application sends them. S7-10 and CS-09 are sent after the revocation root changed;
+    CS-09 builds its proof again while it waits for Layan's revocation by hand, and the proof sent is the last one built
+    before the root changed. Every scenario passes."""
+    c, run = refusals_chain, refusals_chain.run
+    said = []
+    run.say = said.append
+    # S7-01 and CS-08 stand in: the accepted verification of a proof for K22 and for L2, sent by the owner key
+    accepted = c.sender.verify_decision(run.prove(run.consent(run.cid("K22")), scope=["Medication"]))
+    assert accepted["accepted"] is True
+    run.state["kept"]["S7-01_tx"] = accepted["tx_hash"]
+    for sid, function in (("S7-07", "s7_07"), ("S7-08", "s7_08"), ("S7-09", "s7_09")):
+        run.run_part(1, sid, "", function)
+    run.run_part(1, "S7-10", "the kept proof", "s7_10_keep")
+    assert c.owner.revoke(c.tokens["KGR"])["status"] == 1             # the guardian's revocation of S6-02, on chain
+    run.run_part(1, "S7-10", "the kept proof presented", "s7_10_present")
+    reissued = c.sender.verify_decision(run.prove(run.consent(run.cid("L2")), scope=["Observation", "Medication"]))
+    assert reissued["accepted"] is True
+    run.state["kept"]["CS-08_tx"] = reissued["tx_hash"]
+
+    # CS-09: Layan revokes by hand. The application records the revocation at the third look of the tool, and the revoke
+    # reaches the chain at the second; while it waits the tool builds the proof again (every 0 seconds here)
+    l2, retained = run.cid("L2"), {"Observation": {"ciphertext": "ab" * 16, "nonce": "cd" * 12, "key_id": "k"}}
+    run.state["consents"]["L"] = "c-L"                                # L, whose copy CS-07 kept before the transition
+    tool.write_json(run.path("app", "retained", "L.json"), retained)
+    run.sealed_copy = lambda consent_id: dict(retained)
+    run.revocation_evidence = lambda key, kept=None: {"deletion": True, "unintelligibility": True, "link_deleted": True,
+                                                      "retained_blobs_tested": len(kept or {}), "retained_blobs_opened": []}
+    looks = {"armed": False, "count": 0}
+    record = run.record
+
+    def application(consent_id):
+        if consent_id == l2 and looks["armed"]:
+            looks["count"] += 1
+            if looks["count"] == 2:
+                assert c.owner.revoke(c.tokens["L2"])["status"] == 1
+            if looks["count"] >= 3:
+                c.records[l2].update(revoked=True, commitment_opening=None)
+        return record(consent_id)
+    run.record = application
+    run.screens = SimpleNamespace(my_consents=lambda patient, shot=None: looks.update(armed=True))
+    layan, by_hand = run.consent(l2).patient_did, run.parties.by_hand
+    run.parties.by_hand = lambda label: label == layan or by_hand(label)    # Layan signs by hand, as in the run
+    run.revocation_rows = lambda key: ({"result": "SUCCESS", "metadata": {"revocation": "REVOKED", "revoker_role": "Patient"}},
+                                       {"result": "SUCCESS"})
+    monkeypatch.setattr(tool, "REBUILD_EVERY", 0)
+    built, prove = [], run.prove
+
+    def recorded(consent, **request):
+        proof = prove(consent, **request)
+        built.append(proof["publicSignals"])
+        return proof
+    run.prove = recorded
+    run.run_part(3, "CS-09", "", "cs_09")
+    run.prove = prove
+    run.run_part(3, "CS-12", "", "cs_12")
+
+    results = run.state["results"]
+    for sid in ("S7-07", "S7-08", "S7-09", "S7-10", "CS-09", "CS-12"):
+        assert results[sid]["result"] == "PASS", (sid, results[sid].get("message"), results[sid].get("differences"))
+    # the eight refused verifications: status 0, no log, the gas limit of a refused verification, the reason expected
+    expected = {"S7-07": [tool.PROOF_NOT_VALID] * 2, "S7-08": [tool.TAG_SEEN], "S7-09": [tool.TIME_TOO_OLD],
+                "S7-10": [tool.ROOT_NOT_CURRENT], "CS-09": [tool.ROOT_NOT_CURRENT], "CS-12": [tool.TAG_SEEN] * 2}
+    sent = [e for e in run.state["refusals"] if e["function"] == "verifyDecision"]
+    assert [(e["scenario"], e["reason"]) for e in sent] == [(sid, reason) for sid, reasons in expected.items() for reason in reasons]
+    for e in sent:
+        receipt = c.w3.eth.get_transaction_receipt(e["tx_hash"])
+        assert (receipt["status"], len(receipt["logs"]), e["status"]) == (0, 0, 0)
+        assert receipt["from"] == e["from"] == run.refusals.address and e["reason_at_block"] == e["reason"]
+        assert e["gas_limit"] == c.w3.eth.get_transaction(e["tx_hash"])["gas"] == tool.VERIFY_REFUSAL_GAS > receipt["gasUsed"]
+        assert e["tx_hash"] in results[e["scenario"]]["transactions"]
+    with open(run.path("chain", "refusals.json")) as f:
+        written = json.load(f)
+    assert [e["tx_hash"] for e in written] == [e["tx_hash"] for e in sent] and "signed_transaction" not in json.dumps(written)
+    receipts = {r["tx_hash"]: r for r in run.export_chain([])}
+    assert all(receipts[e["tx_hash"]]["status"] == 0 and receipts[e["tx_hash"]]["action"] == "refused verifyDecision" for e in sent)
+    with open(run.path("chain", "receipts.json")) as f:
+        assert {r["tx_hash"] for r in json.load(f)} >= {e["tx_hash"] for e in sent}
+    # what each scenario observed: the reason, the transactions refused and, for S7-07, the tag of the proof left unseen
+    observed = run.state["observed"]
+    assert [observed[s]["transactions_refused"] for s in ("S7-07", "S7-08", "S7-09", "S7-10", "CS-09", "CS-12")] == [2, 1, 1, 1, 1, 2]
+    assert observed["S7-07"]["checks"]["the tag stays unseen"] is True and observed["CS-12"]["new_proof"] == "NO PROOF"
+    with open(run.path("service", "S7-09.json")) as f:
+        back = json.load(f)
+    assert back["tolerance_s"] == run.tolerance() == 300 and int(back["public_signals"][0]) == back["t"]
+    # S7-10 and CS-09 were sent after the root changed, within the tolerance of the verifier less the age of the proof
+    for sid in ("S7-10", "CS-09"):
+        with open(run.path("service", f"{sid}.json")) as f:
+            service = json.load(f)
+        waited = service["wait_for_the_root"] if sid == "S7-10" else service["proof_kept_from_before_sent_after"]["wait_for_the_root"]
+        assert waited["revocation_root_of_the_proof"] != waited["revocation_root_on_chain"]
+        assert waited["tolerance_s"] == 300 and waited["bound_s"] == 300 - waited["age_of_the_proof_s"] >= 0
+    # CS-09: the proof was built three times, the third just before the revoke reached the chain, and none after it; the
+    # proof sent is the last one built, and the hand step gave the tolerance as the limit
+    with open(run.path("service", "CS-09.json")) as f:
+        kept = json.load(f)["proof_kept_from_before_sent_after"]
+    assert kept["proofs_built"] == len(built) == 3 and kept["public_signals"] == [str(s) for s in built[-1]]
+    (cs09,) = [e for e in sent if e["scenario"] == "CS-09"]
+    assert list(cs09["public_signals"].values()) == [str(s) for s in built[-1]]
+    assert any("within 300 seconds of the time t of that proof (the TOLERANCE of the deployed ConsentDecisionVerifier)" in line
+               for line in said) and run.state["hand_steps"][-1]["party"] == layan
