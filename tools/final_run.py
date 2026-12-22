@@ -1545,13 +1545,17 @@ class Run:
 
     def move_time(self, target, why):
         """Bring the time of the chain to `target`. On Sepolia the tool waits. On a chain whose time can be moved
-        (a local test chain) it moves the time, and it never makes that call on Sepolia."""
+        (a local test chain) it moves the time, and it never makes that call on Sepolia. Such a chain moves the time of
+        its next block only (evm_increaseTime mines none), so one block is mined at once (evm_mine): the latest block,
+        whose time the application and the tool read, then carries the moved time."""
         now = self.trusted()["time"]
         if now >= target:
             return
         seconds = int((target - now).total_seconds()) + 2
         if not self.sepolia:
             answer = self.w3.provider.make_request("evm_increaseTime", [seconds])
+            if "error" not in answer:
+                answer = self.w3.provider.make_request("evm_mine", [])
             if "error" not in answer:
                 self.state["time_moves"].append({"at": datetime.now().isoformat(timespec="seconds"), "seconds": seconds, "why": why})
                 self.save()

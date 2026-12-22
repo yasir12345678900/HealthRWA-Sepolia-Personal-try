@@ -560,6 +560,22 @@ def test_stage_two_and_three_wait_for_their_day_on_sepolia_and_say_when(tool, li
     assert run.due_stage() == 3
 
 
+def test_a_local_test_chain_mines_a_block_that_carries_the_moved_time(tool, listed, tmp_path):
+    """A local test chain moves the time of its next block only (evm_increaseTime mines none): move_time mines one block
+    at once (evm_mine), so that the latest block, whose time the application and the tool read, carries the moved time."""
+    run = _run(tool, listed, tmp_path)
+    run.sepolia, asked = False, []
+    run.trusted = lambda: {"time": datetime(2026, 11, 17, 23, 0, 0)}
+
+    def make_request(method, params):
+        asked.append((method, params))
+        return {"jsonrpc": "2.0", "id": 0, "result": None}
+    run.w3 = SimpleNamespace(provider=SimpleNamespace(make_request=make_request))
+    run.move_time(datetime(2026, 11, 18, 0, 5, 0), "the day of majority begins")
+    assert asked == [("evm_increaseTime", [3902]), ("evm_mine", [])]
+    assert [(m["seconds"], m["why"]) for m in run.state["time_moves"]] == [(3902, "the day of majority begins")]
+
+
 # ---- the stores of the run are read, never written --------------------------------------------------------------------------
 
 def test_tool_reads_the_vault_and_the_key_store_of_the_run_and_cannot_write_them(tool, listed, tmp_path):
