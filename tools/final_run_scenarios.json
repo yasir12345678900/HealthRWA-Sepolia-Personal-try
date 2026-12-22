@@ -122,7 +122,7 @@
    "KGR": {
     "created_by": "S6-02",
     "patient": "did:patient:5f01f823-c8e8-9e40-c911-54b7b1ad843a",
-    "clinician": "did:hospital:001",
+    "clinician": "did:hospital:005",
     "guardians": [
      "did:parent:A",
      "did:parent:B"
@@ -135,7 +135,7 @@
     "context": "AU",
     "purpose": "Treatment",
     "window": "now to now + 30 days",
-    "note": "a minor patient: the guardians' credentials carry the date of birth 2012-05-04. Revoked by one guardian alone in S6-02"
+    "note": "a minor patient: the guardians' credentials carry the date of birth 2012-05-04. Revoked by one guardian alone in S6-02. It names did:hospital:005, the second clinician who treats the scenario patient (decision D33, approved run-tool choice 1: an existing consent, no new consent and no new mint): its one granted request in S6-02, in place of a request of did:hospital:001, is the accepted proof of the second clinician, so that the accepted verifications of the run stay eight (decision D22), and its request after the revocation is S6-12"
    },
    "KPRE": {
     "created_by": "S6-07",
@@ -428,7 +428,7 @@
     "claims_of": "did:parent:E"
    },
    "did:hospital:001": {
-    "who": "the clinician that the scenario consents name, all but K35, which names did:hospital:004; it treats the scenario and transition patients",
+    "who": "the clinician that the scenario consents name, all but K35, which names did:hospital:004, and KGR, which names did:hospital:005; it treats the scenario and transition patients",
     "signs_with": "a test wallet of the run tool",
     "claims_of": "did:hospital:001"
    },
@@ -448,7 +448,7 @@
     "claims_of": "did:hospital:004"
    },
    "did:hospital:005": {
-    "who": "the second clinician who treats the scenario patient (decision D33)",
+    "who": "the second clinician who treats the scenario patient (decision D33): KGR names it, and it makes the granted request on KGR (S6-02) and the request after its revocation (S6-12)",
     "signs_with": "a test wallet of the run tool",
     "claims_of": "did:hospital:005"
    },
@@ -1141,10 +1141,10 @@
    "what": "One guardian alone revokes the consent of a minor patient before majority, through the guardian screen.",
    "steps": [
     "CREATE KGR (date of birth 2012-05-04, guardians did:parent:A,did:parent:B, N 2), APPROVE as did:parent:A and as did:parent:B, WAIT_ANCHOR. Screenshot S6-02_01_guardian_anchored.png",
-    "REQUEST on KGR: requester did:hospital:001, scope Observation (GRANTED, so that the consent has a recipient and a sealed copy). Screenshot S6-02_02_clinician_granted.png",
+    "REQUEST on KGR: requester did:hospital:005, the clinician that KGR names, scope Observation (GRANTED, so that the consent has a recipient and a sealed copy). Screenshot S6-02_02_clinician_granted.png",
     "GUARDIAN_REVOKE KGR as did:parent:B. Screenshot S6-02_03_guardian_B_revoked_alone.png"
    ],
-   "expected": "REVOKED by one guardian, with no threshold: REVOKE_CONSENT SUCCESS with revoker_role Guardian and basis 'one guardian before majority', ONCHAIN_REVOKE SUCCESS, the copy deleted and its keys destroyed, did:hospital:001 notified, nothing pending.",
+   "expected": "REVOKED by one guardian, with no threshold: REVOKE_CONSENT SUCCESS with revoker_role Guardian and basis 'one guardian before majority', ONCHAIN_REVOKE SUCCESS, the copy deleted and its keys destroyed, did:hospital:005 notified, nothing pending.",
    "expected_check": {
     "outcome": "REVOKED",
     "revoker_role": "Guardian",
@@ -1156,7 +1156,7 @@
     "screens/S6-02_01_guardian_anchored.png",
     "screens/S6-02_02_clinician_granted.png",
     "screens/S6-02_03_guardian_B_revoked_alone.png",
-    "ledger: STATE_CHECK (transition to REVOKED, VALID), ONCHAIN_REVOKE, WITHDRAWAL_NOTIFICATION, REVOKE_CONSENT SUCCESS",
+    "ledger: DATA_ACCESS GRANTED of did:hospital:005, STATE_CHECK (transition to REVOKED, VALID), ONCHAIN_REVOKE, WITHDRAWAL_NOTIFICATION to did:hospital:005, REVOKE_CONSENT SUCCESS",
     "receipt: mint of KGR, verification of the proof, revoke of KGR",
     "test: tests/test_revocation_release.py::test_one_guardian_alone_revokes_before_majority"
    ],
@@ -1501,7 +1501,7 @@
    "stage": 1,
    "what": "A revoked consent: the named clinician asks again after the guardian's revocation.",
    "steps": [
-    "REQUEST on KGR: requester did:hospital:001, context AU, purpose Treatment, scope Observation. Screenshots S6-12_01_clinician_revoked_before_request.png, S6-12_02_clinician_denied_revoked.png"
+    "REQUEST on KGR: requester did:hospital:005, the clinician that KGR names, context AU, purpose Treatment, scope Observation. Screenshots S6-12_01_clinician_revoked_before_request.png, S6-12_02_clinician_denied_revoked.png"
    ],
    "expected": "DENIED with REVOKED. Failed check VL only (VA passes, because it counts the approvals), state REVOKED.",
    "expected_check": {
@@ -1515,7 +1515,7 @@
    "evidence": [
     "screens/S6-12_01_clinician_revoked_before_request.png",
     "screens/S6-12_02_clinician_denied_revoked.png",
-    "ledger: STATE_CHECK (result REVOKED), DATA_ACCESS DENIED (deny_code REVOKED, decision_matrix VA true and VL false)"
+    "ledger: STATE_CHECK (result REVOKED), DATA_ACCESS DENIED of did:hospital:005 (deny_code REVOKED, decision_matrix VA true and VL false)"
    ],
    "runs_in": [
     "browser"

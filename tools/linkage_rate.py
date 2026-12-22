@@ -4,9 +4,9 @@ Table 7.2; Chapter 6, point 12, the transition at majority). Read only: no chain
     python3 tools/linkage_rate.py <evidence folder>                  writes <evidence folder>/linkage_rate.json
     python3 tools/linkage_rate.py <evidence folder> --out <file>     writes the result to <file>
 
-It reads two files of the evidence folder, as tools/final_run.py writes them at the closing: chain/events.json (the
-decoded events of every transaction of the run, with their blocks) and ledger/audit_ledger.json (every row of the audit
-ledger of the run). Nothing else is read.
+It reads two files of the evidence folder, as tools/final_run.py writes them at the closing, which runs this measurement
+after the export of the chain: chain/events.json (the decoded events of every transaction of the run, with their blocks)
+and ledger/audit_ledger.json (every row of the audit ledger of the run). Nothing else is read.
 
 The observer holds the chain only: the ConsentIssued(tokenId) and ConsentRevoked(tokenId) events of ConsentSBTv4 and
 the ConsentVerified events of ConsentDecisionVerifier, in the order of the chain. Events of one block keep the order of
@@ -23,15 +23,25 @@ Task 1, a proof matched to its token. For each accepted proof (a ConsentVerified
     mean over the same proofs of 1 / (size of the anonymity set), the rate of a guess drawn at random from the set.
   A proof without a ground truth is listed and left out of both figures.
 
+Task 2, two proofs linked to one clinician (decision D33). The pairs are every unordered pair of the accepted proofs that
+have a ground truth, with no sampling:
+  - the ground truth of a proof is the actor_did of the DATA_ACCESS row whose proof_reference.tx_hash is the transaction
+    of the proof, and the two proofs of a pair are of one clinician when the two are the same;
+  - the observer says 'same clinician' when task 1 guessed the same token for both proofs (a consent names one
+    clinician), else 'different';
+  - the rate is the number of pairs the observer judged right over the pairs, and the chance level is 0.5, the rate of
+    a random guess of 'same clinician' or 'different'. Beside them stand the share of the pairs that are of one
+    clinician and the number of clinicians of those proofs.
+  A proof without a ground truth (no such row, or a row without actor_did) is listed and is in no pair.
+
 The transition at majority (Chapter 6, point 12). The observer pairs a mint with a revoke when the revoke is the next
 event it sees after the mint and names another token: it takes the two tokens for one patient who came of age. The
 ground truth is the CAPACITY_TRANSITION rows with the result SUCCESS: the token of the successor consent (minted) and
 the token of the predecessor consent (revoked). Each transition is reported with the blocks of its mint and its revoke,
 and each pair the observer made with whether it is a transition.
-
-The second task of Section 7.6.4 (two proofs linked to one clinician) is not measured here.
 """
 import argparse
+import itertools
 import json
 import os
 import sys
@@ -173,6 +183,48 @@ def guess_one(event, anonymity_set, proofs, tokens, minted_at, mints):
 
 
 # ---------------------------------------------------------------------------------------------------------
+# Task 2: two proofs linked to one clinician
+# ---------------------------------------------------------------------------------------------------------
+SAME, DIFFERENT = "same clinician", "different"
+CHANCE_LEVEL = 0.5          # a random guess of SAME or DIFFERENT for a pair
+
+
+def link_proofs(ledger, task_1):
+    """Every unordered pair of the accepted proofs that have a ground truth (the actor_did of their DATA_ACCESS rows),
+    with no sampling, in the order of the chain: the observer's answer (SAME when task 1 guessed the same token for both)
+    against the ground truth, with the rate, the chance level, the share of the pairs of one clinician and the number of
+    clinicians. `task_1` is the result of match_proofs, whose guesses the observer takes."""
+    proofs = consents_of_proofs(ledger)
+    judged, without = [], []
+    for proof in task_1["per_proof"]:
+        actor = (proofs.get(proof["tx_hash"]) or {}).get("actor_did")
+        if actor:
+            judged.append((proof, actor))
+        else:
+            without.append(proof["tx_hash"])
+    pairs = []
+    for (first, first_actor), (second, second_actor) in itertools.combinations(judged, 2):
+        observer = SAME if first["guess"] is not None and first["guess"] == second["guess"] else DIFFERENT
+        truth = SAME if first_actor == second_actor else DIFFERENT
+        pairs.append({"first": first["tx_hash"], "second": second["tx_hash"], "guesses": [first["guess"], second["guess"]],
+                      "observer": observer, "truth": truth, "correct": observer == truth})
+    correct = sum(1 for p in pairs if p["correct"])
+    same = sum(1 for p in pairs if p["truth"] == SAME)
+    return {
+        "proofs": len(judged),
+        "without_ground_truth": without,
+        "clinicians": len({actor for _, actor in judged}),
+        "pairs": len(pairs),
+        "correct": correct,
+        "rate": correct / len(pairs) if pairs else None,
+        "chance_level": CHANCE_LEVEL,
+        "same_clinician_pairs": same,
+        "share_of_same_clinician_pairs": same / len(pairs) if pairs else None,
+        "per_pair": pairs,
+    }
+
+
+# ---------------------------------------------------------------------------------------------------------
 # The transition at majority: a mint and a revoke paired
 # ---------------------------------------------------------------------------------------------------------
 def pair_transitions(events, ledger):
@@ -219,8 +271,9 @@ def pair_transitions(events, ledger):
 # The measurement and the command
 # ---------------------------------------------------------------------------------------------------------
 def measure(folder):
-    """Both measurements on the evidence folder of one run."""
+    """The two tasks and the transition at majority, measured on the evidence folder of one run."""
     events, ledger = read_json(folder, EVENTS), read_json(folder, LEDGER)
+    task_1 = match_proofs(events, ledger)
     return {
         "measured_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "inputs": {"events": EVENTS.replace(os.sep, "/"), "events_read": len(events),
@@ -229,7 +282,12 @@ def measure(folder):
                     "chain; the ledger gives the ground truth only",
         "task_1": dict(rule="for each accepted proof, guess the token issued last among the tokens issued before the "
                             "proof and not revoked before it; the chance level is the mean of 1 / (size of that set)",
-                       **match_proofs(events, ledger)),
+                       **task_1),
+        "task_2": dict(rule="for every unordered pair of the accepted proofs that have a ground truth (the actor_did of "
+                            "their DATA_ACCESS rows), with no sampling, say 'same clinician' when task 1 guessed the same "
+                            "token for both (a consent names one clinician), else 'different'; the chance level is 0.5, a "
+                            "random guess",
+                       **link_proofs(ledger, task_1)),
         "transition": dict(rule="pair a mint with a revoke when the revoke is the next event after the mint and names "
                                 "another token",
                            **pair_transitions(events, ledger)),
@@ -237,12 +295,18 @@ def measure(folder):
 
 
 def summary_lines(result):
-    one, pairs = result["task_1"], result["transition"]
+    one, two, pairs = result["task_1"], result["task_2"], result["transition"]
     lines = [f"Task 1: {one['correct']} of {one['with_ground_truth']} proofs matched to their token"
              + (f" (rate {one['rate']:.4f}), chance level {one['chance_level']:.4f}"
                 f" (anonymity sets {', '.join(str(n) for n in one['anonymity_set_sizes'])})." if one["with_ground_truth"] else ".")]
     if one["without_ground_truth"]:
         lines.append(f"  {len(one['without_ground_truth'])} accepted proof(s) without a ground truth in the ledger, left out.")
+    lines.append(f"Task 2: {two['correct']} of {two['pairs']} pairs of proofs judged right"
+                 + (f" (rate {two['rate']:.4f}), chance level {two['chance_level']}; {two['same_clinician_pairs']} of "
+                    f"{two['pairs']} pairs of one clinician (share {two['share_of_same_clinician_pairs']:.4f}), "
+                    f"{two['clinicians']} clinician(s) in all." if two["pairs"] else f", {two['clinicians']} clinician(s) in all."))
+    if two["without_ground_truth"]:
+        lines.append(f"  {len(two['without_ground_truth'])} accepted proof(s) without an actor_did in the ledger, in no pair.")
     apart = [str(t["blocks_apart"]) for t in pairs["per_transition"] if t["blocks_apart"] is not None]
     lines.append(f"Transition at majority: {pairs['paired']} of {pairs['transitions']} transitions paired by the observer"
                  + (f" (blocks from the mint to the revoke: {', '.join(apart)})" if apart else "")

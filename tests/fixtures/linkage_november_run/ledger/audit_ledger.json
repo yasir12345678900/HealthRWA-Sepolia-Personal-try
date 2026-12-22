@@ -79,6 +79,7 @@
   "action": "DATA_ACCESS",
   "timestamp": "2026-11-18T01:07:48.985146",
   "consent_id": "61dec297-e223-4a29-86e2-25e7aa578ba0",
+  "actor_did": "did:hospital:001",
   "metadata": {
    "proof_reference": {
     "tx_hash": "0x2570a0a3fb636687ddd1d2da1fb0098a7e09d6af5627a6e5a00d7fef7f1bc4c6"
@@ -117,6 +118,7 @@
   "action": "DATA_ACCESS",
   "timestamp": "2026-11-18T01:10:01.241757",
   "consent_id": "eaf82b72-6881-44bb-ba3d-06a239dbbec7",
+  "actor_did": "did:hospital:001",
   "metadata": {
    "proof_reference": {
     "tx_hash": "0xdcdc1e65fce1e5863d1ff27134a21674ad28fe804cb4f58ea9e78aa4a8a7c5d6"
@@ -139,6 +141,7 @@
   "action": "DATA_ACCESS",
   "timestamp": "2026-11-18T01:10:36.717382",
   "consent_id": "eaf82b72-6881-44bb-ba3d-06a239dbbec7",
+  "actor_did": "did:hospital:001",
   "metadata": {
    "proof_reference": {
     "tx_hash": "0x4ec7f2935ea88eb83cf8bba7f6210b4c31c559616a28eaa088261c44d89bdc95"
@@ -177,6 +180,7 @@
   "action": "DATA_ACCESS",
   "timestamp": "2026-11-18T01:14:50.743829",
   "consent_id": "6e33841f-8084-4956-94a0-865aad33e839",
+  "actor_did": "did:hospital:001",
   "metadata": {
    "proof_reference": {
     "tx_hash": "0x49418cc3dec8a7eb42c1459b6f516bbbdd6a6594dcbf5bcb1d88fce1af110948"
@@ -233,6 +237,7 @@
   "action": "DATA_ACCESS",
   "timestamp": "2026-11-18T01:17:37.604358",
   "consent_id": "375ee1ba-21c6-4713-805c-4112cb36324e",
+  "actor_did": "did:hospital:001",
   "metadata": {
    "proof_reference": {
     "tx_hash": "0xb3582ab15d41f0365a87c56bc3088daabec68acfe23fa37e3f6c8527be0c4dc6"
@@ -271,6 +276,7 @@
   "action": "DATA_ACCESS",
   "timestamp": "2026-11-18T01:19:01.196605",
   "consent_id": "a242490e-af4b-4e00-a5e4-479f140b22d3",
+  "actor_did": "did:hospital:001",
   "metadata": {
    "proof_reference": {
     "tx_hash": "0xce041bc3bc4a821d9d916c16dfaedd28c9139148849f34865410cee85d900d02"
@@ -327,6 +333,7 @@
   "action": "DATA_ACCESS",
   "timestamp": "2026-11-18T01:23:14.019779",
   "consent_id": "bcddbae6-774f-4d2b-8839-3b1441dab2ae",
+  "actor_did": "did:hospital:001",
   "metadata": {
    "proof_reference": {
     "tx_hash": "0x4312359cf1e4bc5bc0a2c342afb6d4b82430515f13e76679519428a8c1e70fee"
@@ -427,6 +434,7 @@
   "action": "DATA_ACCESS",
   "timestamp": "2026-11-20T01:12:36.896276",
   "consent_id": "d9927e22-d68f-4ee3-9923-482e53ff1010",
+  "actor_did": "did:hospital:001",
   "metadata": {
    "proof_reference": {
     "tx_hash": "0x72aac1bf3c9f510d2d32db34844e42b27905a3d77eac60c80509aadba8973e7f"

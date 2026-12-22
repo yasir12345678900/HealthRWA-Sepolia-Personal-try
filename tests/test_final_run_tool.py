@@ -1071,7 +1071,8 @@ def test_closing_makes_the_verification_again_when_the_ledger_has_grown_since_th
             return 0, text
         run.verify_poc = verify_poc
         run.export_chain = lambda ledger: []
-        run.check_mints = run.measure_submit_confirmation = run.measure_gas = lambda *a: None   # no chain in this test
+        # no chain in this test, nor its events, which the linkage reads
+        run.check_mints = run.measure_submit_confirmation = run.measure_linkage = run.measure_gas = lambda *a: None
         run.export_request_path = lambda ledger: None                 # nor its events
         run.write_readme = lambda *a, **kw: None
         return run
@@ -1112,7 +1113,8 @@ def _closing(tool, listed, folder, rows, suite="467 passed, 4 skipped, 7 warning
                                     screenshot=lambda **kw: None)
     run.verify_poc = lambda: (0, "RESULT: ALL CHECKS PASSED\n")
     run.export_chain = lambda ledger: []
-    run.check_mints = run.measure_submit_confirmation = run.measure_gas = lambda *a: None   # no chain in these tests
+    # no chain in these tests, nor its events, which the linkage reads
+    run.check_mints = run.measure_submit_confirmation = run.measure_linkage = run.measure_gas = lambda *a: None
     run.export_request_path = lambda ledger: None                     # nor its events
     run.run_tests = lambda: (suite, {})
     run.chain_id, run.sepolia = 5, False
@@ -1183,6 +1185,61 @@ def test_closing_fails_the_run_when_a_decision_was_not_taken_at_the_block_timest
     counts = dict(run.close(), **{"FAIL": 0, "ERROR": 0})
     assert run.state["time_sources"] == {"rows": 5, "other": []} and tool.end_of_run(run, counts, 58, closing=True, say=said.append) == 0
     assert "Time source of the decisions: the 5 STATE_CHECK and DATA_ACCESS rows of the ledger name the block timestamp." in open(tmp_path / "README.md").read()
+
+
+def test_closing_writes_the_linkage_of_the_run_and_its_rates_are_no_pass_or_fail(tool, listed, tmp_path):
+    """Decisions D2 and D33: the closing runs tools/linkage_rate.py on the evidence after export_chain and writes
+    linkage_rate.json. Its check 'linkage measured' passes when the file is written, whatever the rates (the chapter
+    reports the linkage scenario as failed), and fails when it cannot be written. Two tokens, a proof on each by another
+    clinician: task 1 matches the second only (the guess is token 2 for both), and task 2 judges its one pair wrong (the
+    same guess, two clinicians)."""
+    granted = lambda event_id, consent_id, actor, tx: {
+        "event_id": event_id, "consent_id": consent_id, "action": "DATA_ACCESS", "result": "GRANTED", "actor_did": actor,
+        "timestamp": "2026-11-17T10:00:00", "metadata": {"time_source": "block-timestamp", "proof_reference": {"tx_hash": tx}}}
+    mint = lambda event_id, consent_id, tx, token: {"event_id": event_id, "consent_id": consent_id, "action": "ONCHAIN_MINT",
+                                                    "result": "SUCCESS", "tx_hash": tx, "timestamp": "2026-11-17T10:00:00",
+                                                    "metadata": {"token_id": token}}
+    rows = [_decision("e1", "STATE_CHECK", "block-timestamp"), mint("m1", "c-1", "0xm1", 1), mint("m2", "c-2", "0xm2", 2),
+            granted("a1", "c-1", "did:key:zFirst", "0xv1"), granted("a2", "c-2", "did:key:zSecond", "0xv2")]
+    events = [{"tx_hash": "0xm1", "block_number": 10, "event": "ConsentIssued", "arguments": {"tokenId": "1"}},
+              {"tx_hash": "0xm2", "block_number": 11, "event": "ConsentIssued", "arguments": {"tokenId": "2"}},
+              {"tx_hash": "0xv1", "block_number": 12, "event": "ConsentVerified", "arguments": {"result": True}},
+              {"tx_hash": "0xv2", "block_number": 13, "event": "ConsentVerified", "arguments": {"result": True}}]
+
+    def closing(folder, written):
+        run = _closing(tool, listed, folder, rows)
+        del run.measure_linkage                                       # the closing's own step, on the files of the folder
+
+        def export_chain(ledger):                                     # stands for the export: it writes the events only
+            if written:
+                with open(run.path("chain", "events.json"), "w", encoding="utf-8") as f:
+                    json.dump(events, f)
+            return []
+        run.export_chain = export_chain
+        counts = dict(run.close(), **{"FAIL": 0, "ERROR": 0})
+        said = []
+        return run, tool.end_of_run(run, counts, 58, closing=True, say=said.append), said
+
+    run, code, said = closing(tmp_path / "run", True)
+    with open(tmp_path / "run" / "linkage_rate.json", encoding="utf-8") as f:
+        linkage = json.load(f)
+    one, two = linkage["task_1"], linkage["task_2"]
+    assert (one["correct"], one["with_ground_truth"], one["rate"], one["chance_level"]) == (1, 2, 0.5, 0.5)
+    assert (two["pairs"], two["correct"], two["rate"], two["chance_level"], two["clinicians"]) == (1, 0, 0.0, 0.5, 2)
+    assert two["share_of_same_clinician_pairs"] == 0.0
+    check = run.state["closing_checks"]["linkage measured"]
+    assert check["passed"] is True and check["detail"].startswith("linkage_rate.json written. Task 1: 1 of 2 proofs")
+    assert "Task 2: 0 of 1 pairs of proofs judged right (rate 0.0000), chance level 0.5" in check["detail"]
+    assert code == 0 and not any(line.startswith("FAILED") for line in said)      # a rate of 0 does not fail the run
+    readme = (tmp_path / "run" / "README.md").read_text()
+    assert "Check of the closing, linkage measured: passed (linkage_rate.json written. " in readme
+    assert "| linkage_rate.json | the linkage scenario of Section 7.6.4, measured at the closing by tools/linkage_rate.py" in readme
+    # without the events of the chain the file is not written: the check fails, and so does the run
+    run, code, said = closing(tmp_path / "unwritten", False)
+    check = run.state["closing_checks"]["linkage measured"]
+    assert check["passed"] is False and check["detail"].startswith("linkage_rate.json not written: chain/events.json")
+    assert code == 1 and any(line.startswith("FAILED: linkage measured: linkage_rate.json not written") for line in said)
+    assert not (tmp_path / "unwritten" / "linkage_rate.json").exists()
 
 
 # ---- the machine and the build -------------------------------------------------------------------------------------------
@@ -2381,6 +2438,82 @@ def test_s6_06_and_s6_18_are_requests_of_the_us_clinician_on_k35_and_declare_no_
     assert run.state["results"]["S6-18"]["result"] == "FAIL"
     assert run.state["results"]["S6-18"]["differences"] == [
         "deny_codes: observed ['CONTEXT-MISMATCH', 'PURPOSE-MISMATCH'], expected ['CONTEXT-MISMATCH']"]
+
+
+def test_kgr_names_the_second_clinician_and_the_run_keeps_eight_accepted_verifications(tool, listed):
+    """Decision D33 with approved run-tool choice 1: KGR, an existing consent, names did:hospital:005, a test wallet whose
+    credential names the scenario patient as treated, which makes the one granted request on KGR (S6-02) and the request
+    after its revocation (S6-12). The run keeps eleven mints, five revokes and eight accepted verifications (decision D22),
+    and the gas the signer must hold covers them at the figures the comment of ESTIMATED_GAS names, with its margin."""
+    kgr = listed.about["consents"]["KGR"]
+    assert tool.SECOND_CLINICIAN == kgr["clinician"] == "did:hospital:005"
+    assert kgr["patient"] == "did:patient:5f01f823-c8e8-9e40-c911-54b7b1ad843a"
+    party = listed.about["identities"]["did:hospital:005"]
+    assert (party["signs_with"], party["claims_of"]) == (tool.TEST_WALLET, "did:hospital:005")
+    from tools import issue_demo_credentials as idc
+    assert ("did:hospital:005", "Hospital 005", "AU", [idc.SCENARIOS]) in idc.DOCTORS and idc.SCENARIOS == kgr["patient"]
+    assert "REQUEST on KGR: requester did:hospital:005" in listed.by_id["S6-02"]["steps"][1]
+    assert "did:hospital:005 notified" in listed.by_id["S6-02"]["expected"]
+    assert listed.by_id["S6-12"]["steps"][0].startswith("REQUEST on KGR: requester did:hospital:005")
+    assert "did:hospital:001" not in json.dumps([listed.by_id["S6-02"], listed.by_id["S6-12"]])
+    sent = listed.about["transactions_of_the_run"]
+    assert (len(sent["mints"]), len(sent["revokes"]), len(sent["accepted_verifications"])) == (11, 5, 8)
+    assert sent["accepted_verifications"].count("S6-02") == 1 and "KGR" in sent["mints"] and "KGR" in sent["revokes"]
+    # the largest mint, revoke and verification of the November run on Sepolia, a margin of one fifth, up to the million
+    need = (11 * 1_283_238 + 5 * 2_314_701 + 8 * 379_678) * 6 / 5
+    assert need == 34_471_856.4 and tool.ESTIMATED_GAS == 35_000_000
+
+
+def test_s6_02_and_s6_12_are_requests_of_did_hospital_005_and_their_checks_name_it(tool, listed, tmp_path):
+    """S6-02 makes its granted request on KGR as did:hospital:005 and checks that the guardian's revocation notifies it;
+    S6-12 asks again as did:hospital:005 and is refused with REVOKED. A revocation that notifies did:hospital:001 fails the
+    check of S6-02."""
+    def attempt(folder, notify):
+        rows, revoked = [], {}
+        run = _continued(tool, listed, folder, rows)
+        run.record = lambda consent_id: {"revoked": revoked.get(consent_id, False)}
+
+        def guardian_revoke(consent_id, guardian, shot=None):         # the guardian's revocation, as the application records it
+            run.screens.row(consent_id, "ONCHAIN_REVOKE", "SUCCESS", actor="Blockchain", tx="0x" + "cc" * 32, block=12)
+            run.screens.row(consent_id, "REVOKE_CONSENT", "SUCCESS", actor=guardian, revocation="REVOKED", revoker_role="Guardian",
+                            complete=True, basis="one guardian before majority", recipients=[run.did(notify)],
+                            shredded={"shredded": True})
+            revoked[consent_id] = True
+            run.screens.shot(shot)
+        run.screens.guardian_revoke = guardian_revoke
+        run.screens.anchored = lambda consent_id, shot=None: run.screens.shot(shot)   # the Guardian screen after the mint
+        run.run_part(1, "S6-02", "creation, issue and the granted request", "s6_02_issue")
+        run.run_part(1, "S6-02", "the guardian's revocation", "s6_02_revoke")
+
+        def refused(consent_id, requester, scope, purpose, context, shot_before=None, shot_after=None):
+            run.screens.shot(shot_before)
+            run.screens.row(consent_id, "STATE_CHECK", "REVOKED", actor="System", lifecycle={"operation": "ACCESS"})
+            run.screens.row(consent_id, "DATA_ACCESS", "DENIED", actor=requester, scope=scope, purpose=purpose, deny_code="REVOKED",
+                            failed_checks=["VL"], decision_matrix={"VA": True, "VL": False}, modules_released=[],
+                            time_source="block-timestamp")
+            run.screens.shot(shot_after)
+        run.screens.request = refused
+        run.run_part(1, "S6-12", "", "s6_12")
+        return run, rows
+
+    run, rows = attempt(tmp_path / "run", "did:hospital:005")
+    second = run.did("did:hospital:005")
+    assert second != run.did("did:hospital:001") and second.startswith("did:key:")
+    kgr = run.state["consents"]["KGR"]
+    assert [(e["consent_id"], e["actor_did"], e["result"]) for e in rows if e["action"] == "DATA_ACCESS"] == [
+        (kgr, second, "GRANTED"), (kgr, second, "DENIED")]
+    for sid, checks in (("S6-02", {"the request before the revocation is granted", "the request is made by did:hospital:005",
+                                   "the basis is one guardian before majority", "the recipient did:hospital:005 is notified",
+                                   "the copy is deleted and its keys are destroyed"}),
+                        ("S6-12", {"VA passes and VL fails", "nothing is released", "the request is made by did:hospital:005"})):
+        result = run.state["results"][sid]
+        assert result["result"] == "PASS", result
+        observed = result["observed"]["checks"]
+        assert checks <= set(observed) and all(good is True for good in observed.values())
+    # a revocation whose notice names did:hospital:001 is not the one of S6-02
+    run, rows = attempt(tmp_path / "other", "did:hospital:001")
+    assert run.state["results"]["S6-02"]["result"] == "FAIL"
+    assert run.state["results"]["S6-02"]["differences"] == ["check failed: the recipient did:hospital:005 is notified"]
 
 
 def test_revocation_during_the_request_path_is_judged_at_each_closing_from_the_junit_file_of_its_suite(tool, listed, tmp_path):

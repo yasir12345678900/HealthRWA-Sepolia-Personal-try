@@ -99,16 +99,17 @@ the machine of the times the run measures itself: the request path of each reque
 
 The exit code is 0 when no scenario failed or broke off and, when the start made the closing evidence, the automated
 test suite passed, every decision of the ledger was taken at the block timestamp, every token passed its check at its
-mint, the submit-to-confirmation times and the gas of the run were measured and checked. Otherwise it is 1, and the
-last lines say why.
+mint, the submit-to-confirmation times and the gas of the run were measured and checked, and the linkage was measured
+(linkage_rate.json written; its rates are no pass or fail of the run, decision D2). Otherwise it is 1, and the last
+lines say why.
 
 Stages. Stage 1 runs on the day of the run. Stage 2 needs the midnight after it, because two consents pass to the
 patient's own authority on that day. Stage 3 needs the following day. On Sepolia the tool is started once for each
 stage, with the same folder. On a chain whose time can be moved (a local test chain) the three stages run in one go.
 
 The evidence folder: README.md, preflight, parties.json, setup/, summary/, screens/, ledger/, service/, chain/, links,
-verification/, tests/, timings/, and app/ and private/ (the stores of the run and the keys of the test wallets, which
-are not evidence to publish).
+verification/, tests/, timings/, linkage_rate.json, and app/ and private/ (the stores of the run and the keys of the
+test wallets, which are not evidence to publish).
 """
 import argparse
 import contextlib
@@ -159,8 +160,15 @@ REFUSALS_ENV = "FINAL_RUN_REFUSALS_KEY"
 RUN_SETTINGS = ("FINAL_RUN_OUT", "HALAH_DB_PATH", "HALAH_STATUS_LIST_PATH", "HALAH_VAULT_PATH", "HALAH_KEYSTORE_PATH", "PRIVATE_KEY", "RPC_URL",
                 "CONTRACT_ADDRESS", "CONTRACT_V4_ADDRESS", "VERIFIER_ADDRESS", "POSEIDON_ADDRESS", "GROTH16_VERIFIER_ADDRESS",
                 "CONTRACT_V4_DEPLOY_BLOCK", "CHAIN_ID", "HALAH_CREDENTIALS_PATH", REFUSALS_ENV)
-# Gas of one whole run, rounded up: 11 mints, 5 revocations and 8 verifications at the gas read on a local chain.
-ESTIMATED_GAS = 15_000_000
+# Gas of one whole run, which the signer must hold at the price of the day before stage 1 starts: the 11 mints, 5 revokes
+# and 8 accepted verifications of the scenario list (transactions_of_the_run), each at the largest gas of its kind in the
+# receipts of the November run on Sepolia, not at the gas read on a local chain, which is lower, with a margin of one
+# fifth, rounded up to the million. A mint at 1,283,238 and a revoke at 2,314,701, the largest of the eleven mints and of
+# the five revokes, as Chapter 5, point 15, and Chapter 6, point 17, give them. A verification at 379,678, the largest of
+# the eight verifications of Table 7.6 (379,630 to 379,678), whose transactions tests/fixtures/linkage_november_run/
+# chain/events.json names.
+# (11 x 1,283,238 + 5 x 2,314,701 + 8 x 379,678) x 1.2 = 28,726,547 x 1.2 = 34,471,856.4.
+ESTIMATED_GAS = 35_000_000
 # A refused transaction of the Refusals account is sent with a fixed gas limit, so that no estimate (which the node
 # refuses for a call that reverts) is needed: REFUSAL_GAS for a refused mint, revoke or transfer of ConsentSBTv4, and
 # VERIFY_REFUSAL_GAS for a refused verification, the limit with which the client of the application sends one
@@ -189,6 +197,11 @@ FURTHER_CLINICIAN = "did:hospital:003"       # a further clinician, whose wallet
 # The clinician that K35 names, whose credential is issued for US and names the scenario patient as treated (decision D8,
 # approved run-tool choice): the context of its requests is US (S6-06, S6-18, S6-30)
 US_CLINICIAN = "did:hospital:004"
+# The second clinician who treats the scenario patient, whom KGR names (decision D33, approved run-tool choice 1: an
+# existing consent, no new consent and no new mint). It makes the one granted request on KGR (S6-02) in place of
+# did:hospital:001, so that the accepted proofs of the run come from more than one clinician (task 2 of the linkage
+# scenario, tools/linkage_rate.py) and stay eight (decision D22), and the request after the revocation (S6-12)
+SECOND_CLINICIAN = "did:hospital:005"
 # S6-24, a revocation during the request path, runs in the automated test suite (approved run-tool choice): these two
 # tests, whose results the closing reads from tests/junit.xml
 REVOKED_DURING_THE_REQUEST = (
@@ -807,7 +820,8 @@ def end_of_run(run, counts, total, closing=False, say=print):
         say(time_source_words(sources))
         if failed or sources.get("other"):
             code = 1
-        # the tokens checked at their mints, the submit-to-confirmation times and the gas of the run (closing_check)
+        # the tokens checked at their mints, the submit-to-confirmation times, the linkage written and the gas of the run
+        # (closing_check)
         for name, check in (run.state.get("closing_checks") or {}).items():
             if not check.get("passed"):
                 say(f"FAILED: {name}: {check.get('detail')}")
@@ -2553,9 +2567,11 @@ class Run:
                   checks={"the proof reference names a transaction": bool(got["tx_hash"])})
 
     def s6_02_issue(self):
+        # the one granted request on KGR is made by did:hospital:005, the clinician that KGR names (decision D33)
         self.issue("KGR", shot_anchored="S6-02_01_guardian_anchored")
-        got = self.request("KGR", after="S6-02_02_clinician_granted")
-        self.note(checks={"the request before the revocation is granted": got["outcome"] == "GRANTED"})
+        got = self.request("KGR", requester=SECOND_CLINICIAN, after="S6-02_02_clinician_granted")
+        self.note(checks={"the request before the revocation is granted": got["outcome"] == "GRANTED",
+                          f"the request is made by {SECOND_CLINICIAN}": got["requester"] == self.did(SECOND_CLINICIAN)})
 
     def s6_02_revoke(self):
         if not self.record(self.cid("KGR"))["revoked"]:               # a continued run does not revoke a second time
@@ -2569,7 +2585,7 @@ class Run:
         self.note(outcome=m.get("revocation") if revoke and revoke["result"] == "SUCCESS" else "REFUSED",
                   revoker_role=m.get("revoker_role"), complete=m.get("complete"), onchain_revoke=(onchain or {}).get("result"),
                   checks={"the basis is one guardian before majority": m.get("basis") == "one guardian before majority",
-                          "the recipient is notified": m.get("recipients") == [self.did(CLINICIAN)],
+                          f"the recipient {SECOND_CLINICIAN} is notified": m.get("recipients") == [self.did(SECOND_CLINICIAN)],
                           "the copy is deleted and its keys are destroyed": (m.get("shredded") or {}).get("shredded") is True})
 
     def s6_03(self):
@@ -2673,9 +2689,11 @@ class Run:
         self.denied("KTR", before="S6-11_03_clinician_suspended_before_request", after="S6-11_04_clinician_denied_transition_pending")
 
     def s6_12(self):
-        got = self.denied("KGR", before="S6-12_01_clinician_revoked_before_request", after="S6-12_02_clinician_denied_revoked")
+        got = self.denied("KGR", requester=SECOND_CLINICIAN, before="S6-12_01_clinician_revoked_before_request",
+                          after="S6-12_02_clinician_denied_revoked")
         matrix = self.rows(self.cid("KGR"), "DATA_ACCESS")[-1]["metadata"]["decision_matrix"]
-        self.note(checks={"VA passes and VL fails": matrix["VA"] is True and matrix["VL"] is False, "nothing is released": got["modules_released"] == []})
+        self.note(checks={"VA passes and VL fails": matrix["VA"] is True and matrix["VL"] is False, "nothing is released": got["modules_released"] == [],
+                          f"the request is made by {SECOND_CLINICIAN}": got["requester"] == self.did(SECOND_CLINICIAN)})
 
     def take_over(self, key, shot_before, shot_after):
         """The take-over on the Patient screen. Returns the record of the re-issue and the rows of the transition."""
@@ -3989,7 +4007,7 @@ class Run:
         write_csv(self.path("chain", "request_path.csv"), REQUEST_PATH_COLUMNS, result["rows"] + foot)
         return result
 
-    # ---- the checks of the closing: the tokens at their mints, the times and the gas of the run ------------------------
+    # ---- the checks of the closing: the tokens at their mints, the times, the linkage and the gas of the run -----------
     def closing_check(self, name, passed, detail):
         """One check of the closing that is not a scenario. A check that does not pass fails the run (end_of_run)."""
         self.state.setdefault("closing_checks", {})[name] = {"passed": bool(passed), "detail": detail}
@@ -4035,6 +4053,22 @@ class Run:
                            " ".join(submit_confirmation.summary_lines(result))
                            + (f" The ledger confirms {len(without)} transaction(s) that have no event in chain/events.json."
                               if without else ""))
+        return result
+
+    def measure_linkage(self):
+        """tools/linkage_rate.py over the evidence of the run, after export_chain (decisions D2 and D33): task 1 and task 2
+        of the linkage scenario and the transition at majority, written to linkage_rate.json. The check of the closing is
+        that the file is written. Its rates are no pass or fail of the run: the chapter reports the linkage scenario as
+        failed (decision D2)."""
+        from tools import linkage_rate
+        try:
+            result = linkage_rate.measure(self.out)
+            write_json(self.path(linkage_rate.OUT_NAME), result)
+        except Exception as error:
+            self.closing_check("linkage measured", False, f"{linkage_rate.OUT_NAME} not written: {redact(error)[:200]}")
+            return None
+        self.closing_check("linkage measured", True, f"{linkage_rate.OUT_NAME} written. "
+                           + " ".join(line.strip() for line in linkage_rate.summary_lines(result)))
         return result
 
     def gas_sequence(self):
@@ -4209,7 +4243,8 @@ class Run:
 
     def close(self, with_tests=True):
         """The closing evidence: the auditor's review with the verification tool, the ledger, the receipts, the links,
-        the test suite and S6-24, which is judged from it, the summary and the README of the folder."""
+        the times, the linkage and the gas of the run, the test suite and S6-24, which is judged from it, the summary and
+        the README of the folder."""
         self.say("Closing evidence")
         ledger = self.export_ledger()
         # The auditor's review and the verification cover the ledger as it stands at the closing. When rows were
@@ -4237,6 +4272,7 @@ class Run:
         self.state["closing_checks"] = {}
         self.check_mints(receipts)
         self.measure_submit_confirmation()
+        self.measure_linkage()
         self.measure_gas(receipts)
         self.write_timings_readme()
         line, tests = self.run_tests() if with_tests else ("the test suite was not run", {})
@@ -4355,6 +4391,12 @@ class Run:
                   "| tests/ | the output of the automated test suite of the same build |",
                   "| timings/ | README.md (the commands of Table 5.8 and Table 7.5), submit_confirmation.json, gas_sequence.json, gas_depth.json, gas_of_the_run.json |",
                   "| timings/proof_timing.json | Table 7.5, once tools/measure_proof_timing.py has made it on the keys of setup/zkey.sha256 (timings/README.md) |",
+                  "| linkage_rate.json | the linkage scenario of Section 7.6.4, measured at the closing by tools/linkage_rate.py on "
+                  "chain/events.json and ledger/audit_ledger.json (decisions D2 and D33): task 1, each accepted proof matched to "
+                  "its token (rate and chance level); task 2, every pair of accepted proofs linked to one clinician or not "
+                  "(rate, chance level 0.5, share of the pairs of one clinician and number of clinicians); and the pairing of "
+                  "the mint and the revoke of each transition at majority. Its rates are no pass or fail of the run (decision "
+                  "D2) |",
                   "| setup/ | the key of the run at the first start (decision D17): the record of the ceremony, the verification key and "
                   "halah_decision_setup.txt of zk/build when it names that proving key (preflight.txt says otherwise), and "
                   "zkey.sha256, the sha256 of the proving key. A trial or a run on a local test chain checks no record and has "
