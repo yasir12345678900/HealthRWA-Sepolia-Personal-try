@@ -906,7 +906,7 @@ class _CaseStudy:
         run.state["consents"]["L"] = "c-L"
         run.sealed_copy = lambda consent_id: dict(self.copies.get(consent_id, {}))
         run.key_references = lambda consent_id: dict(self.keys.get(consent_id, {}))
-        run.record = lambda consent_id: {"consent_id": consent_id}
+        run.record = lambda consent_id: {"consent_id": consent_id, "revoked": False}       # as before CS-09 revokes
         run.consent = lambda consent_id: SimpleNamespace(consent_id=consent_id, successor_id=self.successor if consent_id == "c-L" else None)
         keep = run.retain
         run.retain = lambda key: self.retained.append(key) or keep(key)
@@ -2695,7 +2695,7 @@ def test_refused_verifications_are_transactions_mined_with_status_0_and_the_reas
     """Decision D20 on the in-memory chain, with ConsentDecisionVerifier wired to the Groth16 verifier generated from the key
     of zk/build: S7-07 to S7-10, CS-09 and CS-12, run as the run makes them, send each refused verification as a
     transaction of the Refusals account with the gas limit of a refused verification (600,000). Each is mined with status
-    0 and no log, the reason read again at the block before it equals the reason its scenario expects, and its hash is in
+    0 and no log, the reason read again at the block that holds it equals the reason its scenario expects, and its hash is in
     chain/refusals.json and chain/receipts, eight transactions in all. The accepted proofs of S7-01 and CS-08 stand in as
     sent by the owner key, as the application sends them. S7-10 and CS-09 are sent after the revocation root changed;
     CS-09 builds its proof again while it waits for Layan's revocation by hand, and the proof sent is the last one built
@@ -2797,3 +2797,167 @@ def test_refused_verifications_are_transactions_mined_with_status_0_and_the_reas
     assert list(cs09["public_signals"].values()) == [str(s) for s in built[-1]]
     assert any("within 300 seconds of the time t of that proof (the TOLERANCE of the deployed ConsentDecisionVerifier)" in line
                for line in said) and run.state["hand_steps"][-1]["party"] == layan
+    assert not any("without a pause" in line for line in said)
+    # each proof built was kept in the state of the run, without its audit part (requester and nonce of the tag)
+    assert run.state["kept"]["CS-09"]["built"] == 3 and run.state["kept"]["CS-09"]["proof"]["publicSignals"] == built[-1]
+    assert "audit" not in run.state["kept"]["CS-09"]["proof"]
+
+
+def test_refused_verifications_whose_send_broke_off_after_the_node_took_them_are_completed_by_the_next_attempt(
+        refusals_chain, tool, monkeypatch):
+    """Decision D20 on the in-memory chain, an attempt that breaks off after the node took a refused verification and
+    before its receipt was read. S7-07, its second transaction lost: the next attempt builds a proof of its own, reads
+    the receipt of the kept transaction and sends nothing; the reason of each is read again with the data of its own
+    transaction at the block that holds it, and service/S7-07.json takes the tag and the public signals from the entries
+    of the transactions, not from the proof built by that attempt. S7-09 back-dates t by the TOLERANCE that the tool
+    reads (here a value other than the 300 of the contract) plus one second. CS-09: Layan's revocation is made, its
+    refused verification is taken by the node and the answer lost; the next attempt builds no proof, takes the proof
+    kept in the state of the run, reads the receipt of its transaction and passes, the copy and the record of L2 kept
+    before the revocation are not written over, and CS-12 then passes. No transaction is sent twice."""
+    from hexbytes import HexBytes
+    c, run, w3 = refusals_chain, refusals_chain.run, refusals_chain.w3
+    results, account = run.state["results"], run.refusals.address
+    send, call = w3.eth.send_raw_transaction, w3.eth.call
+    lost, calls = {"send": 0}, []                    # the answer of the send counted down to 0 is lost (none at 0)
+
+    def taken_then_lost(raw):                       # the node takes the transaction, and its answer is lost
+        tx_hash = send(raw)
+        if lost["send"]:
+            lost["send"] -= 1
+            if not lost["send"]:
+                raise ConnectionError("the connection was lost")
+        return tx_hash
+
+    def recorded(transaction, block_identifier=None, *args, **kwargs):
+        calls.append((HexBytes(transaction.get("data") or b"").hex(), block_identifier))
+        return call(transaction, block_identifier, *args, **kwargs)
+    monkeypatch.setattr(w3.eth, "send_raw_transaction", taken_then_lost)
+    monkeypatch.setattr(w3.eth, "call", recorded)
+
+    # S7-07: the second of its two transactions is lost after the node took it
+    lost["send"] = 2
+    run.run_part(1, "S7-07", "", "s7_07")
+    assert results["S7-07"]["result"] == tool.ERROR and "ConnectionError" in results["S7-07"]["message"]
+    first, kept = run.state["refusals"]
+    assert first["status"] == 0 and kept["status"] is None and kept["signed_transaction"]
+    assert w3.eth.get_transaction_receipt(kept["tx_hash"])["status"] == 0
+    kept_hash, count = kept["tx_hash"], w3.eth.get_transaction_count(account)
+    built, prove = [], run.prove
+    run.prove = lambda consent, **request: built.append(prove(consent, **request)) or built[-1]
+    run.run_part(1, "S7-07", "", "s7_07")
+    run.prove = prove
+    assert results["S7-07"]["result"] == tool.PASS, (results["S7-07"].get("message"), results["S7-07"].get("differences"))
+    assert [e for e in run.state["refusals"] if e["scenario"] == "S7-07"] == [first, kept]
+    assert kept["tx_hash"] == kept_hash and w3.eth.get_transaction_count(account) == count
+    with open(run.path("service", "S7-07.json")) as f:
+        service = json.load(f)
+    # the proof that the second attempt built has a tag of its own; the evidence holds that of the transactions
+    assert service["public_signals"] == list(kept["public_signals"].values()) != built[-1]["publicSignals"]
+    assert service["tag"] == kept["public_signals"]["tag"] == first["public_signals"]["tag"] != built[-1]["tag"]
+    assert service["tag_seen_afterwards"] is False
+    for e in (first, kept):
+        assert e["status"] == 0 and e["reason_at_block"] == e["reason"] == tool.PROOF_NOT_VALID
+        assert (HexBytes(w3.eth.get_transaction(e["tx_hash"])["input"]).hex(), e["block_number"]) in calls
+
+    # S7-09: the back-dating follows the TOLERANCE that the tool reads from the verifier
+    tolerance = run.tolerance
+    run.tolerance = lambda: 360
+    run.run_part(1, "S7-09", "", "s7_09")
+    run.tolerance = tolerance
+    assert results["S7-09"]["result"] == tool.PASS, (results["S7-09"].get("message"), results["S7-09"].get("differences"))
+    (late,) = [e for e in run.state["refusals"] if e["scenario"] == "S7-09"]
+    with open(run.path("service", "S7-09.json")) as f:
+        back = json.load(f)
+    latest = w3.eth.get_block(late["block_number"] - 1)["timestamp"]         # the latest block when the proof was built
+    assert back["tolerance_s"] == 360 and back["t"] == int(late["public_signals"]["t"]) == latest - 361
+    assert late["reason_at_block"] == late["reason"] == tool.TIME_TOO_OLD
+
+    # CS-08 stands in: the accepted verification of a proof for L2, sent by the owner key
+    reissued = c.sender.verify_decision(run.prove(run.consent(run.cid("L2")), scope=["Observation", "Medication"]))
+    assert reissued["accepted"] is True
+    run.state["kept"]["CS-08_tx"] = reissued["tx_hash"]
+    l2, retained = run.cid("L2"), {"Observation": {"ciphertext": "ab" * 16, "nonce": "cd" * 12, "key_id": "k"}}
+    run.state["consents"]["L"] = "c-L"                                # L, whose copy CS-07 kept before the transition
+    tool.write_json(run.path("app", "retained", "L.json"), retained)
+    run.sealed_copy = lambda consent_id: {} if c.records[l2]["revoked"] else dict(retained)   # the revocation deletes it
+    run.revocation_evidence = lambda key, kept=None: {"deletion": True, "unintelligibility": True, "link_deleted": True,
+                                                      "retained_blobs_tested": len(kept or {}), "retained_blobs_opened": []}
+    run.revocation_rows = lambda key: ({"result": "SUCCESS", "metadata": {"revocation": "REVOKED", "revoker_role": "Patient"}},
+                                       {"result": "SUCCESS"})
+
+    def revoke_on_screen(patient, consent_id, before=None, after=None):  # a test wallet revokes, as in a rehearsal
+        assert c.owner.revoke(c.tokens["L2"])["status"] == 1
+        c.records[l2].update(revoked=True, commitment_opening=None)
+        lost["send"] = 1                                             # the refused verification that follows is lost
+    run.screens = SimpleNamespace(patient_revoke=revoke_on_screen, my_consents=lambda *a, **k: None)
+    run.run_part(3, "CS-09", "", "cs_09")
+    assert results["CS-09"]["result"] == tool.ERROR and "ConnectionError" in results["CS-09"]["message"]
+    (pending,) = [e for e in run.state["refusals"] if e["scenario"] == "CS-09"]
+    assert pending["status"] is None and pending["signed_transaction"]
+    assert w3.eth.get_transaction_receipt(pending["tx_hash"])["status"] == 0
+    pending_hash, count = pending["tx_hash"], w3.eth.get_transaction_count(account)
+    built, prove = [], run.prove
+    run.prove = lambda consent, **request: built.append(request) or prove(consent, **request)
+    run.run_part(3, "CS-09", "", "cs_09")                            # the next start: no proof is built
+    run.prove = prove
+    assert results["CS-09"]["result"] == tool.PASS, (results["CS-09"].get("message"), results["CS-09"].get("differences"))
+    (sent,) = [e for e in run.state["refusals"] if e["scenario"] == "CS-09"]
+    assert sent is pending and sent["tx_hash"] == pending_hash and built == [] and w3.eth.get_transaction_count(account) == count
+    assert sent["status"] == 0 and sent["reason_at_block"] == sent["reason"] == tool.ROOT_NOT_CURRENT
+    assert list(sent["public_signals"].values()) == run.state["kept"]["CS-09"]["proof"]["publicSignals"]
+    # the copy and the record of L2 kept before the revocation were not written over by the second attempt
+    with open(run.path("app", "retained", "L2.json")) as f:
+        assert json.load(f) == retained
+    assert run.kept_record("L2").commitment_opening and run.state["observed"]["CS-09"]["checks"][
+        "copies of both consents were kept from before"] is True
+    # CS-12 follows: the receipt of CS-09 is read, and its own two transactions are sent
+    run.run_part(3, "CS-12", "", "cs_12")
+    assert results["CS-12"]["result"] == tool.PASS, (results["CS-12"].get("message"), results["CS-12"].get("differences"))
+    assert run.state["observed"]["CS-12"]["new_proof"] == "NO PROOF" and w3.eth.get_transaction_count(account) == count + 2
+
+
+def test_the_wait_for_the_revocation_root_reads_until_it_changes_and_sends_nothing_past_its_bound(tool, listed, tmp_path,
+                                                                                                  monkeypatch):
+    """Decision D20, a refused verification sent within the tolerance: root_changed reads the revocation root of the
+    token until it differs from the root of the kept proof, at most the TOLERANCE of the verifier less the age of the
+    proof (the time of the latest block less its t). When the root is still that of the proof by then, nothing is sent
+    and the part fails. A clock of the test stands in for the time of the tool."""
+    run = tool.Run(str(tmp_path / "run"), listed.about, listed.scenarios, say=lambda line: None, rehearsal=True)
+    clock, reads = {"now": 0.0}, []
+    monkeypatch.setattr(tool, "time", SimpleNamespace(time=lambda: clock["now"],
+                                                      sleep=lambda seconds: clock.update(now=clock["now"] + seconds)))
+    run.tolerance, run.trusted = (lambda: 300), (lambda: {"unix": 10_000})
+
+    def chain(*roots):
+        def revocation_root():
+            reads.append(clock["now"])
+            return roots[min(len(reads), len(roots)) - 1]
+        return SimpleNamespace(revocation_root=revocation_root)
+    proof = {"publicSignals": [str(10_000 - 40), "1", "1", "1", "5", "7", "111"]}
+    run.token = chain(111, 111, 111, 222)                             # the root changes at the fourth read
+    assert run.root_changed(proof) == {"revocation_root_of_the_proof": "111", "revocation_root_on_chain": "222",
+                                       "tolerance_s": 300, "age_of_the_proof_s": 40, "bound_s": 260, "waited_s": 3.0}
+    assert reads == [0.0, 1.0, 2.0, 3.0]
+    # the root does not change: it is read for 300 - 290 = 10 seconds, and nothing is sent
+    clock["now"], reads[:] = 0.0, []
+    proof["publicSignals"][0] = str(10_000 - 290)
+    run.token = chain(111)
+    with pytest.raises(RuntimeError, match=re.escape("still the root of the kept proof after 10 s, the TOLERANCE of the "
+                                                     "verifier (300 s) less the age of the proof (290 s): nothing was sent")):
+        run.root_changed(proof)
+    assert len(reads) == 11 and clock["now"] == 10.0
+
+
+def test_a_scenario_of_refused_verifications_is_rejected_only_when_each_was_mined_with_status_0(tool, listed, tmp_path):
+    """Run.rejected: REJECTED and the number refused when every refused verification of a scenario was mined with status
+    0, otherwise the outcome of the first one that was not, which the comparison with REJECTED then fails."""
+    run = tool.Run(str(tmp_path / "run"), listed.about, listed.scenarios, say=lambda line: None, rehearsal=True)
+    refused, pending, accepted, mined = ({"sent": True, "status": 0}, {"sent": True, "status": None}, {"sent": False},
+                                         {"sent": True, "status": 1})
+    assert run.rejected(refused, refused) == ("REJECTED", 2)
+    assert run.rejected(refused, pending) == ("SENT, ITS RECEIPT NOT READ", 1)
+    assert run.rejected(accepted, refused) == ("NOT SENT: THE CALL WAS ACCEPTED", 1)
+    assert run.rejected(mined) == ("ACCEPTED", 0)
+    result, differences = tool.compare(listed.by_id["S7-08"], {"outcome": "SENT, ITS RECEIPT NOT READ",
+                                                               "reason_text": "tag already seen", "transactions_refused": 0})
+    assert result == tool.FAIL and differences

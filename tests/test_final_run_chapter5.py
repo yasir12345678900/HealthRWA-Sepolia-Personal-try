@@ -786,9 +786,9 @@ def test_a_kept_refusal_whose_nonce_was_used_is_dropped_and_signed_again(rehears
     """Decision D20, a state that an earlier build could leave: S5-08 kept a signed transaction that never reached the
     node, and S5-09 was mined with the same nonce. The kept transaction can never be mined. S5-08 run again finds no
     receipt, the nonce used and no block that holds the transaction, records it as dropped with its hash and the cause
-    (no receipt found in DROPPED_WAIT seconds), and signs a new one at the nonce of the account: one mined transaction of
-    status 0 per scenario, distinct nonces, both REFUSED. An error of a send that is not the node saying it holds the
-    transaction stops the attempt, also on a later one."""
+    (no receipt found in DROPPED_WAIT seconds), and signs a new one at the nonce of the account, whose record then holds
+    the values of the call signed then: one mined transaction of status 0 per scenario, distinct nonces, both REFUSED. An
+    error of a send that is not the node saying it holds the transaction stops the attempt, also on a later one."""
     r, run, w3 = rehearsal, rehearsal.run, rehearsal.chain.w3
     monkeypatch.setattr(r.tool, "DROPPED_WAIT", 1)
     account, written = run.refusals, rehearsal.out / "chain" / "refusals.json"
@@ -800,10 +800,11 @@ def test_a_kept_refusal_whose_nonce_was_used_is_dropped_and_signed_again(rehears
     monkeypatch.setattr(w3.eth, "send_raw_transaction", lost)
     run.current = "S5-08"
     with pytest.raises(ConnectionError):
-        run.refused("mintConsent by the Refusals account", mint)
+        run.refused("mintConsent by the Refusals account", mint, public_signals={"t": "1"})
     (pending,) = run.state["refusals"]
     with pytest.raises(ConnectionError):                               # a later attempt: the same error is not accepted
-        run.refused("mintConsent by the Refusals account", mint)
+        run.refused("mintConsent by the Refusals account", mint, public_signals={"t": "2"})
+    assert pending["public_signals"] == {"t": "1"}
     assert run.state["refusals"] == [pending] and pending["status"] is None and pending["signed_transaction"]
     monkeypatch.setattr(w3.eth, "send_raw_transaction", send)
     # the other refusal mined at the same nonce, as before the check of sign_refusal: its record is put aside for it
@@ -816,7 +817,8 @@ def test_a_kept_refusal_whose_nonce_was_used_is_dropped_and_signed_again(rehears
     assert "signed_transaction" not in written.read_text() and [e["status"] for e in _json(written)] == [None, 0]
     # S5-08 again: no receipt and the nonce used, so it is dropped and a new one is signed, once
     run.current = "S5-08"
-    one = run.refused("mintConsent by the Refusals account", mint)
+    one = run.refused("mintConsent by the Refusals account", mint, public_signals={"t": "3"})
+    assert one["public_signals"] == {"t": "3"}                        # the values of the call that was signed again
     assert one is pending and one["dropped_tx_hash"] == lost_hash and one["dropped_because"] == (
         f"the nonce {first} of the account is used, the node names no block that holds the transaction, and no receipt found in 1 s")
     assert one["tx_hash"] != lost_hash and (one["nonce"], one["status"], run.refusal_outcome(one)) == (first + 1, 0, "REFUSED")
@@ -824,8 +826,10 @@ def test_a_kept_refusal_whose_nonce_was_used_is_dropped_and_signed_again(rehears
     assert [w3.eth.get_transaction_receipt(e["tx_hash"])["status"] for e in (one, two)] == [0, 0]
     with pytest.raises(Exception):
         w3.eth.get_transaction_receipt(lost_hash)                      # the dropped one was never mined
-    again = run.refused("mintConsent by the Refusals account", mint)   # and a further attempt sends nothing
-    assert again is one and w3.eth.get_transaction_count(account.address) == first + 2 and len(run.state["refusals"]) == 2
+    # and a further attempt sends nothing, and its record keeps the values of the transaction it holds
+    again = run.refused("mintConsent by the Refusals account", mint, public_signals={"t": "4"})
+    assert again is one and again["public_signals"] == {"t": "3"}
+    assert w3.eth.get_transaction_count(account.address) == first + 2 and len(run.state["refusals"]) == 2
     kept = _json(written)
     assert sorted((e["scenario"], e["status"], e["nonce"]) for e in kept) == [("S5-08", 0, first + 1), ("S5-09", 0, first)]
     assert "signed_transaction" not in written.read_text()
