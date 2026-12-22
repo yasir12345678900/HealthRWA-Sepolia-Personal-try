@@ -1,7 +1,9 @@
-"""The final-run tool (tools/final_run.py), as far as it runs without a chain and without a browser: the scenario list
-and its order, the comparison of observed with expected, the summary table, the messages when a setting is missing, the
-environment of the child processes, the stores it may only read, and the request path on a copy with a ledger of the
-tool. The run itself needs the application, a chain and a browser, and is made outside the test suite."""
+"""The final-run tool (tools/final_run.py), as far as it runs without the chain of a run and without a browser: the
+scenario list and its order, the comparison of observed with expected, the summary table, the messages when a setting is
+missing, the environment of the child processes, the stores it may only read, and the request path on a copy with a
+ledger of the tool. The three dishonest-witness scenarios of Chapter 7 (S7-11 to S7-13) run alone on the in-memory chain
+(no network) with the circuit of zk/build, and are skipped without it. The run itself needs the application, a chain and
+a browser, and is made outside the test suite."""
 import copy
 import dataclasses
 import json
@@ -40,10 +42,22 @@ def _run(tool, listed, folder):
 def test_scenario_list_is_complete_and_every_deny_code_is_one_of_the_table(tool, listed):
     from services import access_service
     ids = [s["id"] for s in listed.scenarios]
-    assert len(ids) == 66 and len(set(ids)) == 66
+    assert len(ids) == 68 and len(set(ids)) == 68
     counts = {c: sum(1 for s in listed.scenarios if s["class"] == c) for c in ("valid", "negative", "adversarial", "case study")}
-    assert counts == {"valid": 9, "negative": 18, "adversarial": 26, "case study": 13}
-    assert dict(counts, total=66) == listed.about["count"]
+    assert counts == {"valid": 9, "negative": 18, "adversarial": 28, "case study": 13}
+    assert dict(counts, total=68) == listed.about["count"]
+    # the three dishonest-witness scenarios of Chapter 7 (decision D1): no attack number, NO PROOF from the circuit at the
+    # constraint that each test_dishonest_prover_* test of tests/test_zk_decision.py names, which is their evidence
+    dishonest = {"S7-11": ("for_a_revoked_consent_from_a_revocation_path_at_another_position",
+                           ["revocationRoot === live.root;", "consentRoot === issued.root;", "consentRoot === issued.root;"]),
+                 "S7-12": ("for_a_window_altered_under_the_original_commitment", ["consentRoot === issued.root;"]),
+                 "S7-13": ("for_a_tag_that_opens_to_another_requester", ["tag === opened.out;", "consentRoot === issued.root;"])}
+    for sid, (test, refused_at) in dishonest.items():
+        s = listed.by_id[sid]
+        assert (s["chapter"], s["class"], s["attack"], s["deny_code"]) == ("7", "adversarial", None, None)
+        assert s["expected_check"] == {"outcome": "NO PROOF", "circuit_refused": True, "refused_at": refused_at}
+        assert s["evidence"] == [f"service/{sid}.json", f"test: tests/test_zk_decision.py::test_dishonest_prover_gets_no_proof_{test}"]
+    assert "A10" not in json.dumps(listed.scenarios) and "test_circuit_gives_no_proof" not in json.dumps(listed.by_id["S7-11"])
     # the further scenarios of Chapter 6 with an adversary are reported in Section 6.6.2 (decision D24), with no attack
     # number of their own, and all run in stage 1 but S6-24, which the closing judges from the test suite
     added = [listed.by_id[f"S6-{n}"] for n in range(24, 31)]
@@ -122,6 +136,12 @@ def test_every_scenario_has_its_place_in_the_run_and_every_step_a_function(tool,
         max(first.index(s) for s in ("S6-25", "S6-26", "S6-27")) < first.index("S6-20")
     assert first.index("S6-29") > first.index("CS-06") and first.index("S6-30") > first.index("S5-03")
     assert stages["close"] == [("CS-13", "", "cs_13"), ("S6-24", "", "s6_24")]
+    # the three dishonest-witness scenarios follow S7-03, after the revocation of K22 (S6-20) and the expiry of KEXP
+    at = first.index("S7-03")
+    assert first[at:at + 4] == ["S7-03", "S7-11", "S7-12", "S7-13"] and at > max(first.index("S6-20"), first.index("S7-02"))
+    assert [(sid, function) for sid, _, function in stages[1][at + 1:at + 4]] == [("S7-11", "s7_11"), ("S7-12", "s7_12"), ("S7-13", "s7_13")]
+    order = listed.about["run_order"]["stage 1"]
+    assert order[order.index("S7-03"):order.index("S7-03") + 4] == ["S7-03", "S7-11", "S7-12", "S7-13"]
     assert [s for s in listed.about["run_order"]["stage 1"] if s in ("S6-10", "S6-25", "S6-26", "S6-27", "S6-28", "S6-20")] == \
         ["S6-10", "S6-25", "S6-26", "S6-27", "S6-28", "S6-20"]
 
@@ -192,14 +212,14 @@ def test_failed_scenario_does_not_hide_the_others_in_the_run_or_in_the_summary(t
     # the summary holds every scenario of the list: the four that ran, and the others as NOT RUN
     with open(tmp_path / "summary" / "summary.json") as f:
         summary = json.load(f)
-    assert summary["counts"] == {"PASS": 2, "FAIL": 0, "ERROR": 1, "NOT RUN": 63} and len(summary["rows"]) == 66
+    assert summary["counts"] == {"PASS": 2, "FAIL": 0, "ERROR": 1, "NOT RUN": 65} and len(summary["rows"]) == 68
     row = {r["scenario"]: r for r in summary["rows"]}
     assert (row["S6-03"]["expected deny code"], row["S6-03"]["observed deny code"], row["S6-03"]["result"]) == ("OUT-OF-SCOPE", "OUT-OF-SCOPE", "PASS")
     assert row["S6-04"]["result"] == "ERROR" and "the page did not answer" in row["S6-04"]["remark"]
     assert row["S7-01"]["result"] == "NOT RUN" and row["S7-01"]["remark"] == "not reached in this run"
     text = open(tmp_path / "summary" / "summary.md").read()
-    assert "66 scenarios: 2 PASS, 0 FAIL, 1 ERROR, 63 NOT RUN." in text and "| S6-05 | negative |" in text
-    assert open(tmp_path / "summary" / "summary.csv").read().count("\n") == 67
+    assert "68 scenarios: 2 PASS, 0 FAIL, 1 ERROR, 65 NOT RUN." in text and "| S6-05 | negative |" in text
+    assert open(tmp_path / "summary" / "summary.csv").read().count("\n") == 69
     # a second start continues: what passed is not run again, and the failed scenario is tried again
     again = _run(tool, listed, tmp_path)
     again.ledger = lambda: []
@@ -1411,7 +1431,7 @@ def test_summary_names_the_reason_of_a_refusal_in_the_decision_columns(tool, lis
     assert row["S7-01"]["observed decision"] == "" and row["S6-01"]["expected decision"] == "GRANTED"
     # every scenario that expects a reason which is not a deny code shows it
     reasoned = [s["id"] for s in listed.scenarios if any(k in s["expected_check"] for k in ("reason_text", "failed_predicates", "reason", "approval_reason", "new_proof"))]
-    assert len(reasoned) == 20 and all("(" in row[i]["expected decision"] for i in reasoned)
+    assert len(reasoned) == 19 and all("(" in row[i]["expected decision"] for i in reasoned)
     # the refused attestations and the refused revocation of the further scenarios of Chapter 6 (S6-25 to S6-28)
     assert [row[i]["expected decision"] for i in ("S6-25", "S6-26", "S6-27", "S6-28")] == [
         "REJECTED (ATTESTATION-SIGNATURE-INVALID)", "REJECTED (ATTESTATION-SIGNATURE-INVALID)", "REJECTED (ATTESTER-NOT-AUTHORISED)",
@@ -2480,3 +2500,87 @@ def test_us_credential_that_declares_au_is_refused_with_the_context_of_its_crede
         ("DENIED", ["CONTEXT-MISMATCH"], ["VP"], "US")
     (access,) = [e for e in service["rows_in_the_ledger_of_the_tool"] if e["action"] == "DATA_ACCESS"]
     assert access["actor_did"] == run.did("did:hospital:004") and access["metadata"]["context"] == "US"
+
+
+# ---- the dishonest prover of Chapter 7 (S7-11 to S7-13) on the in-memory chain ---------------------------------------------
+
+DISHONEST_KEY_LABEL = "halah final run dishonest prover owner"    # the owner key is derived from this label (not a secret)
+
+
+@pytest.fixture()
+def dishonest_chain(tool, listed, tmp_path):
+    """A rehearsal start of the tool on the in-memory chain (no network): ConsentSBTv4 and its Poseidon contract deployed
+    from a test key, the tokens of K22, K23 and KEXP minted in that order, the record of K22 kept as S6-20 keeps it before
+    the patient's revocation, then K22 revoked on chain and its record left without its opening, as the revocation leaves
+    it. The window of KEXP ended ten minutes before the latest block. The run reads the three records as it reads the
+    database of the run (Run.record). Skipped without the decision circuit of zk/build."""
+    from services import zk_decision_service as zd
+    if not zd.decision_available():
+        pytest.skip("the dishonest-witness scenarios need the decision circuit of zk/build: run zk/build_decision.sh")
+    pytest.importorskip("eth_tester", reason="eth-tester not installed")
+    from web3 import Web3, EthereumTesterProvider
+    from blockchain import contract_v4 as v4
+    from services import commitment_service
+    from services.consent_service import create_consent
+    w3 = Web3(EthereumTesterProvider())
+    key = Web3.keccak(text=DISHONEST_KEY_LABEL)
+    w3.eth.send_transaction({"from": w3.eth.accounts[0], "to": w3.eth.account.from_key(key).address, "value": 10 ** 20,
+                             "gas": 21000})
+    poseidon, _ = v4.deploy_contract(w3, key, "PoseidonT3")
+    address, _ = v4.deploy_contract(w3, key, "ConsentSBTv4", poseidon)
+    owner = v4.ConsentContractV4(w3=w3, address=address, private_key=key)
+    run = tool.Run(str(tmp_path / "run"), listed.about, listed.scenarios, say=lambda line: None, rehearsal=True)
+    run.parties.load()
+    run.w3, run.sepolia, run.token = w3, False, v4.ConsentContractV4(w3=w3, address=address, read_only=True)
+    now = datetime.fromtimestamp(w3.eth.get_block("latest")["timestamp"])
+    records = {}
+    for number, (name, expiry) in enumerate((("K22", now + timedelta(days=30)), ("K23", now + timedelta(days=30)),
+                                             ("KEXP", now - timedelta(minutes=10))), start=1):
+        spec = listed.about["consents"][name]
+        c = create_consent(spec["patient"], run.did(spec["clinician"]), run.dids(spec["guardians"]), spec["scope"], "Treatment",
+                           (now - timedelta(days=1)).isoformat(), expiry.isoformat(), threshold=spec["threshold"], context="AU")
+        commitment_service.commit_consent(c)
+        assert owner.mint_consent("0x" + f"{number:040x}", c.commitment)["token_id"] == number
+        records[c.consent_id] = dataclasses.asdict(c)
+        run.state["consents"][name] = c.consent_id
+    k22 = run.state["consents"]["K22"]
+    tool.write_json(run.path("app", "snapshots", "K22_record_before_revocation.json"), records[k22])
+    openings = {name: records[run.state["consents"][name]]["commitment_opening"] for name in ("K22", "K23", "KEXP")}
+    assert owner.revoke(1)["status"] == 1
+    records[k22].update(revoked=True, commitment_opening=None)
+    run.record = lambda consent_id: copy.deepcopy(records.get(consent_id))
+    return SimpleNamespace(run=run, openings=openings)
+
+
+# the scenario, the predicates that do not hold for the honest witness, and the constraint of zk/halah_decision.circom that
+# refuses each changed witness, as the test_dishonest_prover_* test of tests/test_zk_decision.py names it
+DISHONEST = [("S7-11", ["NOT_REVOKED"], ["revocationRoot === live.root;", "consentRoot === issued.root;", "consentRoot === issued.root;"]),
+             ("S7-12", ["WINDOW"], ["consentRoot === issued.root;"]),
+             ("S7-13", [], ["tag === opened.out;", "consentRoot === issued.root;"])]
+
+
+@pytest.mark.parametrize("sid,failed,refused_at", DISHONEST, ids=[d[0] for d in DISHONEST])
+def test_dishonest_witness_gives_no_proof_at_the_constraint_its_suite_test_names(dishonest_chain, sid, failed, refused_at):
+    """Decision D1: each of S7-11 to S7-13, run alone as the run makes it on the in-memory chain with the circuit of
+    zk/build, gives NO PROOF: the circuit refuses each changed witness on a failed assertion, at the line of
+    zk/halah_decision.circom whose source text is the constraint its suite test names, and the scenario passes."""
+    run = dishonest_chain.run
+    run.run_part(1, sid, "", sid.lower().replace("-", "_"))
+    result, seen = run.state["results"][sid], run.state["observed"][sid]
+    assert result["result"] == "PASS", result
+    assert (seen["outcome"], seen["circuit_refused"], seen["refused_at"]) == ("NO PROOF", True, refused_at)
+    assert seen["checks"] and all(value is True for value in seen["checks"].values())
+    with open(os.path.join(run.out, "service", f"{sid}.json")) as f:
+        text = f.read()
+    service = json.loads(text)
+    assert service["predicates_that_do_not_hold"] == failed and len(service["prover_calls"]) == len(refused_at)
+    with open(os.path.join(ROOT, "zk", "halah_decision.circom")) as f:
+        circuit = f.read().splitlines()
+    for call, constraint in zip(service["prover_calls"], refused_at):
+        assert call["proof_made"] is False and call["circuit_refused"] is True and call["source"] == constraint
+        assert call["circuit_answer"].startswith("PROVE_FAILED") and "Assert Failed" in call["circuit_answer"]
+        assert call["circuit_answer"].endswith(f"line: {call['line']}") and circuit[call["line"] - 1].strip() == constraint
+    if sid == "S7-11":                    # j is the next consent, K23, which is live, as in the suite test
+        assert (service["index_of_k22"], service["position_j"]) == (0, 1)
+    # the evidence names what the prover changed, and holds no value of the witness of the opening
+    assert not any(opening["blinding"] in text for opening in dishonest_chain.openings.values())

@@ -224,6 +224,8 @@ CEREMONY_RECORD = "zk/ceremony/halah_decision_ceremony.json"
 ZKEY = "zk/build/halah_decision.zkey"
 VERIFICATION_KEY = "zk/build/halah_decision_verification_key.json"
 SETUP_RECORD = "zk/build/halah_decision_setup.txt"
+# The source of the decision circuit: a witness that it refuses names the line of its failed constraint (S7-11 to S7-13).
+CIRCUIT_SOURCE = "zk/halah_decision.circom"
 # What the preflight says of the key without the record: the trial of decision D19 (--trial, Sepolia only) and a local
 # test chain.
 TRIAL_WORDS = "trial with the development key: no ceremony record checked; this folder is not the final run"
@@ -3087,13 +3089,123 @@ class Run:
         self.note(outcome="REJECTED" if answer["refused"] else "ACCEPTED", reason_text=answer["reason"],
                   checks={"the root of the proof is not the root on chain": str(proof["publicSignals"][6]) != on_chain})
 
+    # ---- the dishonest prover (Chapter 7, point 7, decision D1) ------------------------------------------------
+    # The server is the prover. In S7-11 to S7-13 it does not give the circuit the witness that assemble_witness
+    # assembles: it changes the circuit inputs itself, as the three test_dishonest_prover_* tests of
+    # tests/test_zk_decision.py change them, and gives them to the prover step of Algorithm 7.2 (run_prover) with no check
+    # before it, so that the circuit alone decides. Each changed witness must give no proof, and the scenario names the
+    # line of zk/halah_decision.circom whose constraint refuses it.
+    def honest_witness(self, consent):
+        """The witness of the honest prover for a request of the clinician that `consent` names, scope Observation, at
+        the time of the latest block: the statement of Algorithm 7.1 over the two roots read from the chain, and the
+        circuit inputs that the first part of Algorithm 7.2 assembles against the two trees of the chain. Returns the
+        circuit inputs, the predicates of the statement that do not hold, and the two trees."""
+        from services import zk_decision_service as zd
+        consent_tree, revocation_tree = self.trees()
+        statement = zd.build_statement(consent, self.token.read_roots, now_ts=self.trusted()["unix"], scope=["Observation"])
+        inputs, predicates = zd.assemble_witness(statement, consent_tree, revocation_tree)
+        return inputs, [name for name in zd.PREDICATES if not predicates[name]], consent_tree, revocation_tree
+
+    def dishonest_prover(self, witness, inputs, depth):
+        """One call of run_prover on circuit inputs that the prover changed (`witness` says how). Returns whether a
+        proof was made, whether the circuit refused the witness (PROVE_FAILED with Assert Failed: a constraint of the
+        circuit failed, not the tooling), the line of the refusal, and the number and the source text of the line of
+        zk/halah_decision.circom that the refusal names."""
+        from services import zk_decision_service as zd
+        answer = {"witness": witness, "proof_made": False, "circuit_refused": False, "circuit_answer": None, "line": None,
+                  "source": None}
+        try:
+            zd.run_prover(inputs, depth)
+            answer["proof_made"] = True
+        except zd.DecisionProofError as error:
+            detail = error.detail or ""
+            answer["circuit_answer"] = detail
+            answer["circuit_refused"] = detail.startswith("PROVE_FAILED") and "Assert Failed" in detail
+            number = detail.rsplit("line:", 1)[1].strip() if "line:" in detail else ""
+            if number.isdigit():
+                with open(os.path.join(REPO, CIRCUIT_SOURCE), encoding="utf-8") as f:
+                    lines = f.read().splitlines()
+                answer["line"] = int(number)
+                answer["source"] = lines[int(number) - 1].strip() if 0 < int(number) <= len(lines) else None
+        return answer
+
+    def dishonest(self, on, failed, calls, checks, **more):
+        """Keep the prover calls of a dishonest-prover scenario as service/<id>.json and note what they gave: NO PROOF
+        when no call made a proof, circuit_refused when the circuit refused every changed witness, and refused_at, the
+        source text of the line that refused each one, in the order of the calls."""
+        self.service({"called": "build_statement and assemble_witness (the honest witness), then run_prover on the witness "
+                      "changed by the prover, with no check before it", "on": on, "predicates_that_do_not_hold": failed,
+                      **more, "prover_calls": calls})
+        self.note(outcome="A PROOF WAS MADE" if any(c["proof_made"] for c in calls) else "NO PROOF",
+                  circuit_refused=all(c["circuit_refused"] for c in calls), refused_at=[c["source"] for c in calls],
+                  checks=checks)
+
     def s7_11(self):
+        """A revoked consent with a non-revocation path at another position j whose leaf is 0: the record of K22 kept by
+        S6-20 from before its revocation, the two trees of the chain after it, and j the first position after K22 whose
+        revocation leaf is 0. The circuit takes the position of the revocation leaf from the same index bits as the
+        position of c in the consent tree: kept at the index of K22, the path of j does not lead to the revocation root;
+        moved to j, the index no longer holds c in the consent tree."""
+        from services import merkle_service
+        inputs, failed, consent_tree, revocation_tree = self.honest_witness(self.kept_record("K22"))
+        i = int(inputs["leafIndex"])
+        j = next(k for k in range(i + 1, revocation_tree.capacity) if revocation_tree.leaf(k) == 0)
+        elsewhere = revocation_tree.path(j)
+        other_path = [str(node) for node in elsewhere["siblings"]]
+        calls = [self.dishonest_prover(f"the index of K22 ({i}) with the revocation path of position {j}",
+                                       dict(inputs, revocationPath=other_path), consent_tree.depth)]
+        for which, consent_path in (("K22", inputs["consentPath"]),
+                                    (f"position {j}", [str(node) for node in consent_tree.path(j)["siblings"]])):
+            calls.append(self.dishonest_prover(
+                f"the index {j} for both trees, with the revocation path of position {j} and the consent path of {which}",
+                dict(inputs, leafIndex=str(j), revocationPath=other_path, consentPath=consent_path), consent_tree.depth))
+        self.dishonest(f"the record of K22 kept from before its revocation ({self.cid('K22')}), with the two trees of the "
+                       "chain after it", failed, calls, index_of_k22=i, position_j=j, checks={
+                           "the honest witness fails NOT_REVOKED alone": failed == ["NOT_REVOKED"],
+                           "the revocation leaf of K22 is 1": revocation_tree.leaf(i) == 1,
+                           "the revocation leaf at j is 0 and its path leads to the revocation root of the chain":
+                               elsewhere["leaf"] == 0 and merkle_service.root_from_path(0, j, elsewhere["siblings"]) ==
+                               int(inputs["revocationRoot"])})
+
+    def s7_12(self):
+        """A window altered under its original commitment: KEXP after its expiry (S6-08 and S7-02 moved the time past
+        it), at the time t of the latest block. The honest statement fails WINDOW. The prover keeps the leaf index and the
+        consent path of the commitment of KEXP and moves the end of the window in the opening to t, so that the window
+        holds t: the changed opening hashes to another commitment, which is not the leaf of the path."""
+        from services import commitment_service
         self.past_expiry("KEXP")
-        answer = self.no_proof(self.consent(self.cid("KEXP")), scope=["Observation"])
-        self.service({"called": "prove_decision without the statement check: the witness goes to the circuit",
-                      "on": "a copy of the record of KEXP after its expiry", **answer})
-        self.note(outcome="NO PROOF" if not answer["proof_made"] else "A PROOF WAS MADE", failed_predicates=answer["failed_predicates"],
-                  circuit_refused=answer["circuit_refused"])
+        consent = self.consent(self.cid("KEXP"))
+        inputs, failed, consent_tree, _ = self.honest_witness(consent)
+        t = int(inputs["t"])
+        altered = dict(inputs, expiry=str(t))
+        calls = [self.dishonest_prover(f"the end of the window in the opening moved to t ({t}), with the leaf index and the "
+                                       "consent path of the commitment of KEXP", altered, consent_tree.depth)]
+        self.dishonest(f"a copy of the record of KEXP after its expiry ({consent.consent_id})", failed, calls, t=t, checks={
+            "the WINDOW check fails for the honest statement, and no other": failed == ["WINDOW"],
+            "the altered window holds t": int(altered["notBefore"]) <= t <= int(altered["expiry"]),
+            "the leaf index is that of the commitment of KEXP": altered["leafIndex"] == str(consent_tree.index_of(consent.commitment)),
+            "the altered opening hashes to another commitment":
+                commitment_service.open_commitment(dict(consent.commitment_opening, expiry=str(t))) != int(consent.commitment, 16)})
+
+    def s7_13(self):
+        """A tag that opens to another requester, on K23: the valid request of did:hospital:001, with the public tag
+        replaced by the tag of did:hospital:002 under the same nonce. Kept with the committed requester, the tag does not
+        open to it; with the requester of the opening replaced by did:hospital:002 as well, the tag opens, but the opening
+        no longer hashes to the leaf."""
+        from services import commitment_service
+        consent = self.consent(self.cid("K23"))
+        inputs, failed, consent_tree, _ = self.honest_witness(consent)
+        other, nonce = self.did(REGISTRAR), int(inputs["nonce"])
+        tag = commitment_service.request_tag(other, nonce)[0]
+        calls = [self.dishonest_prover("the tag replaced by the tag of did:hospital:002 under the same nonce",
+                                       dict(inputs, tag=str(tag)), consent_tree.depth),
+                 self.dishonest_prover("the tag of did:hospital:002, and the requester of the opening replaced by "
+                                       "did:hospital:002", dict(inputs, tag=str(tag), requester=str(commitment_service.to_field(other))),
+                                       consent_tree.depth)]
+        self.dishonest(f"a copy of the record of K23 ({consent.consent_id})", failed, calls, checks={
+            "every predicate holds for the honest witness": failed == [],
+            "the tag opens to did:hospital:002 and not to the requester of K23":
+                commitment_service.open_tag(tag, other, nonce) and not commitment_service.open_tag(tag, consent.requester_did, nonce)})
 
     # ---- the case study -------------------------------------------------------------------------------------
     def cs_01(self):
@@ -3364,8 +3476,9 @@ class Run:
             ("S6-12", "", "s6_12"), ("S6-10", "", "s6_10"), ("S6-25", "", "s6_25"), ("S6-26", "", "s6_26"), ("S6-27", "", "s6_27"),
             ("S6-28", "", "s6_28"), ("S6-11", "creation and the request the day before", "s6_11_day_before"),
             ("S6-08", "after the expiry", "s6_08_expired"), ("S6-09", "after the expiry", "s6_09_expired"), ("S6-17", "", "s6_17"),
-            ("S7-02", "", "s7_02"), ("S7-11", "", "s7_11"), ("S6-20", "", "s6_20"), ("S6-21", "", "s6_21"), ("S6-22", "", "s6_22"),
-            ("S6-23", "", "s6_23"), ("S6-19", "", "s6_19"), ("S7-03", "", "s7_03"), ("CS-01", "", "cs_01"), ("CS-02", "", "cs_02"),
+            ("S7-02", "", "s7_02"), ("S6-20", "", "s6_20"), ("S6-21", "", "s6_21"), ("S6-22", "", "s6_22"),
+            ("S6-23", "", "s6_23"), ("S6-19", "", "s6_19"), ("S7-03", "", "s7_03"), ("S7-11", "", "s7_11"), ("S7-12", "", "s7_12"),
+            ("S7-13", "", "s7_13"), ("CS-01", "", "cs_01"), ("CS-02", "", "cs_02"),
             ("CS-04", "", "cs_04"), ("CS-03", "", "cs_03"), ("CS-05", "", "cs_05"), ("CS-06", "", "cs_06"), ("S6-29", "", "s6_29")],
         2: [("S6-11", "the request after midnight", "s6_11_majority"), ("S6-13", "", "s6_13"), ("CS-07", "", "cs_07")],
         3: [("CS-08", "", "cs_08"), ("CS-09", "", "cs_09"), ("CS-10", "", "cs_10"), ("CS-11", "", "cs_11"), ("CS-12", "", "cs_12")],

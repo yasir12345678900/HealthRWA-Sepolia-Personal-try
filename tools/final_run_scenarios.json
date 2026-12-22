@@ -311,13 +311,15 @@
     "S6-09 (after the expiry)",
     "S6-17",
     "S7-02",
-    "S7-11",
     "S6-20",
     "S6-21",
     "S6-22",
     "S6-23",
     "S6-19",
     "S7-03",
+    "S7-11",
+    "S7-12",
+    "S7-13",
     "CS-01",
     "CS-02",
     "CS-04",
@@ -344,9 +346,9 @@
   "count": {
    "valid": 9,
    "negative": 18,
-   "adversarial": 26,
+   "adversarial": 28,
    "case study": 13,
-   "total": 66
+   "total": 68
   },
   "transactions_of_the_run": {
    "mints": [
@@ -2520,25 +2522,60 @@
    "chapter": "7",
    "section": "7.6.1",
    "class": "adversarial",
-   "attack": "A10",
+   "attack": null,
    "stage": 1,
-   "what": "A10: an honest prover attempting an expired consent gets no proof from the decision-rule circuit.",
+   "what": "A dishonest prover gets no proof for a revoked consent from a non-revocation path at another position.",
    "steps": [
-    "service call on a copy of the record of KEXP after its expiry, with the time of the latest block: the witness is given to the prover without the statement check"
+    "service call with the copy of the record of K22 kept from before its revocation (S6-20) and the two trees rebuilt from the chain after it, at the time of the latest block, scope Observation: the witness of the honest prover is assembled (its statement fails NOT_REVOKED), and the prover takes the non-revocation path of another position j whose revocation leaf is 0 (the first position after K22) and gives each changed witness to the prover step with no check before it: at the index of K22 with the revocation path of j; at the index j for both trees with the consent path of K22; at the index j with the consent path of j"
    ],
-   "expected": "No proof is produced: the circuit refuses the witness on its window constraint (the prover reports a failed assertion of the circuit, not a failure of the tooling).",
+   "expected": "No proof is produced from any of the three witnesses. The circuit refuses each one on a failed assertion (PROVE_FAILED with Assert Failed): the first at the line 'revocationRoot === live.root;' of zk/halah_decision.circom, the second and the third at the line 'consentRoot === issued.root;'.",
    "expected_check": {
     "outcome": "NO PROOF",
-    "failed_predicates": [
-     "WINDOW"
-    ],
-    "circuit_refused": true
+    "circuit_refused": true,
+    "refused_at": [
+     "revocationRoot === live.root;",
+     "consentRoot === issued.root;",
+     "consentRoot === issued.root;"
+    ]
    },
    "deny_code": null,
    "evidence": [
     "service/S7-11.json",
-    "test: tests/test_zk_decision.py::test_circuit_gives_no_proof_for_a_request_outside_the_consent",
-    "test: tests/test_adversarial.py::test_A10_honest_prover_cannot_prove_expired_consent (the one-predicate circuit, skipped where that circuit is not built)"
+    "test: tests/test_zk_decision.py::test_dishonest_prover_gets_no_proof_for_a_revoked_consent_from_a_revocation_path_at_another_position"
+   ],
+   "runs_in": [
+    "service call",
+    "test suite"
+   ],
+   "needs": [
+    "K22 revoked (S6-20) and its record kept from before",
+    "the circuit build in zk/build that matches the deployed Groth16 verifier"
+   ],
+   "can_run_against": "Not on a screen and not against the contract: there is no proof to present. It runs with the prover and the built circuit of the same build, in the process of the tool, and in the automated tests."
+  },
+  {
+   "id": "S7-12",
+   "chapter": "7",
+   "section": "7.6.1",
+   "class": "adversarial",
+   "attack": null,
+   "stage": 1,
+   "what": "A dishonest prover gets no proof for an expired consent whose window it altered under the original commitment.",
+   "steps": [
+    "service call on a copy of the record of KEXP after its expiry (S6-08 and S7-02 moved the time past it), with the two trees rebuilt from the chain, t the time of the latest block and scope Observation: the witness of the honest prover is assembled and its statement fails WINDOW; the prover then moves the end of the window in the opening to t, keeps the leaf index and the consent path of the commitment of KEXP, and gives the changed witness to the prover step with no check before it"
+   ],
+   "expected": "The statement of the honest prover fails WINDOW alone. No proof is produced from the altered witness: the changed opening hashes to another commitment, and the circuit refuses it on a failed assertion (PROVE_FAILED with Assert Failed) at the line 'consentRoot === issued.root;' of zk/halah_decision.circom.",
+   "expected_check": {
+    "outcome": "NO PROOF",
+    "circuit_refused": true,
+    "refused_at": [
+     "consentRoot === issued.root;"
+    ]
+   },
+   "deny_code": null,
+   "evidence": [
+    "service/S7-12.json",
+    "test: tests/test_zk_decision.py::test_dishonest_prover_gets_no_proof_for_a_window_altered_under_the_original_commitment"
    ],
    "runs_in": [
     "service call",
@@ -2548,7 +2585,42 @@
     "KEXP after its expiry (S6-08)",
     "the circuit build in zk/build that matches the deployed Groth16 verifier"
    ],
-   "can_run_against": "Not on a screen and not against the contract: there is no proof to present. It runs with the prover and the built circuit of the same build, in the process of the tool, on the consent whose refusal the screen shows in S6-08, and in the automated tests."
+   "can_run_against": "Not on a screen and not against the contract: there is no proof to present. It runs with the prover and the built circuit of the same build, in the process of the tool, and in the automated tests."
+  },
+  {
+   "id": "S7-13",
+   "chapter": "7",
+   "section": "7.6.1",
+   "class": "adversarial",
+   "attack": null,
+   "stage": 1,
+   "what": "A dishonest prover gets no proof with a request tag that opens to another requester.",
+   "steps": [
+    "service call on a copy of the record of K23 with the two trees rebuilt from the chain, the time of the latest block and scope Observation: the witness of the honest prover is assembled for the request of did:hospital:001 (every predicate of its statement holds); the prover replaces the public tag by the tag of did:hospital:002 under the same nonce and gives the changed witness to the prover step with no check before it, then does so again with the requester of the opening replaced by did:hospital:002 as well"
+   ],
+   "expected": "No proof is produced from either witness, and the circuit refuses each one on a failed assertion (PROVE_FAILED with Assert Failed). With the committed requester the tag does not open to it: the line 'tag === opened.out;' of zk/halah_decision.circom. With the requester of the opening replaced, the tag opens but the opening no longer hashes to the leaf: the line 'consentRoot === issued.root;'.",
+   "expected_check": {
+    "outcome": "NO PROOF",
+    "circuit_refused": true,
+    "refused_at": [
+     "tag === opened.out;",
+     "consentRoot === issued.root;"
+    ]
+   },
+   "deny_code": null,
+   "evidence": [
+    "service/S7-13.json",
+    "test: tests/test_zk_decision.py::test_dishonest_prover_gets_no_proof_for_a_tag_that_opens_to_another_requester"
+   ],
+   "runs_in": [
+    "service call",
+    "test suite"
+   ],
+   "needs": [
+    "K23 issued (S5-02), not revoked",
+    "the circuit build in zk/build that matches the deployed Groth16 verifier"
+   ],
+   "can_run_against": "Not on a screen and not against the contract: there is no proof to present. It runs with the prover and the built circuit of the same build, in the process of the tool, and in the automated tests."
   },
   {
    "id": "CS-01",
