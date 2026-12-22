@@ -191,6 +191,18 @@ def test_every_screenshot_of_the_list_is_taken_by_the_tool(listed):
     assert missing == []
 
 
+def test_figures_5_6_and_5_9_are_screenshots_that_the_run_takes_of_the_same_screens(listed):
+    """Approved run-tool choice 10: the about section maps Figures 5.6 and 5.9 to screenshots that the run already takes
+    on Layan's consent, the patient screen after its creation (CS-01) and the guardian screen once the consent is
+    anchored (CS-03); Figures 5.7 and 5.8 are the MetaMask requests in the evidence of CS-02 and CS-03."""
+    figures = listed.about["chapter_5_figures"]
+    mapped = {figure: text.split(":")[0] for figure, text in figures.items() if figure.startswith("Figure")}
+    assert mapped == {"Figure 5.6": "screens/CS-01_02_patient_created.png", "Figure 5.9": "screens/CS-03_02_guardian_anchored.png"}
+    assert mapped["Figure 5.6"] in listed.by_id["CS-01"]["evidence"] and mapped["Figure 5.9"] in listed.by_id["CS-03"]["evidence"]
+    assert any("Figure 5.7" in e for e in listed.by_id["CS-02"]["evidence"])
+    assert any("Figure 5.8" in e for e in listed.by_id["CS-03"]["evidence"])
+
+
 # ---- observed against expected ---------------------------------------------------------------------------------------------
 
 def test_scenario_passes_only_when_decision_deny_code_and_failed_checks_are_the_expected_ones(tool, listed):

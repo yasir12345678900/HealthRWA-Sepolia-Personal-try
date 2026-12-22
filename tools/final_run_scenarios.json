@@ -620,6 +620,11 @@
      "expected": "DENIED (TOKEN-PENDING)"
     }
    ]
+  },
+  "chapter_5_figures": {
+   "rule": "Figures 5.6 and 5.9 of Chapter 5 are the screenshots that the run takes of the same screens on Layan's consent L (approved run-tool choice 10); no screenshot is taken for a figure alone. Figures 5.7 and 5.8 are the MetaMask requests saved by hand in CS-02 and CS-03 (their evidence).",
+   "Figure 5.6": "screens/CS-01_02_patient_created.png: the patient interface after the consent is created (CS-01)",
+   "Figure 5.9": "screens/CS-03_02_guardian_anchored.png: the guardian interface opened again for the consent once its mint is confirmed, 'Already anchored on <network> - token #<n>' (CS-03, WAIT_ANCHOR)"
   }
  },
  "scenarios": [

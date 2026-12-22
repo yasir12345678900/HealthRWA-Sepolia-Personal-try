@@ -8,52 +8,137 @@ Push To https://github.com/Charles-Code4Fun/HealthRWA.git
 branch 'main' set up to track 'origin/main'.
 
 
-## v1.1 upgrade (2026-09-22) - C = (I, A, P, T, L, E) end to end
-- **VI - real guardian signatures**: EIP-712 typed-data approvals verified by ecrecover (`services/identity_service.py`).
-  Demo keys derive from the guardian DID; in production the guardian's own wallet signs the same typed data. One signature per guardian.
-- **VA/E - revoke**: Patient -> *My Consents* -> **Revoke** updates local state and calls `revoke()` on the contract (`ONCHAIN_REVOKE` with a real tx hash).
-- **VP/VT/VL - decision matrix**: `services/access_service.evaluate_allow()` returns VI, VA, VP, VT, VL, ALLOW; shown in the Doctor page.
-- **Persistence**: SQLite write-through (`data/halah.db`, git-ignored) - consents and audit survive restarts, shared across sessions.
-- **ConsentSBTv3** (`contracts/ConsentSBTv3.sol`, artifact `blockchain/abi/ConsentSBTv3.json`): VT (`notBefore`/`expiry`) and VL (`jurisdiction`)
-  enforced on-chain (`checkValid`, `checkValidAt`), events, **ERC-5484** consensual burn (`burnAuth`, `burn`).
-  Deploy without Remix: `python3 -m blockchain.deploy ConsentSBTv3` -> set `CONTRACT_ADDRESS` + `CONTRACT_VERSION=3`.
-- **Limited-scope zero-knowledge proof** (`zk/`): Groth16/BN254 circuit proving "I know (secret, expiry) behind this Poseidon commitment
-  and now <= expiry" without revealing either. Build once: `bash zk/build_zk.sh`; verifier: `contracts/ConsentValidityVerifier.sol`. Dev-only trusted setup.
-- Tests: `python3 -m pytest -q tests/`.
+## Final build
+The build of the thesis: the decision circuit and its trusted-setup ceremony, the four contracts on Sepolia (three of
+them verified on Etherscan), and the final run with its evidence (Chapter 5, point 9; Chapter 7, point 9; decisions
+D17, D18, D19, D29 and Q6). Every command is run from the root of the repository.
 
-## v1.2 fixes (2026-09-24) - found by an end-to-end run, proof in `evidence/poc_2026-09-24/`
-- **v3 mint lost its token id**: `mint_consent_v3` used `DISCARD` without importing it, so every v3 mint stayed `SBT-LOCAL-*`
-  (no on-chain revoke, and "Anchor now" minted duplicates). Fixed in `blockchain/contract.py`.
-- **Sync from chain never matched on v3**: `find_onchain_tokens` read `notBefore` as the expiry (wrong struct index). Fixed.
-- **`ConsentSBTv3.mintConsent` (v2-compatible) always reverted**: `this.mintConsentV3(...)` made the contract the caller, which fails `onlyOwner`.
-  It now uses an internal `_mintV3`. Redeployed on Sepolia at `0x0EC3617581DEC63A7f2bb162DC14d088916ADc73` (see `evidence/sepolia_deploy_v3_2026-09-24.txt`).
-- **Doctor access**: an empty request scope was granted, and a VL (jurisdiction) mismatch was still granted. Access now requires
-  a non-empty scope **and** the full VI..VL matrix. A denial names the failed checks.
-- **EMR data**: `observations.csv`, `medications.csv` and `procedures.csv` are partially corrupted (binary garbage after 128 KiB), so the
-  whole module used to load empty. The loader now keeps every valid row. **Re-export these files from Synthea to restore the missing rows.**
-- UI: labels, expanders and download buttons were white-on-white; network labels now show the real chain instead of always "Sepolia";
-  the Synthea repo is cached (it was re-read on every click); the Auditor table no longer hits Arrow errors on the JSON columns;
-  STATE_CHECK is logged once per access request instead of on every page refresh; guardian DIDs are trimmed and validated.
-- New: `tools/verify_poc.py` (checks the audit ledger against the chain), `tools/poc_screenshots.py` (browser A-to-Z walkthrough),
-  `tests/test_regressions.py`.
+### Files
+- `zk/halah_decision.circom`: the decision circuit, tree depth 16.
+- `zk/ceremony/`: the commands of the ceremony (`commands.txt`), its record (`halah_decision_ceremony.json`: the
+  contribution hashes, the beacon, the circuit, the phase one, and the sha256 of the final proving key and of the
+  verification key) and the verification key (`halah_decision_verification_key.json`). The proving key itself is not
+  in the repository: a machine that proves holds it as `zk/build/halah_decision.zkey`.
+- `contracts/HalahDecisionVerifier.sol`: the Groth16 verifier exported from the final key.
+- `blockchain/abi/`: the artefacts of the contracts (ABI, creation code and runtime code), built by `tools/compile_v4.js`.
 
-## v1.3 (2026-10-11) - credentials, VL as the lifecycle check, requester identity
-- **Verifiable credentials (RO2)**: `verify_vc(did, role)` now checks a real credential, as in the original design:
-  VC_valid = Sig_VC AND Issuer_valid AND Subject_match AND Time_valid, then the role claim (`services/identity_service.py`).
-  Demo credentials for `did:parent:A..D` (guardian) and `did:hospital:001..003` (doctor) are in `data/credentials/demo_credentials.json`,
-  signed by one demo issuer (`python3 tools/issue_demo_credentials.py` rebuilds the same file).
-- **Patient form**: the authorised doctor and every guardian must be a valid DID holding a valid credential with the right role
-  (a field such as `did:hospital:001did:hospital:002` is now refused); a guardian listed twice is refused.
-- **Guardian approval**: the guardian's credential is checked before the EIP-712 signature is added; a refused approval is logged.
-- **Doctor access**: the doctor enters their own DID. VI checks the DID, the doctor credential and that it is the doctor named in
-  the consent; a requester who fails VI is refused (and the refusal recorded) before any scope or record is shown.
-  Ledger rows carry the requester's DID and credential (RO2 Step 8) and `matrix_version` 1.3.
-- **Decision matrix**: VL is now the lifecycle check (the consent state must be ACTIVE); the jurisdiction comparison moved into VP
-  (policy context). In the v1.1 and v1.2 entries above and in the ConsentSBTv3 source comments, "VL" means the jurisdiction field.
-- **Fixed counts**: the "2/2" texts show the real number of guardians.
-- **Tests**: attack A13 (invalid or forged credential), `tests/test_credentials.py`, `tests/test_app_flows.py`; 46 tests.
-- **Timings**: `tools/measure_local_timing.py` -> `docs/final_check/metrics_local_2026-10-11.json` (no chain access).
-- **Limits of this stage**: the requester DID is entered, not authenticated (holder binding is next-stage work); there is no full
-  DID resolution; the demo issuer key, like the guardian demo keys, can be reproduced from the source, so A13 shows the
-  verification steps rather than key secrecy; VL checks the state only (ValidState) - the transition check and the SUSPENDED
-  state are next-stage work, and in this prototype VL fails only together with VA or VT. Evidence: `evidence/vc_check_2026-10-11/`.
+### Toolchain
+- The devcontainer (`.devcontainer/devcontainer.json`): the image `mcr.microsoft.com/devcontainers/python:3.11` and
+  Node 20. It runs `pip install -r requirements.txt`, where every package is pinned with `==`.
+- `zk/node_modules`, which `zk/build_decision.sh` installs: snarkjs 0.7.4, circomlib 2.0.5, circomlibjs 0.1.7,
+  circom2 0.2.23 and solc 0.8.24.
+- For `tools/compile_v4.js`: solc 0.8.24, @openzeppelin/contracts 4.9.6 and circomlibjs 0.1.7, in `tools/node_modules`
+  (`npm install --prefix tools solc@0.8.24 @openzeppelin/contracts@4.9.6 circomlibjs@0.1.7`) or in the folder that
+  `TC=<folder>` names.
+
+### Build of the circuit
+- The key of the run, once the ceremony has made it (step 8 of `zk/ceremony/commands.txt`):
+
+      PTAU=zk/build/ceremony/powersOfTau28_hez_final_14.ptau ZKEY=zk/build/ceremony/halah_decision_final.zkey bash zk/build_decision.sh
+
+  It checks the key again, installs it in `zk/build` and exports `contracts/HalahDecisionVerifier.sol`. Another machine
+  that proves (the Codespace of the archive) installs the key with the same command, once the Hermez file is downloaded
+  and checked as in step 1 of `zk/ceremony/commands.txt` and the final key is put at that path.
+- Two other circuits keep development keys and serve the timing tools only (Table 7.5 times them beside the key of the
+  run): `bash zk/build_zk.sh` (the one-predicate circuit) and `DEPTH=8 bash zk/build_decision.sh` (the decision circuit
+  at depth 8). `bash zk/build_zk.sh` also rewrites `contracts/ConsentValidityVerifier.sol` with its development key;
+  `git checkout -- contracts/ConsentValidityVerifier.sol` restores it, so that the tree stays clean.
+
+### Tests
+
+    python3 -m playwright install --with-deps chromium
+    python3 -m pytest -q tests/ -p no:cacheprovider
+
+A test whose build, tool or file is missing on the machine is skipped with its reason (`-rs` lists the reasons).
+
+### Deployment and its checks (decision D18)
+In the Codespace of the archive, with `PRIVATE_KEY` (a secret of the Codespace) and `RPC_URL` (set by the
+devcontainer), once the key of the run is installed in `zk/build`: the deployment and the check read the Groth16
+verifier back and compare it with the verification key there.
+
+    python3 -m blockchain.deploy_v4 --dry-run     the deployer, the chain, the balance and the estimated cost; nothing is sent
+    python3 -m blockchain.deploy_v4               the four contracts deployed, read back, their addresses written into .env
+    python3 -m blockchain.deploy_v4 --check       the four contracts read again and their code compared with blockchain/abi
+
+The deployment also writes its record, `deployment_sepolia_block<block>.txt`, beside `.env`. PoseidonT3 has no
+Solidity source and is not verified on Etherscan: it is checked by regenerating its bytecode with circomlibjs 0.1.7,
+then comparing the deployed code with it:
+
+    node tools/compile_v4.js
+    python3 -m blockchain.deploy_v4 --check
+
+### Etherscan (decisions D18 and D29)
+
+    node tools/compile_v4.js --solc-input <folder>
+
+writes `ConsentSBTv4.solc-input.json`, `ConsentDecisionVerifier.solc-input.json` and
+`HalahDecisionVerifier.solc-input.json` into the folder: the solc standard JSON input that `tools/compile_v4.js`
+compiles for each contract, with every imported source inside it. Nothing in `blockchain/abi` is written. Each contract
+is verified at its address with the compiler type Solidity (Standard-Json-Input), the compiler v0.8.24+commit.e11b9ed9
+and its file; the optimizer (enabled, 200 runs) and the other settings are in the file.
+
+| Contract (address in `.env`) | File | Source and contract | Licence | Constructor arguments |
+|---|---|---|---|---|
+| Groth16Verifier (`GROTH16_VERIFIER_ADDRESS`) | `HalahDecisionVerifier.solc-input.json` | `HalahDecisionVerifier.sol:Groth16Verifier` | GPL-3.0 | none |
+| ConsentSBTv4 (`CONTRACT_V4_ADDRESS`) | `ConsentSBTv4.solc-input.json` | `ConsentSBTv4.sol:ConsentSBTv4` | MIT | the address of PoseidonT3 |
+| ConsentDecisionVerifier (`VERIFIER_ADDRESS`) | `ConsentDecisionVerifier.solc-input.json` | `ConsentDecisionVerifier.sol:ConsentDecisionVerifier` | MIT | the address of Groth16Verifier, then that of ConsentSBTv4 |
+
+The constructor arguments are ABI-encoded at the end of the input of the deployment transaction of the contract.
+
+### Smoke check in the browser Codespace (decision Q7)
+Before the run, in the Codespace of the archive:
+
+    python3 -c "import subprocess; from tools.final_run import application_command; subprocess.run(application_command(8501))"
+
+starts the application with the command of the run (`application_command` of `tools/final_run.py`), on
+127.0.0.1:8501, with the one address at which the Codespace forwards port 8501,
+`https://<CODESPACE_NAME>-8501.<GITHUB_CODESPACES_PORT_FORWARDING_DOMAIN>`, added to the origins it accepts. Open that
+address (the tab Ports) in the browser that holds MetaMask, open 'Wallet identifier (did:key)' in the sidebar and sign
+its statement in MetaMask: the sidebar shows the did:key of the account. The signature sends nothing to the chain. The
+port stays private, as the Codespace forwards it by default. Stop the application (Ctrl+C) before the run.
+
+### The run
+
+    python3 tools/final_run.py --port 8501
+
+The tool is started once for each stage, with the same port, and runs the stage that is due: stage 1 on the day of the
+run, stage 2 after the first midnight, stage 3 and the closing after the second. At its start it asks for what it does
+not hold (the did:key of each MetaMask account of Layan's case, and the key of the Refusals account, which is typed and
+never written), prints the address at which the browser that holds MetaMask opens the application, and writes the
+evidence folder `evidence/final_run_<date>_sepolia`. The repository is not pulled or edited until the run is closed.
+
+### Measurements (decision D27)
+After the run, in its Codespace, on a clean tree at the tagged commit (`git status` shows nothing), with the key of the
+run and the two development builds in `zk/build`:
+
+    python3 tools/measure_local_timing.py --out <evidence>/timings/metrics_local.json     Table 5.8, and the request path with the decision proof verified locally
+    python3 tools/measure_proof_timing.py --out <evidence>/timings/proof_timing.json     Table 7.5
+
+The closing of the run makes the others; the same commands make them again from the evidence folder:
+
+    python3 tools/submit_confirmation.py <evidence> --out <evidence>/timings/submit_confirmation.json     the submit-to-confirmation times
+    python3 tools/measure_gas_depth.py --sequence <evidence>/timings/gas_sequence.json --out <evidence>/timings/gas_depth.json     the gas of the mints and revokes at depths 16 and 8 (D28)
+    python3 tools/linkage_rate.py <evidence>     the linkage scenario, into <evidence>/linkage_rate.json (D2 and D33)
+
+`<evidence>/timings/README.md` gives the same commands with the state of each file.
+
+### Order of the steps (decision Q6)
+1. The D19 trial, on a fresh rehearsal deployment with a development key: `bash zk/build_decision.sh` (a development
+   key; it also exports `contracts/HalahDecisionVerifier.sol`), `node tools/compile_v4.js`, then
+   `python3 -m blockchain.deploy_v4` (with `--force` when `CONTRACT_V4_ADDRESS` of `.env` already names a contract on Sepolia). Then
+   `python3 tools/final_run.py --trial --only CS-01,CS-02,CS-03,CS-05`, and
+   `python3 tools/final_run.py --trial --stage close`, which writes `chain/request_path.csv` into the trial folder. Its
+   foot gives the largest age of t at inclusion and twice that age. If twice the largest age is under 300 s, TOLERANCE
+   of `contracts/ConsentDecisionVerifier.sol` is changed to twice the largest age before the final deployment, with its
+   mirror in `blockchain/contract_v4.py`, the boundary tests, the back-dating of S7-09 and the scenario file, and
+   `blockchain/abi` is built again (`node tools/compile_v4.js`). The verifier of the development key is not committed.
+2. The D17 ceremony: `zk/ceremony/commands.txt`.
+3. The key installed and the verifier committed: step 8 of `zk/ceremony/commands.txt` (the build above), then
+   `node tools/compile_v4.js`; `contracts/HalahDecisionVerifier.sol`, `blockchain/abi/HalahDecisionVerifier.json` and
+   the record and verification key of `zk/ceremony/` are committed.
+4. The archive commit and its tag: the final tree as one commit of the public archive repository, with a tag on it. The
+   Codespace of the run is opened from that repository.
+5. The deployment and its checks.
+6. Etherscan.
+7. The run, after the smoke check.
+8. The measurements.

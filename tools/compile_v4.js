@@ -14,8 +14,20 @@
 // immutables of the contract by name and their positions in the runtime code (immutables, in the order the contract
 // declares them; the compiler leaves 32 zero bytes at each position). blockchain/deploy_v4.py compares the code read
 // from the chain with the runtime code exactly, not as a part of the creation code.
+//
+//   TC=<toolchain dir> node tools/compile_v4.js --solc-input <dir>
+// writes, in place of the artefacts, the solc standard JSON input that this script compiles for each of the three
+// contracts verified on Etherscan (decisions D18 and D29): <dir>/ConsentSBTv4.solc-input.json,
+// <dir>/ConsentDecisionVerifier.solc-input.json and <dir>/HalahDecisionVerifier.solc-input.json (its contract is
+// Groth16Verifier). Each holds the same sources under the same paths, the file under its base name and every file it
+// imports under the path the compiler read it by, with the same settings, so that Etherscan's Standard-Json-Input
+// compiles it without the import callback. Nothing in blockchain/abi is written. PoseidonT3 has no Solidity source: it
+// is checked by regenerating its bytecode (this script without the option, then python3 -m blockchain.deploy_v4 --check).
 const fs = require("fs"), path = require("path"), crypto = require("crypto");
-const NM = path.resolve(process.env.TC || process.argv[2] || "tools", "node_modules");
+const ARGS = process.argv.slice(2), AT = ARGS.indexOf("--solc-input");
+const SOLC_INPUT = AT >= 0 ? ARGS[AT + 1] : null;
+if (AT >= 0 && (!SOLC_INPUT || SOLC_INPUT.startsWith("--"))) { console.error("--solc-input needs the folder to write into"); process.exit(1); }
+const NM = path.resolve(process.env.TC || ARGS.filter((_, i) => AT < 0 || (i !== AT && i !== AT + 1))[0] || "tools", "node_modules");
 const solc = require(path.join(NM, "solc")), circomlibjs = require(path.join(NM, "circomlibjs"));
 const version = name => JSON.parse(fs.readFileSync(path.join(NM, name, "package.json"), "utf8")).version;
 const OUT = path.join("blockchain", "abi");
@@ -59,16 +71,40 @@ function poseidonRuntime(creation) {
   return "0x" + code.slice(i).toString("hex");
 }
 
+// The standard JSON input of one source file, as every artefact is compiled: the file under its base name, the optimizer
+// on at 200 runs, and the outputs the artefacts are made of. The compiler reads the imports through findImports.
+function standardInput(file, content) {
+  return { language: "Solidity", sources: { [path.basename(file)]: { content } },
+    settings: { optimizer: { enabled: true, runs: 200 }, outputSelection: { "*": { "*": ["abi", "evm.bytecode.object", "storageLayout",
+      "evm.deployedBytecode.object", "evm.deployedBytecode.immutableReferences"], "": ["ast"] } } } };
+}
+
+// solc with the import callback on that input; an error of the compiler stops the script.
+function compileInput(input) {
+  const res = JSON.parse(solc.compile(JSON.stringify(input), { import: findImports }));
+  const errs = (res.errors || []).filter(e => e.severity === "error");
+  if (errs.length) { console.error(errs.map(e => e.formattedMessage).join("\n")); process.exit(1); }
+  return res;
+}
+
+// --solc-input: the input of one contract with the text of every source the compiler read put into it, under the path
+// the compiler read it by, written to <dir>/<outName>.solc-input.json. The settings are those of standardInput.
+function writeSolcInput(dir, file, name, outName) {
+  if (!fs.existsSync(file)) { console.error(file + " does not exist: no input is written for " + outName); process.exit(1); }
+  const input = standardInput(file, fs.readFileSync(file, "utf8"));
+  const res = compileInput(input);
+  if (!res.contracts[path.basename(file)] || !res.contracts[path.basename(file)][name]) { console.error(file + " holds no contract " + name); process.exit(1); }
+  for (const p of Object.keys(res.sources)) if (!input.sources[p]) input.sources[p] = { content: findImports(p).contents };
+  fs.writeFileSync(path.join(dir, outName + ".solc-input.json"), JSON.stringify(input, null, 1));
+  console.log("SOLC INPUT", outName, "| contract", path.basename(file) + ":" + name, "| sources:", Object.keys(input.sources).length,
+    "| compiler", solc.version());
+}
+
 // Compile one source file and write the artefact of one of its contracts. extra.source replaces the text of the file
 // (the depth-8 variant), and extra.note is written into the artefact.
 function compile(file, name, outName, extra) {
   const content = extra && extra.source !== undefined ? extra.source : fs.readFileSync(file, "utf8");
-  const input = { language: "Solidity", sources: { [path.basename(file)]: { content } },
-    settings: { optimizer: { enabled: true, runs: 200 }, outputSelection: { "*": { "*": ["abi", "evm.bytecode.object", "storageLayout",
-      "evm.deployedBytecode.object", "evm.deployedBytecode.immutableReferences"], "": ["ast"] } } } };
-  const res = JSON.parse(solc.compile(JSON.stringify(input), { import: findImports }));
-  const errs = (res.errors || []).filter(e => e.severity === "error");
-  if (errs.length) { console.error(errs.map(e => e.formattedMessage).join("\n")); process.exit(1); }
+  const res = compileInput(standardInput(file, content));
   const c = res.contracts[path.basename(file)][name];
   const art = { contractName: outName || name, compiler: "solc " + version("solc") + " optimizer 200", abi: c.abi, bytecode: "0x" + c.evm.bytecode.object,
     deployedBytecode: "0x" + c.evm.deployedBytecode.object, immutables: immutables(res, c.evm.deployedBytecode.immutableReferences || {}) };
@@ -87,6 +123,13 @@ function compile(file, name, outName, extra) {
 const element = label => BigInt("0x" + crypto.createHash("sha256").update(label).digest("hex")) % FIELD;
 
 (async () => {
+  if (SOLC_INPUT) {
+    fs.mkdirSync(SOLC_INPUT, { recursive: true });
+    writeSolcInput(SOLC_INPUT, path.join("contracts", "ConsentSBTv4.sol"), "ConsentSBTv4", "ConsentSBTv4");
+    writeSolcInput(SOLC_INPUT, path.join("contracts", "ConsentDecisionVerifier.sol"), "ConsentDecisionVerifier", "ConsentDecisionVerifier");
+    writeSolcInput(SOLC_INPUT, path.join("contracts", "HalahDecisionVerifier.sol"), "Groth16Verifier", "HalahDecisionVerifier");
+    return;
+  }
   const poseidon = await circomlibjs.buildPoseidon();
   const H = (l, r) => poseidon.F.toObject(poseidon([l, r]));
 
