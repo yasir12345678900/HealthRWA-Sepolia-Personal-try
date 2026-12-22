@@ -41,7 +41,7 @@
   "stages": {
    "1": "the day of the run, before midnight of the server clock: Chapters 5, 6 and 7 and the case study up to the registrar, with Stage 3 of the case study (CS-04) between Mr Faisal's approval and Mrs Huda's",
    "2": "after the first midnight (the day on which the two transition consents fall due): S6-11, S6-13, CS-07",
-   "3": "after the second midnight (the following day), or the same day when the tool is told so: CS-08 to CS-13, then the ledger export, the receipts, the verification tool, the test suite and the summary",
+   "3": "after the second midnight (the following day), or the same day when the tool is told so: CS-08 to CS-13, then the ledger export, the receipts, the verification tool, the test suite, from which S6-24 is judged, and the summary",
    "local chain": "the three stages run in one go: the tool moves the time of the chain with evm_increaseTime (300 seconds for the expiry run, then to five minutes after the next midnight, then one day more). It makes that call only when the chain is not Sepolia"
   },
   "consents": {
@@ -85,7 +85,7 @@
    "K35": {
     "created_by": "S5-03",
     "patient": "did:patient:5f01f823-c8e8-9e40-c911-54b7b1ad843a",
-    "clinician": "did:hospital:001",
+    "clinician": "did:hospital:004",
     "guardians": [
      "did:parent:A",
      "did:parent:B",
@@ -100,7 +100,7 @@
     "context": "AU",
     "purpose": "Treatment",
     "window": "now to now + 30 days",
-    "note": "3-of-5"
+    "note": "3-of-5. It names did:hospital:004, a clinician whose credential is issued for US and names the scenario patient as treated (approved run-tool choice): its requests on K35, on the screen in S6-06 and S6-18 and on a copy in S6-30, are refused with CONTEXT-MISMATCH alone (decision D8)"
    },
    "KPEND": {
     "created_by": "S5-04",
@@ -289,6 +289,7 @@
     "S6-14",
     "S6-15",
     "S6-18",
+    "S6-30",
     "S7-04",
     "S7-05",
     "S7-06",
@@ -301,6 +302,10 @@
     "S7-10 (the kept proof presented)",
     "S6-12",
     "S6-10",
+    "S6-25",
+    "S6-26",
+    "S6-27",
+    "S6-28",
     "S6-11 (creation of KTR and the request the day before)",
     "S6-08 (after the expiry)",
     "S6-09 (after the expiry)",
@@ -318,7 +323,8 @@
     "CS-04",
     "CS-03",
     "CS-05",
-    "CS-06"
+    "CS-06",
+    "S6-29"
    ],
    "stage 2": [
     "S6-11 (the request after midnight)",
@@ -332,15 +338,15 @@
     "CS-11",
     "CS-12",
     "CS-13",
-    "the ledger export, the receipts, the links, tools/verify_poc.py, the test suite, the summary"
+    "the ledger export, the receipts, the links, tools/verify_poc.py, the test suite, S6-24 (judged from the results of the test suite), the summary"
    ]
   },
   "count": {
    "valid": 9,
    "negative": 18,
-   "adversarial": 19,
+   "adversarial": 26,
    "case study": 13,
-   "total": 59
+   "total": 66
   },
   "transactions_of_the_run": {
    "mints": [
@@ -417,7 +423,7 @@
     "claims_of": "did:parent:E"
    },
    "did:hospital:001": {
-    "who": "the clinician that the scenario consents name, who treats the scenario and transition patients",
+    "who": "the clinician that the scenario consents name, all but K35, which names did:hospital:004; it treats the scenario and transition patients",
     "signs_with": "a test wallet of the run tool",
     "claims_of": "did:hospital:001"
    },
@@ -432,7 +438,7 @@
     "claims_of": "did:hospital:003"
    },
    "did:hospital:004": {
-    "who": "a clinician whose credential is issued for US (Chapter 6 point 4)",
+    "who": "the clinician that K35 names, whose credential is issued for US and names the scenario patient as treated (Chapter 6 point 4, decision D8)",
     "signs_with": "a test wallet of the run tool",
     "claims_of": "did:hospital:004"
    },
@@ -1259,28 +1265,32 @@
    "class": "negative",
    "attack": null,
    "stage": 1,
-   "what": "A mismatched context: the named clinician declares the context US for a consent whose context is AU.",
+   "what": "A mismatched context: the clinician that K35 names, did:hospital:004, whose credential is issued for US, requests on K35, a consent given for AU. The context of a request is the context of the requester's credential (decision D8).",
    "steps": [
-    "REQUEST on K22: requester did:hospital:001, context US, purpose Treatment, scope Observation. Screenshot S6-06_01_clinician_denied_context.png"
+    "REQUEST on K35: requester did:hospital:004, purpose Treatment, scope Observation. The screen has no field for the context: the request takes US from the credential. Screenshot S6-06_01_clinician_denied_context.png"
    ],
-   "expected": "DENIED with CONTEXT-MISMATCH. Failed check VP.",
+   "expected": "DENIED with CONTEXT-MISMATCH alone: the context of the request is US and the context of K35 is AU. Failed check VP.",
    "expected_check": {
     "outcome": "DENIED",
     "failed_checks": [
      "VP"
     ],
-    "state": "ACTIVE"
+    "state": "ACTIVE",
+    "deny_codes": [
+     "CONTEXT-MISMATCH"
+    ],
+    "context": "US"
    },
    "deny_code": "CONTEXT-MISMATCH",
    "evidence": [
     "screens/S6-06_01_clinician_denied_context.png",
-    "ledger: STATE_CHECK, DATA_ACCESS DENIED (context US, deny_code CONTEXT-MISMATCH)"
+    "ledger: STATE_CHECK, DATA_ACCESS DENIED (context US, deny_code CONTEXT-MISMATCH, deny_codes CONTEXT-MISMATCH alone)"
    ],
    "runs_in": [
     "browser"
    ],
    "needs": [
-    "K22 issued, not revoked (S5-01)"
+    "K35 issued (S5-03)"
    ]
   },
   {
@@ -1295,7 +1305,7 @@
     "CREATE KPRE (Start Time two days ahead), APPROVE as did:parent:A and as did:parent:B, WAIT_ANCHOR. Screenshot S6-07_01_patient_created_future_start.png",
     "REQUEST on KPRE: requester did:hospital:001, context AU, purpose Treatment, scope Observation. Screenshot S6-07_02_clinician_denied_pre_validity.png"
    ],
-   "expected": "DENIED with PRE-VALIDITY. Failed checks VT and VL, state NOT_STARTED.",
+   "expected": "DENIED with NOT-STARTED (PRE-VALIDITY beside it). Failed checks VT and VL, state NOT_STARTED.",
    "expected_check": {
     "outcome": "DENIED",
     "failed_checks": [
@@ -1308,7 +1318,7 @@
    "evidence": [
     "screens/S6-07_01_patient_created_future_start.png",
     "screens/S6-07_02_clinician_denied_pre_validity.png",
-    "ledger: STATE_CHECK (result NOT_STARTED), DATA_ACCESS DENIED (deny_code PRE-VALIDITY, failed_checks VT and VL)",
+    "ledger: STATE_CHECK (result NOT_STARTED), DATA_ACCESS DENIED (deny_code NOT-STARTED, PRE-VALIDITY beside it, failed_checks VT and VL)",
     "receipt: mint of KPRE"
    ],
    "runs_in": [
@@ -1332,7 +1342,7 @@
     "wait until the time of the chain is after the expiry (on the local chain: evm_increaseTime 300)",
     "REQUEST on KEXP: requester did:hospital:001, context AU, purpose Treatment, scope Observation. Screenshots S6-08_03_clinician_expired_before_request.png, S6-08_04_clinician_denied_expired.png"
    ],
-   "expected": "DENIED with EXPIRED. Failed checks VT and VL, state EXPIRED. By the precedence rule the code is EXPIRED and not POST-VALIDITY.",
+   "expected": "DENIED with EXPIRED (POST-VALIDITY beside it). Failed checks VT and VL, state EXPIRED.",
    "expected_check": {
     "outcome": "DENIED",
     "failed_checks": [
@@ -1347,9 +1357,9 @@
     "screens/S6-08_02_clinician_inside_window.png",
     "screens/S6-08_03_clinician_expired_before_request.png",
     "screens/S6-08_04_clinician_denied_expired.png",
-    "ledger: STATE_CHECK (result EXPIRED), DATA_ACCESS DENIED (deny_code EXPIRED, failed_checks VT and VL, time_source block-timestamp, decision_time after the expiry)",
+    "ledger: STATE_CHECK (result EXPIRED), DATA_ACCESS DENIED (deny_code EXPIRED, POST-VALIDITY beside it, failed_checks VT and VL, time_source block-timestamp, decision_time after the expiry)",
     "receipt: mint of KEXP",
-    "test: tests/test_core_v2.py (lines 214 to 228, the precedence rule)"
+    "test: tests/test_core_v2.py::test_window_codes_follow_the_state_code_in_the_order_of_the_table"
    ],
    "runs_in": [
     "browser"
@@ -1371,7 +1381,7 @@
     "CREATE KPOST (the same short window as KEXP), APPROVE as did:parent:A only (1/2). Screenshot S6-09_01_guardian_A_1of2.png",
     "after the expiry: REQUEST on KPOST: requester did:hospital:001, context AU, purpose Treatment, scope Observation. Screenshot S6-09_02_clinician_denied_post_validity.png"
    ],
-   "expected": "DENIED with POST-VALIDITY. Failed checks VA, VT and VL, state PENDING_SIGNATURE: the state has no code of its own, so the window code is reported.",
+   "expected": "DENIED with APPROVAL-PENDING (EXPIRED and POST-VALIDITY beside it). Failed checks VA, VT and VL, state EXPIRED.",
    "expected_check": {
     "outcome": "DENIED",
     "failed_checks": [
@@ -1379,13 +1389,13 @@
      "VT",
      "VL"
     ],
-    "state": "PENDING_SIGNATURE"
+    "state": "EXPIRED"
    },
    "deny_code": "APPROVAL-PENDING",
    "evidence": [
     "screens/S6-09_01_guardian_A_1of2.png",
     "screens/S6-09_02_clinician_denied_post_validity.png",
-    "ledger: STATE_CHECK (result PENDING_SIGNATURE), DATA_ACCESS DENIED (deny_code POST-VALIDITY, failed_checks VA, VT, VL)"
+    "ledger: STATE_CHECK (result EXPIRED), DATA_ACCESS DENIED (deny_code APPROVAL-PENDING, EXPIRED and POST-VALIDITY beside it, failed_checks VA, VT, VL)"
    ],
    "runs_in": [
     "browser"
@@ -1393,7 +1403,7 @@
    "needs": [
     "the wait of S6-08"
    ],
-   "note": "An issued consent after its expiry reports EXPIRED, never POST-VALIDITY, because the state code is reported when the state has one. This entry reaches POST-VALIDITY, the ninth code, with a second consent of the same window that was never issued."
+   "note": "A consent that was never issued becomes EXPIRED at the end of its window (decision D12). VA stands before VL and VT in the order of the table (decision D11), so APPROVAL-PENDING is the first code, and the state code EXPIRED and the window code POST-VALIDITY are recorded beside it. An issued consent after its expiry reports EXPIRED with POST-VALIDITY beside it (S6-08)."
   },
   {
    "id": "S6-10",
@@ -1636,7 +1646,7 @@
    "steps": [
     "REQUEST on KPRE a second time: requester did:hospital:001, context AU, purpose Treatment, scope Observation. Screenshot S6-16_01_clinician_denied_pre_validity_again.png"
    ],
-   "expected": "DENIED with PRE-VALIDITY. Failed checks VT and VL. The time of the decision is the block timestamp.",
+   "expected": "DENIED with NOT-STARTED (PRE-VALIDITY beside it). Failed checks VT and VL. The time of the decision is the block timestamp.",
    "expected_check": {
     "outcome": "DENIED",
     "failed_checks": [
@@ -1648,7 +1658,7 @@
    "deny_code": "NOT-STARTED",
    "evidence": [
     "screens/S6-16_01_clinician_denied_pre_validity_again.png",
-    "ledger: STATE_CHECK, DATA_ACCESS DENIED (deny_code PRE-VALIDITY, time_source block-timestamp)",
+    "ledger: STATE_CHECK, DATA_ACCESS DENIED (deny_code NOT-STARTED, PRE-VALIDITY beside it, time_source block-timestamp)",
     "test: tests/test_adversarial.py::test_A6_outside_validity_interval_is_denied"
    ],
    "runs_in": [
@@ -1671,7 +1681,7 @@
    "steps": [
     "REQUEST on KEXP a second time after its expiry: requester did:hospital:001, context AU, purpose Treatment, scope Observation. Screenshot S6-17_01_clinician_denied_expired_again.png"
    ],
-   "expected": "DENIED with EXPIRED. Failed checks VT and VL. The time of the decision is the block timestamp.",
+   "expected": "DENIED with EXPIRED (POST-VALIDITY beside it). Failed checks VT and VL. The time of the decision is the block timestamp.",
    "expected_check": {
     "outcome": "DENIED",
     "failed_checks": [
@@ -1683,7 +1693,7 @@
    "deny_code": "EXPIRED",
    "evidence": [
     "screens/S6-17_01_clinician_denied_expired_again.png",
-    "ledger: STATE_CHECK, DATA_ACCESS DENIED (deny_code EXPIRED, time_source block-timestamp)",
+    "ledger: STATE_CHECK, DATA_ACCESS DENIED (deny_code EXPIRED, POST-VALIDITY beside it, time_source block-timestamp)",
     "test: tests/test_adversarial.py::test_A6_outside_validity_interval_is_denied"
    ],
    "runs_in": [
@@ -1702,31 +1712,36 @@
    "class": "adversarial",
    "attack": "A7",
    "stage": 1,
-   "what": "A7: the requester declares a context other than the context of the consent.",
+   "what": "A7: a request whose context is not the context of the consent: did:hospital:004, whose credential is issued for US, requests on K35, a consent given for AU.",
    "steps": [
-    "REQUEST on K23: requester did:hospital:001, context GB, purpose Treatment, scope Observation. Screenshot S6-18_01_clinician_denied_context.png"
+    "REQUEST on K35 a second time: requester did:hospital:004, purpose Treatment, scope Observation. The request takes US from the credential. Screenshot S6-18_01_clinician_denied_context.png"
    ],
-   "expected": "DENIED with CONTEXT-MISMATCH. Failed check VP.",
+   "expected": "DENIED with CONTEXT-MISMATCH alone. Failed check VP.",
    "expected_check": {
     "outcome": "DENIED",
     "failed_checks": [
      "VP"
-    ]
+    ],
+    "deny_codes": [
+     "CONTEXT-MISMATCH"
+    ],
+    "context": "US"
    },
    "deny_code": "CONTEXT-MISMATCH",
    "evidence": [
     "screens/S6-18_01_clinician_denied_context.png",
-    "ledger: STATE_CHECK, DATA_ACCESS DENIED (context GB, CONTEXT-MISMATCH)",
-    "test: tests/test_adversarial.py::test_A7_jurisdiction_mismatch_is_denied"
+    "ledger: STATE_CHECK, DATA_ACCESS DENIED (context US, CONTEXT-MISMATCH alone)",
+    "test: tests/test_adversarial.py::test_A7_jurisdiction_mismatch_is_denied",
+    "test: tests/test_core_v2.py::test_requester_claims_give_the_context_of_vx_and_open_treatment_only_to_the_treating_clinician"
    ],
    "runs_in": [
     "browser",
     "test suite"
    ],
    "needs": [
-    "K23 issued (S5-02)"
+    "K35 issued (S5-03)"
    ],
-   "can_run_against": "Runs against the running application in the browser. The context is declared by the requester and is not verified against anything else in the prototype: the check is that a declared context other than the consent's is refused."
+   "can_run_against": "Runs against the running application in the browser. It is the same request as S6-06, made a second time: the context of a request is not declared by the requester but taken from the context claim of its credential (decision D8), and the Clinician screen has no field for it, so the attack has no other form on the screen. A context declared beside the credential is given to the request path by service call in S6-30."
   },
   {
    "id": "S6-19",
@@ -1909,6 +1924,231 @@
    "needs": [
     "K22 revoked through the application (S6-20)"
    ]
+  },
+  {
+   "id": "S6-24",
+   "chapter": "6",
+   "section": "6.6.2",
+   "class": "adversarial",
+   "attack": null,
+   "stage": 3,
+   "what": "A revocation during the request path: a request allowed before a revocation and released after it delivers nothing, whether the revocation lands while the proof is verified or between the verification and the release.",
+   "steps": [
+    "test suite, at the closing: tests/test_revocation_release.py::test_revocation_while_the_proof_is_verified_releases_nothing and ::test_revocation_between_the_verification_and_the_release_releases_nothing, their results read from tests/junit.xml of the test suite of the closing"
+   ],
+   "expected": "Both tests pass: in each interleaving the request is DENIED with REVOKED, failed check VL, and no module is released. The scenario is judged at the closing: NO DATA RELEASED when both tests passed, and it fails when one failed, was skipped or is not in the results. Without the test suite it is not run.",
+   "expected_check": {
+    "outcome": "NO DATA RELEASED"
+   },
+   "deny_code": null,
+   "evidence": [
+    "tests/junit.xml",
+    "test: tests/test_revocation_release.py::test_revocation_while_the_proof_is_verified_releases_nothing",
+    "test: tests/test_revocation_release.py::test_revocation_between_the_verification_and_the_release_releases_nothing"
+   ],
+   "runs_in": [
+    "test suite"
+   ],
+   "needs": [
+    "the test suite of the closing"
+   ],
+   "can_run_against": "Runs in the automated test suite only (approved run-tool choice). Each interleaving needs a revocation that lands at one chosen point of one request, which the tests place exactly; on the running application it would need two sessions timed against each other on Sepolia, a mechanism the run does not have."
+  },
+  {
+   "id": "S6-25",
+   "chapter": "6",
+   "section": "6.6.2",
+   "class": "adversarial",
+   "attack": null,
+   "stage": 1,
+   "what": "A forged trigger attestation: an attestation that names did:hospital:001 as its attester and is signed by the wallet of did:hospital:003.",
+   "steps": [
+    "service call on a copy of the record of K22 with a ledger of the tool: the trigger of KTRG (its event 'Hospital admission confirmed' and the attester role doctor) is added on the copy with trigger_service.add_trigger; nothing is stored",
+    "service call: an attestation of that event for the copy, naming did:hospital:001 as the attester and signed by the test wallet of did:hospital:003 (trigger_service.sign_attestation), presented with trigger_service.present_attestation"
+   ],
+   "expected": "The attestation is REJECTED with ATTESTATION-SIGNATURE-INVALID: its signature does not recover to the key of did:hospital:001. The PRESENT_ATTESTATION row of the ledger of the tool records the refusal and the trigger stays unsatisfied. A refused attestation has no deny code.",
+   "expected_check": {
+    "outcome": "REJECTED",
+    "reason": "ATTESTATION-SIGNATURE-INVALID",
+    "trigger_satisfied": false
+   },
+   "deny_code": null,
+   "evidence": [
+    "service/S6-25.json",
+    "test: tests/test_attestation_authority.py::test_forged_attestation_is_refused_and_recorded"
+   ],
+   "runs_in": [
+    "service call"
+   ],
+   "needs": [
+    "KTRG issued with its trigger (S6-10)",
+    "K22 issued, not revoked (S5-01; S6-20 revokes it later)"
+   ],
+   "can_run_against": "Runs by service call on a copy, so that no trigger is added to a consent of the run: a trigger added to K22 itself would change the reference consent of Chapters 6 and 7. The attestation is presented to the function of the same build that the Clinician screen calls."
+  },
+  {
+   "id": "S6-26",
+   "chapter": "6",
+   "section": "6.6.2",
+   "class": "adversarial",
+   "attack": null,
+   "stage": 1,
+   "what": "A trigger attestation replayed from another consent: the attestation that the clinician signed for KTRG in S6-10, with its signature, presented for the same event on another consent.",
+   "steps": [
+    "read: the attestation that the record of KTRG holds (its field attestations), with its signature; the PRESENT_ATTESTATION row of S6-10 keeps no signature",
+    "service call on a copy of the record of K22 with the trigger of KTRG added on the copy, made as in S6-25, with a ledger of the tool: the attestation presented with trigger_service.present_attestation"
+   ],
+   "expected": "The attestation is REJECTED with ATTESTATION-SIGNATURE-INVALID: it names KTRG, not the consent it is presented to. It still verifies for KTRG, the consent it was signed for. The trigger stays unsatisfied. A refused attestation has no deny code.",
+   "expected_check": {
+    "outcome": "REJECTED",
+    "reason": "ATTESTATION-SIGNATURE-INVALID",
+    "trigger_satisfied": false
+   },
+   "deny_code": null,
+   "evidence": [
+    "service/S6-26.json",
+    "test: tests/test_attestation_authority.py::test_attestation_replayed_from_another_consent_is_refused_and_recorded"
+   ],
+   "runs_in": [
+    "service call"
+   ],
+   "needs": [
+    "the attestation of S6-10 recorded for KTRG",
+    "K22 issued, not revoked (S5-01; S6-20 revokes it later)"
+   ],
+   "can_run_against": "Runs by service call on a copy, so that no trigger is added to a consent of the run: a trigger added to K22 itself would change the reference consent of Chapters 6 and 7. The attestation is presented to the function of the same build that the Clinician screen calls."
+  },
+  {
+   "id": "S6-27",
+   "chapter": "6",
+   "section": "6.6.2",
+   "class": "adversarial",
+   "attack": null,
+   "stage": 1,
+   "what": "A trigger attestation by a participant without the authority to attest: did:parent:B, a participant whose credential carries another role (a guardian), as decision D23 allows, signs it in its own wallet.",
+   "steps": [
+    "service call on a copy of the record of K22 with the trigger of KTRG added on the copy, made as in S6-25, with a ledger of the tool: an attestation of the event by did:parent:B, whose credential carries the role guardian, signed by its test wallet (trigger_service.sign_attestation), presented with trigger_service.present_attestation"
+   ],
+   "expected": "Its signature verifies, and the attestation is REJECTED with ATTESTER-NOT-AUTHORISED: the trigger asks for the role doctor, and Algorithm 5.1 refuses the credential of did:parent:B for that role with AUTHORITY_MISMATCH (identity_reason). The trigger stays unsatisfied. A refused attestation has no deny code.",
+   "expected_check": {
+    "outcome": "REJECTED",
+    "reason": "ATTESTER-NOT-AUTHORISED",
+    "identity_reason": "AUTHORITY_MISMATCH",
+    "trigger_satisfied": false
+   },
+   "deny_code": null,
+   "evidence": [
+    "service/S6-27.json",
+    "test: tests/test_attestation_authority.py::test_attestation_by_a_clinician_with_no_authority_is_refused_and_recorded"
+   ],
+   "runs_in": [
+    "service call"
+   ],
+   "needs": [
+    "KTRG issued with its trigger (S6-10)",
+    "K22 issued, not revoked (S5-01; S6-20 revokes it later)"
+   ],
+   "can_run_against": "Runs by service call on a copy, so that no trigger is added to a consent of the run: a trigger added to K22 itself would change the reference consent of Chapters 6 and 7. The attestation is presented to the function of the same build that the Clinician screen calls. The other form that decision D23 names, a clinician whose credential its issuer revoked, runs in the automated test named here."
+  },
+  {
+   "id": "S6-28",
+   "chapter": "6",
+   "section": "6.6.2",
+   "class": "adversarial",
+   "attack": null,
+   "stage": 1,
+   "what": "A revocation requested by a party with no role in the consent: did:hospital:003, neither the patient nor a guardian of K23, signs a revocation request of K23 in its own wallet.",
+   "steps": [
+    "service call on a copy of the record of K23 with a ledger of the tool, as S6-13 makes its request on KTR2: revocation_service.sign_revocation with the test wallet of did:hospital:003, then revocation_service.revoke with no on-chain revoke (NO_CHAIN) and the consent records of the run read only"
+   ],
+   "expected": "The request is DENIED with the reason NOT-A-PARTY and recorded in the ledger of the tool (REVOKE_CONSENT DENIED). Nothing is shredded: the request writes no other row and the copy is not revoked, and the record of K23 and its keys in the key store of the run are unchanged. A refused revocation has no deny code.",
+   "expected_check": {
+    "outcome": "DENIED",
+    "reason": "NOT-A-PARTY"
+   },
+   "deny_code": null,
+   "evidence": [
+    "service/S6-28.json",
+    "test: tests/test_revocation_release.py::test_revocation_request_must_be_signed_by_a_party_of_the_consent"
+   ],
+   "runs_in": [
+    "service call"
+   ],
+   "needs": [
+    "K23 issued (S5-02)"
+   ],
+   "can_run_against": "Runs by service call on a copy: the Guardian screen offers only the guardians of a consent and the Patient screen revokes as the patient, so a party with no role has no button to press, and K23 stays as it is for the scenarios that use it."
+  },
+  {
+   "id": "S6-29",
+   "chapter": "6",
+   "section": "6.6.2",
+   "class": "adversarial",
+   "attack": null,
+   "stage": 1,
+   "what": "Dr Mitchell's identifier without her key: a request that names her did:key as the requester, signed by the wallet of did:hospital:003.",
+   "steps": [
+    "service call on a copy of the record of L with a ledger of the tool: the request of Dr Mitchell's did:key for Observation, purpose Treatment, prepared as the Clinician screen prepares it; its typed data signed by the test wallet of did:hospital:003; submitted with request_service.submit_request"
+   ],
+   "expected": "DENIED with IDENTITY-INVALID: the signature of the request does not recover to the key of her did:key (Algorithm 6.1, line 1). Failed check VI only, nothing released. The DATA_ACCESS row of the ledger of the tool names the address of the wallet of did:hospital:003 as the signer, and Layan's ledger holds no row of it.",
+   "expected_check": {
+    "outcome": "DENIED",
+    "failed_checks": [
+     "VI"
+    ],
+    "deny_codes": [
+     "IDENTITY-INVALID"
+    ],
+    "modules_released": []
+   },
+   "deny_code": "IDENTITY-INVALID",
+   "evidence": [
+    "service/S6-29.json",
+    "test: tests/test_wallet_signing.py::test_access_request_signed_in_the_clinician_wallet_is_accepted_and_the_derived_key_refused"
+   ],
+   "runs_in": [
+    "service call"
+   ],
+   "needs": [
+    "L issued (CS-03)",
+    "the did:key of Dr Mitchell's account, given at the first start"
+   ],
+   "can_run_against": "Runs by service call on a copy of L (approved run-tool choice), so that Layan's ledger, which the auditor's review of CS-13 reads, holds no row of it."
+  },
+  {
+   "id": "S6-30",
+   "chapter": "6",
+   "section": "6.6.2",
+   "class": "adversarial",
+   "attack": null,
+   "stage": 1,
+   "what": "A credential issued for US with the context AU declared beside it: did:hospital:004, whom K35 names, declares AU.",
+   "steps": [
+    "service call on a copy of the record of K35 with a ledger of the tool: the request path that the Clinician screen calls, request_service.submit_request, for did:hospital:004 (signed by its test wallet), Observation for Treatment, with the context AU declared"
+   ],
+   "expected": "DENIED with CONTEXT-MISMATCH alone, failed check VP: the context of the decision is US, the context of the credential, and the context declared is not compared (decision D8).",
+   "expected_check": {
+    "outcome": "DENIED",
+    "failed_checks": [
+     "VP"
+    ],
+    "deny_codes": [
+     "CONTEXT-MISMATCH"
+    ],
+    "context": "US"
+   },
+   "deny_code": "CONTEXT-MISMATCH",
+   "evidence": [
+    "service/S6-30.json",
+    "test: tests/test_core_v2.py::test_requester_claims_give_the_context_of_vx_and_open_treatment_only_to_the_treating_clinician"
+   ],
+   "runs_in": [
+    "service call"
+   ],
+   "needs": [
+    "K35 issued (S5-03)"
+   ],
+   "can_run_against": "Runs by service call on a copy: the Clinician screen has no field for the context (decision D8), so a context can be declared beside the credential only to the function that the screen calls."
   },
   {
    "id": "S7-01",

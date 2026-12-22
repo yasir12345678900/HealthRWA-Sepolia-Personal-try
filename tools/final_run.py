@@ -171,6 +171,15 @@ RECEIPT_WAITS = (0, 2, 5, 10, 20)
 # The labels of the parties in the scenario list (about.identities), which the run maps to the did:key of each wallet.
 CLINICIAN, REGISTRAR = "did:hospital:001", "did:hospital:002"
 NO_CREDENTIAL = "did:hospital:999"           # a clinician wallet whose did:key holds no credential (S5-11)
+FURTHER_CLINICIAN = "did:hospital:003"       # a further clinician, whose wallet signs for others (S6-25, S6-28, S6-29)
+# The clinician that K35 names, whose credential is issued for US and names the scenario patient as treated (decision D8,
+# approved run-tool choice): the context of its requests is US (S6-06, S6-18, S6-30)
+US_CLINICIAN = "did:hospital:004"
+# S6-24, a revocation during the request path, runs in the automated test suite (approved run-tool choice): these two
+# tests, whose results the closing reads from tests/junit.xml
+REVOKED_DURING_THE_REQUEST = (
+    "tests/test_revocation_release.py::test_revocation_while_the_proof_is_verified_releases_nothing",
+    "tests/test_revocation_release.py::test_revocation_between_the_verification_and_the_release_releases_nothing")
 TEST_WALLET = "a test wallet of the run tool"
 ZERO_ADDRESS = "0x" + "00" * 20
 # The chains on which a rehearsal may run: local test chains whose endpoint is on this machine (decision D4: the test
@@ -1118,6 +1127,7 @@ class Run:
         self.screens = self.app = self.browser = self.playwright = None
         self.url = None
         self.refusals = None                # the Refusals account (an eth_account LocalAccount), held in memory only
+        self.suite = None                   # the results of the test suite of this closing, by test (S6-24)
         self.current = None
         # the rows that an attempt of the running part added before it broke off, and those taken from them
         self.earlier, self.reused = set(), set()
@@ -2146,22 +2156,31 @@ class Run:
         return {"request_id": uuid.uuid4().hex, "consent_id": consent.consent_id, "requester_did": did, "scope": scope,
                 "purpose": purpose, "context": context, "time": now, "statement": statement, "typed_data": typed}
 
-    def on_copy(self, consent, requester=CLINICIAN, scope=("Observation",), purpose="Treatment", context="AU"):
+    def on_copy(self, consent, requester=CLINICIAN, scope=("Observation",), purpose="Treatment", context="AU", signed_by=None):
         """The request path that the Clinician screen calls, on a copy of a record with a ledger of the tool. The request
-        is prepared and signed by the test wallet of the requester first, as on the screen (decision D5)."""
-        from services import request_service
+        is prepared and signed by the test wallet of the requester first, as on the screen (decision D5). With
+        `signed_by`, a label, the test wallet of that other party signs the typed data of the requester's request in its
+        place (S6-29). The context of the decision is the one its DATA_ACCESS row records: the context claim of the
+        requester's credential (decision D8), whatever `context` declares."""
+        from services import identity_service, request_service
         ledger, did, now = ToolLedger(), self.did(requester), self.trusted()
         prepared = signature = None
         try:
             prepared = self.prepared_on_copy(consent, did, list(scope or []) if isinstance(scope, (list, tuple)) else scope,
                                              purpose, now)
-            signature = self.parties.sign(did, prepared["typed_data"])
+            if signed_by is None:
+                signature = self.parties.sign(did, prepared["typed_data"])
+            else:
+                signature = identity_service.sign_typed_data(did, prepared["typed_data"],
+                                                             signer=self.parties.account(signed_by))[0]
         except Exception as error:
             self.remark(f"the request on the copy could not be prepared and signed ({(redact(error).splitlines() or [''])[0][:120]})")
         out = request_service.submit_request(consent, did, scope, purpose, context, time=now, audit=ledger, save=keep_nothing,
                                              prepared=prepared, signature=signature)
-        return {"outcome": out["outcome"], "deny_code": out["deny_code"], "failed_checks": out["failed_checks"],
-                "state": out["state"], "modules_released": out["modules"], "rows_in_the_ledger_of_the_tool": ledger.rows}
+        return {"outcome": out["outcome"], "deny_code": out["deny_code"], "deny_codes": out.get("deny_codes"),
+                "failed_checks": out["failed_checks"], "state": out["state"], "modules_released": out["modules"],
+                "context": ((out.get("audit_event") or {}).get("metadata") or {}).get("context"),
+                "rows_in_the_ledger_of_the_tool": ledger.rows}
 
     def revocation_rows(self, key):
         """The rows of the revocation of a consent: the REVOKE_CONSENT row that revoked it (or, when there is none, the
@@ -2500,7 +2519,11 @@ class Run:
         self.denied("K22", purpose="Research", after="S6-05_01_clinician_denied_purpose")
 
     def s6_06(self):
-        self.denied("K22", context="US", after="S6-06_01_clinician_denied_context")
+        # Decision D8: the context of a request is the context claim of the requester's credential, and the Clinician screen
+        # has no field for it. K35 names did:hospital:004, whose credential is issued for US and names the scenario patient
+        # as treated, so its request on K35, given for AU, is refused with CONTEXT-MISMATCH alone
+        got = self.denied("K35", requester=US_CLINICIAN, after="S6-06_01_clinician_denied_context")
+        self.note(deny_codes=got["deny_codes"], context=got["context"])
 
     def s6_07(self):
         self.create("KPRE", shot_done="S6-07_01_patient_created_future_start")
@@ -2674,7 +2697,9 @@ class Run:
         self.denied("KEXP", after="S6-17_01_clinician_denied_expired_again")
 
     def s6_18(self):
-        self.denied("K23", context="GB", after="S6-18_01_clinician_denied_context")
+        # the request of S6-06 made a second time (decision D8): the requester cannot declare another context on the screen
+        got = self.denied("K35", requester=US_CLINICIAN, after="S6-18_01_clinician_denied_context")
+        self.note(deny_codes=got["deny_codes"], context=got["context"])
 
     def s6_19(self):
         got = self.denied("K22", before="S6-19_01_clinician_revoked_before_request", after="S6-19_02_clinician_denied_revoked")
@@ -2813,6 +2838,141 @@ class Run:
                   checks={"one notice names the recipient": len(notices) == 1 and m.get("recipient_did") == self.did(CLINICIAN),
                           "it names the two releases": m.get("releases") == 2,
                           "it names the modules received": sorted(notices[-1]["scope"] or []) == ["Medication", "Observation"] if notices else False})
+
+    # ---- the further scenarios of Chapter 6 with an adversary (Section 6.6.2, decision D24) ------------------------
+    def s6_24(self):
+        """A revocation during the request path (approved run-tool choice): the two interleavings run in the automated test
+        suite, and the scenario is judged at the closing from the results of the suite of that closing, which
+        tests/junit.xml gives (test_results). NO DATA RELEASED when both tests passed; a test that failed, was skipped or
+        is not in the results fails the scenario. Without the suite the scenario is not run."""
+        if self.suite is None:
+            raise NotRun("the test suite was not run at this closing")
+        found = {node.split("::")[1]: self.suite.get(node, "not in this run") for node in REVOKED_DURING_THE_REQUEST}
+        self.evidence("tests/junit.xml")
+        self.note(outcome="NO DATA RELEASED" if all(o == "passed" for o in found.values()) else None, tests=found,
+                  checks={f"{name} passed": o == "passed" for name, o in found.items()})
+
+    def trigger_copy(self):
+        """S6-25 to S6-27 (decision D23): a copy of the record of K22 with the trigger of KTRG added on the copy
+        (trigger_service.add_trigger), a ledger of the tool and the time of the chain. Nothing of it is stored
+        (keep_nothing). Returns the copy, its trigger, the ledger and the time."""
+        from services import trigger_service
+        triggers = [t for t in (self.consent(self.cid("KTRG")).triggers or []) if isinstance(t, dict) and t.get("event")]
+        if not triggers:
+            raise NotRun("the record of KTRG holds no trigger")
+        copied, ledger, now = self.consent(self.cid("K22")), ToolLedger(), self.trusted()
+        trigger = trigger_service.add_trigger(copied, triggers[0]["event"], attester_role=triggers[0].get("attester_role"),
+                                              now=now["time"], audit=ledger.log, save=keep_nothing)
+        return copied, trigger, ledger, now
+
+    def attested(self, consent, trigger, ledger, now, attestation, called):
+        """Present `attestation` for the trigger of the copy of trigger_copy, as the Clinician screen presents one
+        (trigger_service.present_attestation), keep the answer as service/<id>.json and note what the PRESENT_ATTESTATION
+        row of the ledger of the tool records, and whether the trigger was satisfied. Returns the answer."""
+        from services import trigger_service
+        answer = trigger_service.present_attestation(consent, attestation, trigger_id=trigger["id"], now=now["time"],
+                                                     audit=ledger.log, save=keep_nothing)
+        row = [e for e in ledger.rows if e["action"] == "PRESENT_ATTESTATION"][-1]
+        self.service({"called": called, "on": f"a copy of the record of K22 ({consent.consent_id}) with the trigger of KTRG "
+                      "added on the copy", "attestation_presented": attestation, "answer": answer,
+                      "trigger_satisfied": trigger.get("satisfied") is True, "rows_in_the_ledger_of_the_tool": ledger.rows})
+        self.note(outcome=row["result"], reason=(row.get("metadata") or {}).get("reason"),
+                  trigger_satisfied=trigger.get("satisfied") is True)
+        return answer
+
+    def s6_25(self):
+        """A forged attestation (decision D23): it names did:hospital:001 as its attester and is signed by the wallet of
+        did:hospital:003."""
+        from services import trigger_service
+        consent, trigger, ledger, now = self.trigger_copy()
+        wallet = self.parties.account(FURTHER_CLINICIAN)
+        forged = trigger_service.sign_attestation(self.did(CLINICIAN), consent, trigger["event"], signed_at=now["time"],
+                                                  signer=wallet)
+        signer = trigger_service.attestation_signer(forged, consent)
+        self.attested(consent, trigger, ledger, now, forged, "sign_attestation (attester did:hospital:001, signed by the test "
+                      "wallet of did:hospital:003), present_attestation")
+        self.note(checks={"the attestation is signed by the wallet of did:hospital:003": wallet is not None and signer == wallet.address})
+
+    def s6_26(self):
+        """An attestation replayed from another consent (decisions D23 and Q11): the attestation of S6-10 as the record of
+        KTRG holds it, with its signature (the PRESENT_ATTESTATION row keeps none), presented for the same event on the
+        copy of K22."""
+        from services import trigger_service
+        ktrg = self.consent(self.cid("KTRG"))
+        recorded = [a for a in (ktrg.attestations or []) if isinstance(a, dict) and a.get("signature")]
+        if not recorded:
+            raise NotRun("the record of KTRG holds no attestation with its signature (S6-10)")
+        replayed = dict(recorded[-1])
+        consent, trigger, ledger, now = self.trigger_copy()
+        self.attested(consent, trigger, ledger, now, replayed, f"present_attestation of the attestation recorded for KTRG "
+                      f"({ktrg.consent_id})")
+        self.note(checks={"the attestation verifies for KTRG, the consent it was signed for":
+                          trigger_service.verify_attestation_signature(replayed, ktrg) is True})
+
+    def s6_27(self):
+        """An attester without the authority to attest (decision D23, as built): a participant whose credential carries
+        another role, a guardian (did:parent:B), signs the attestation in its own wallet."""
+        from services import trigger_service
+        consent, trigger, ledger, now = self.trigger_copy()
+        guardian = "did:parent:B"
+        attestation = trigger_service.sign_attestation(self.did(guardian), consent, trigger["event"], signed_at=now["time"],
+                                                       signer=self.parties.account(guardian))
+        answer = self.attested(consent, trigger, ledger, now, attestation, "sign_attestation (attester did:parent:B, signed by "
+                               "its own test wallet), present_attestation")
+        checks = answer.get("checks") or {}
+        self.note(identity_reason=checks.get("identity_reason"),
+                  checks={"the signature of the attestation verifies (Sig_valid)": checks.get("Sig_valid") is True})
+
+    def s6_28(self):
+        """A revocation requested by a party of no role in the consent: did:hospital:003 signs a revocation request of K23
+        in its own wallet, made on a copy of the record with a ledger of the tool and no chain, as S6-13 makes its request
+        on KTR2."""
+        from services import revocation_service
+        consent_id = self.cid("K23")
+        before, keys = self.record(consent_id), self.key_references(consent_id)
+        consent, ledger, now = self.consent(consent_id), ToolLedger(), self.trusted()
+        revoker = self.did(FURTHER_CLINICIAN)
+        signature, address = revocation_service.sign_revocation(revoker, consent.consent_id,
+                                                                signer=self.parties.account(FURTHER_CLINICIAN))
+        answer = revocation_service.revoke(consent, revoker, signature=signature, now=now["time"], time_label=now["source"],
+                                           onchain_revoke=revocation_service.NO_CHAIN, audit=ledger,
+                                           consent_store=self.run_store())
+        rows = [e for e in ledger.rows if e["action"] == "REVOKE_CONSENT"]
+        self.service({"called": "sign_revocation (the test wallet of did:hospital:003), revoke", "on": f"a copy of the record "
+                      f"of K23 ({consent_id})", "revoker": revoker, "signer": address, "result": answer["result"],
+                      "reason": answer["reason"], "rows_in_the_ledger_of_the_tool": ledger.rows})
+        self.note(outcome=rows[-1]["result"] if rows else None,
+                  reason=(rows[-1].get("metadata") or {}).get("reason") if rows else None,
+                  checks={"nothing is shredded: the request wrote its REVOKE_CONSENT row alone and the copy is not revoked":
+                              [e["action"] for e in ledger.rows] == ["REVOKE_CONSENT"] and consent.revoked is False,
+                          "the record of K23 and its keys in the key store of the run are unchanged":
+                              self.record(consent_id) == before and self.key_references(consent_id) == keys})
+
+    def s6_29(self):
+        """Dr Mitchell's identifier without her key (approved run-tool choice): a request that names her did:key, signed by
+        the wallet of did:hospital:003 over the same typed data, on a copy of L with a ledger of the tool, so that Layan's
+        ledger holds no row of it."""
+        wallet = self.parties.account(FURTHER_CLINICIAN)
+        got = self.on_copy(self.consent(self.cid("L")), requester="Mitchell", signed_by=FURTHER_CLINICIAN)
+        access = [e for e in got["rows_in_the_ledger_of_the_tool"] if e["action"] == "DATA_ACCESS"]
+        signed = ((access[-1].get("metadata") or {}).get("request_signature") or {}) if access else {}
+        self.service({"called": "the request prepared as prepare_request prepares it, its typed data signed by the test wallet "
+                      "of did:hospital:003, submit_request", "on": f"a copy of the record of L ({self.cid('L')})",
+                      "requester": self.did("Mitchell"), "signed_by": wallet.address if wallet else None, **got})
+        self.note(outcome=got["outcome"], deny_code=got["deny_code"], deny_codes=got["deny_codes"],
+                  failed_checks=got["failed_checks"], modules_released=got["modules_released"],
+                  checks={"the request is signed by the wallet of did:hospital:003": wallet is not None and
+                          str(signed.get("signer") or "").lower() == wallet.address.lower()})
+
+    def s6_30(self):
+        """A credential issued for US with the context AU declared beside it (decision D8): did:hospital:004, whom K35
+        names, on a copy of K35 with a ledger of the tool. The request path takes the context of the credential and does
+        not compare the context declared (services/request_service.submit_request)."""
+        got = self.on_copy(self.consent(self.cid("K35")), requester=US_CLINICIAN, context="AU")
+        self.service({"called": "submit_request (signed by the test wallet of did:hospital:004) with the context AU declared",
+                      "on": f"a copy of the record of K35 ({self.cid('K35')})", **got})
+        self.note(outcome=got["outcome"], deny_code=got["deny_code"], deny_codes=got["deny_codes"],
+                  failed_checks=got["failed_checks"], context=got["context"], modules_released=got["modules_released"])
 
     # ---- the scenarios of Chapter 7 -----------------------------------------------------------------------
     def verification(self, tx_hash):
@@ -3197,18 +3357,20 @@ class Run:
             ("S5-11", "", "s5_11"), ("S6-08", "creation, issue and the request inside the window", "s6_08_issue"),
             ("S6-09", "creation and one approval", "s6_09_create"), ("S6-07", "", "s6_07"), ("S6-16", "", "s6_16"),
             ("S6-01", "", "s6_01"), ("S7-01", "", "s7_01"), ("S6-03", "", "s6_03"), ("S6-04", "", "s6_04"), ("S6-05", "", "s6_05"),
-            ("S6-06", "", "s6_06"), ("S6-14", "", "s6_14"), ("S6-15", "", "s6_15"), ("S6-18", "", "s6_18"), ("S7-04", "", "s7_04"),
-            ("S7-05", "", "s7_05"), ("S7-06", "", "s7_06"), ("S7-07", "", "s7_07"), ("S7-08", "", "s7_08"), ("S7-09", "", "s7_09"),
+            ("S6-06", "", "s6_06"), ("S6-14", "", "s6_14"), ("S6-15", "", "s6_15"), ("S6-18", "", "s6_18"), ("S6-30", "", "s6_30"),
+            ("S7-04", "", "s7_04"), ("S7-05", "", "s7_05"), ("S7-06", "", "s7_06"), ("S7-07", "", "s7_07"), ("S7-08", "", "s7_08"), ("S7-09", "", "s7_09"),
             ("S6-02", "creation, issue and the granted request", "s6_02_issue"), ("S7-10", "the kept proof", "s7_10_keep"),
             ("S6-02", "the guardian's revocation", "s6_02_revoke"), ("S7-10", "the kept proof presented", "s7_10_present"),
-            ("S6-12", "", "s6_12"), ("S6-10", "", "s6_10"), ("S6-11", "creation and the request the day before", "s6_11_day_before"),
+            ("S6-12", "", "s6_12"), ("S6-10", "", "s6_10"), ("S6-25", "", "s6_25"), ("S6-26", "", "s6_26"), ("S6-27", "", "s6_27"),
+            ("S6-28", "", "s6_28"), ("S6-11", "creation and the request the day before", "s6_11_day_before"),
             ("S6-08", "after the expiry", "s6_08_expired"), ("S6-09", "after the expiry", "s6_09_expired"), ("S6-17", "", "s6_17"),
             ("S7-02", "", "s7_02"), ("S7-11", "", "s7_11"), ("S6-20", "", "s6_20"), ("S6-21", "", "s6_21"), ("S6-22", "", "s6_22"),
             ("S6-23", "", "s6_23"), ("S6-19", "", "s6_19"), ("S7-03", "", "s7_03"), ("CS-01", "", "cs_01"), ("CS-02", "", "cs_02"),
-            ("CS-04", "", "cs_04"), ("CS-03", "", "cs_03"), ("CS-05", "", "cs_05"), ("CS-06", "", "cs_06")],
+            ("CS-04", "", "cs_04"), ("CS-03", "", "cs_03"), ("CS-05", "", "cs_05"), ("CS-06", "", "cs_06"), ("S6-29", "", "s6_29")],
         2: [("S6-11", "the request after midnight", "s6_11_majority"), ("S6-13", "", "s6_13"), ("CS-07", "", "cs_07")],
         3: [("CS-08", "", "cs_08"), ("CS-09", "", "cs_09"), ("CS-10", "", "cs_10"), ("CS-11", "", "cs_11"), ("CS-12", "", "cs_12")],
-        "close": [("CS-13", "", "cs_13")],
+        # the auditor's review closes the run, and S6-24 is judged from the test suite of the closing
+        "close": [("CS-13", "", "cs_13"), ("S6-24", "", "s6_24")],
     }
 
     def last_part(self, scenario_id):
@@ -3783,7 +3945,7 @@ class Run:
 
     def close(self, with_tests=True):
         """The closing evidence: the auditor's review with the verification tool, the ledger, the receipts, the links,
-        the test suite, the summary and the README of the folder."""
+        the test suite and S6-24, which is judged from it, the summary and the README of the folder."""
         self.say("Closing evidence")
         ledger = self.export_ledger()
         # The auditor's review and the verification cover the ledger as it stands at the closing. When rows were
@@ -3814,6 +3976,12 @@ class Run:
         self.measure_gas(receipts)
         self.write_timings_readme()
         line, tests = self.run_tests() if with_tests else ("the test suite was not run", {})
+        # S6-24 runs in the test suite: it is judged from the suite of this closing, at every closing, and is not run
+        # when the closing runs no suite
+        self.suite = tests if with_tests else None
+        self.state["done"] = [key for key in self.state["done"] if key != "S6-24:"]
+        self.state["results"]["S6-24"], self.state["observed"]["S6-24"] = {}, {}
+        self.run_part("close", "S6-24", "", "s6_24")
         self.check_build("closing")                # the files are still those of the first start, or README.md says which are not
         self.state["tests"] = line
         self.state["closed"] = True

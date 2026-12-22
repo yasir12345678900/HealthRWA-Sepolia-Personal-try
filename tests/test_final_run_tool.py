@@ -2,6 +2,8 @@
 and its order, the comparison of observed with expected, the summary table, the messages when a setting is missing, the
 environment of the child processes, the stores it may only read, and the request path on a copy with a ledger of the
 tool. The run itself needs the application, a chain and a browser, and is made outside the test suite."""
+import copy
+import dataclasses
 import json
 import os
 import sqlite3
@@ -38,10 +40,25 @@ def _run(tool, listed, folder):
 def test_scenario_list_is_complete_and_every_deny_code_is_one_of_the_table(tool, listed):
     from services import access_service
     ids = [s["id"] for s in listed.scenarios]
-    assert len(ids) == 59 and len(set(ids)) == 59
+    assert len(ids) == 66 and len(set(ids)) == 66
     counts = {c: sum(1 for s in listed.scenarios if s["class"] == c) for c in ("valid", "negative", "adversarial", "case study")}
-    assert counts == {"valid": 9, "negative": 18, "adversarial": 19, "case study": 13}
-    assert dict(counts, total=59) == listed.about["count"]
+    assert counts == {"valid": 9, "negative": 18, "adversarial": 26, "case study": 13}
+    assert dict(counts, total=66) == listed.about["count"]
+    # the further scenarios of Chapter 6 with an adversary are reported in Section 6.6.2 (decision D24), with no attack
+    # number of their own, and all run in stage 1 but S6-24, which the closing judges from the test suite
+    added = [listed.by_id[f"S6-{n}"] for n in range(24, 31)]
+    assert {(s["chapter"], s["section"], s["class"], s["attack"]) for s in added} == {("6", "6.6.2", "adversarial", None)}
+    assert [s["stage"] for s in added] == [3, 1, 1, 1, 1, 1, 1] and listed.by_id["S6-24"]["runs_in"] == ["test suite"]
+    # decision D8: K35 names did:hospital:004, whose credential is issued for US, and S6-06 and S6-18 request on it
+    assert listed.about["consents"]["K35"]["clinician"] == "did:hospital:004"
+    for sid in ("S6-06", "S6-18", "S6-30"):
+        assert listed.by_id[sid]["expected_check"]["deny_codes"] == ["CONTEXT-MISMATCH"] and "K35" in listed.by_id[sid]["steps"][0]
+        assert listed.by_id[sid]["expected_check"]["context"] == "US"
+    # decisions D11 and D12: the first code is shown, the others are recorded beside it
+    assert listed.by_id["S6-09"]["expected_check"]["state"] == "EXPIRED"
+    assert listed.by_id["S6-07"]["expected"].startswith("DENIED with NOT-STARTED (PRE-VALIDITY beside it).")
+    assert listed.by_id["S6-16"]["expected"].startswith("DENIED with NOT-STARTED (PRE-VALIDITY beside it).")
+    assert "precedence" not in json.dumps(listed.by_id["S6-08"])
     for s in listed.scenarios:
         assert s["deny_code"] is None or s["deny_code"] in access_service.DENY_CODES      # the first code of the table (D11)
         assert s["expected_check"].get("outcome") and s["steps"] and s["evidence"] and s["runs_in"]
@@ -84,8 +101,10 @@ def test_every_scenario_has_its_place_in_the_run_and_every_step_a_function(tool,
         for sid, part, function in steps:
             assert callable(getattr(tool.Run, function)), function
             listed_stage = listed.by_id[sid]["stage"]
-            # a scenario runs in its own stage. Three of them begin in stage 1, and the auditor's review closes the run
-            assert stage == listed_stage or (stage == 1 and sid in ("S6-11", "S6-08", "S6-09")) or (stage == "close" and sid == "CS-13")
+            # a scenario runs in its own stage. Three of them begin in stage 1, the auditor's review closes the run, and
+            # S6-24 is judged from the test suite of the closing
+            assert stage == listed_stage or (stage == 1 and sid in ("S6-11", "S6-08", "S6-09")) or \
+                (stage == "close" and sid in ("CS-13", "S6-24"))
     parts = [(sid, part) for steps in stages.values() for sid, part, _ in steps]
     assert len(parts) == len(set(parts))
     # the guardian's revocation of S6-02 stands between the two parts of S7-10, and K22 is revoked late
@@ -97,6 +116,14 @@ def test_every_scenario_has_its_place_in_the_run_and_every_step_a_function(tool,
     # case study (CS-04) between Mr Faisal's approval (CS-02) and Mrs Huda's (CS-03), as decisions D9 and D21 ask
     assert first.index("S5-01") < first.index("S5-12") < len(first) - 1 - first[::-1].index("S5-01")
     assert first.index("CS-02") < first.index("CS-04") < first.index("CS-03") < first.index("CS-05")
+    # the further scenarios of Chapter 6 with an adversary: the attestations after the trigger run of S6-10 and before
+    # the revocation of K22 (S6-20), Dr Mitchell's identifier after CS-06, and S6-24 at the closing after CS-13
+    assert first.index("S6-10") < min(first.index(s) for s in ("S6-25", "S6-26", "S6-27")) and \
+        max(first.index(s) for s in ("S6-25", "S6-26", "S6-27")) < first.index("S6-20")
+    assert first.index("S6-29") > first.index("CS-06") and first.index("S6-30") > first.index("S5-03")
+    assert stages["close"] == [("CS-13", "", "cs_13"), ("S6-24", "", "s6_24")]
+    assert [s for s in listed.about["run_order"]["stage 1"] if s in ("S6-10", "S6-25", "S6-26", "S6-27", "S6-28", "S6-20")] == \
+        ["S6-10", "S6-25", "S6-26", "S6-27", "S6-28", "S6-20"]
 
 
 def test_every_screenshot_of_the_list_is_taken_by_the_tool(listed):
@@ -165,14 +192,14 @@ def test_failed_scenario_does_not_hide_the_others_in_the_run_or_in_the_summary(t
     # the summary holds every scenario of the list: the four that ran, and the others as NOT RUN
     with open(tmp_path / "summary" / "summary.json") as f:
         summary = json.load(f)
-    assert summary["counts"] == {"PASS": 2, "FAIL": 0, "ERROR": 1, "NOT RUN": 56} and len(summary["rows"]) == 59
+    assert summary["counts"] == {"PASS": 2, "FAIL": 0, "ERROR": 1, "NOT RUN": 63} and len(summary["rows"]) == 66
     row = {r["scenario"]: r for r in summary["rows"]}
     assert (row["S6-03"]["expected deny code"], row["S6-03"]["observed deny code"], row["S6-03"]["result"]) == ("OUT-OF-SCOPE", "OUT-OF-SCOPE", "PASS")
     assert row["S6-04"]["result"] == "ERROR" and "the page did not answer" in row["S6-04"]["remark"]
     assert row["S7-01"]["result"] == "NOT RUN" and row["S7-01"]["remark"] == "not reached in this run"
     text = open(tmp_path / "summary" / "summary.md").read()
-    assert "59 scenarios: 2 PASS, 0 FAIL, 1 ERROR, 56 NOT RUN." in text and "| S6-05 | negative |" in text
-    assert open(tmp_path / "summary" / "summary.csv").read().count("\n") == 60
+    assert "66 scenarios: 2 PASS, 0 FAIL, 1 ERROR, 63 NOT RUN." in text and "| S6-05 | negative |" in text
+    assert open(tmp_path / "summary" / "summary.csv").read().count("\n") == 67
     # a second start continues: what passed is not run again, and the failed scenario is tried again
     again = _run(tool, listed, tmp_path)
     again.ledger = lambda: []
@@ -1384,7 +1411,11 @@ def test_summary_names_the_reason_of_a_refusal_in_the_decision_columns(tool, lis
     assert row["S7-01"]["observed decision"] == "" and row["S6-01"]["expected decision"] == "GRANTED"
     # every scenario that expects a reason which is not a deny code shows it
     reasoned = [s["id"] for s in listed.scenarios if any(k in s["expected_check"] for k in ("reason_text", "failed_predicates", "reason", "approval_reason", "new_proof"))]
-    assert len(reasoned) == 16 and all("(" in row[i]["expected decision"] for i in reasoned)
+    assert len(reasoned) == 20 and all("(" in row[i]["expected decision"] for i in reasoned)
+    # the refused attestations and the refused revocation of the further scenarios of Chapter 6 (S6-25 to S6-28)
+    assert [row[i]["expected decision"] for i in ("S6-25", "S6-26", "S6-27", "S6-28")] == [
+        "REJECTED (ATTESTATION-SIGNATURE-INVALID)", "REJECTED (ATTESTATION-SIGNATURE-INVALID)", "REJECTED (ATTESTER-NOT-AUTHORISED)",
+        "DENIED (NOT-A-PARTY)"]
     tool.write_summary(str(tmp_path), listed.scenarios, results)
     text = open(tmp_path / "summary.md").read()
     assert "| REJECTED (tag already seen) |  | REJECTED (tag already seen) |" in text and "REJECTED (time is too old)" in open(tmp_path / "summary.csv").read()
@@ -2242,3 +2273,210 @@ def test_a_party_who_signs_by_hand_is_told_to_make_the_refused_request_again_and
                           "decision D19). Prepare it again, so that it takes a new t, and sign it at once.")
     observed = run.state["observed"]["CS-05"]
     assert observed["outcome"] == "GRANTED" and observed["proving_ms"] == 2104.5
+
+
+# ---- S6-06 and S6-18 under decision D8, and the further scenarios of Chapter 6 with an adversary (S6-24 to S6-30) ---------
+
+def test_s6_06_and_s6_18_are_requests_of_the_us_clinician_on_k35_and_declare_no_context(tool, listed, tmp_path):
+    """Decision D8: the Clinician screen takes the context of a request from the requester's credential, and its action
+    refuses to declare another one. S6-06 and S6-18 are requests of did:hospital:004, whom K35 names and whose credential
+    is issued for US, on K35: the screen action is given nothing but the default, and the refusal is CONTEXT-MISMATCH
+    alone with the context US recorded."""
+    from tools.final_run_screens import Screens
+    rows = []
+    run = _continued(tool, listed, tmp_path, rows)
+    run.state["consents"]["K35"] = "consent-35"
+    typed, codes = [], ["CONTEXT-MISMATCH"]
+
+    def request(consent_id, requester, scope, purpose, context, shot_before=None, shot_after=None):
+        page = SimpleNamespace(open=lambda role: typed.append(role), fill=lambda label, value: typed.append((label, value)),
+                               pick=lambda label, value: typed.append((label, value)), choose=lambda label, values: None)
+        # the screen action itself, which stops on a declared context other than AU
+        Screens.clinician(page, consent_id, requester, scope, purpose, context)
+        run.screens.row(consent_id, "STATE_CHECK", "ACTIVE", actor="System", lifecycle={"operation": "ACCESS"})
+        run.screens.row(consent_id, "DATA_ACCESS", "DENIED", actor=requester, scope=scope, purpose=purpose, context="US",
+                        deny_code=codes[0], deny_codes=list(codes), failed_checks=["VP"], modules_released=[],
+                        time_source="block-timestamp")
+        run.screens.shot(shot_after)
+    run.screens.request = request
+    for sid in ("S6-06", "S6-18"):
+        run.run_part(1, sid, "", sid.lower().replace("-", "_"))
+        assert run.state["results"][sid]["result"] == "PASS", run.state["results"][sid]
+        assert run.state["observed"][sid]["context"] == "US" and run.state["observed"][sid]["deny_codes"] == ["CONTEXT-MISMATCH"]
+    us_clinician = run.did("did:hospital:004")
+    assert typed == ["Clinician", ("Enter Authorised Consent ID", "consent-35"), ("Your Clinician DID (requester)", us_clinician)] * 2
+    assert [(e["consent_id"], e["actor_did"]) for e in rows if e["action"] == "DATA_ACCESS"] == [("consent-35", us_clinician)] * 2
+    # a refusal with a second code beside CONTEXT-MISMATCH is not the refusal of the scenario
+    codes.append("PURPOSE-MISMATCH")
+    run.state["done"].remove("S6-18:")
+    run.run_part(1, "S6-18", "", "s6_18")
+    assert run.state["results"]["S6-18"]["result"] == "FAIL"
+    assert run.state["results"]["S6-18"]["differences"] == [
+        "deny_codes: observed ['CONTEXT-MISMATCH', 'PURPOSE-MISMATCH'], expected ['CONTEXT-MISMATCH']"]
+
+
+def test_revocation_during_the_request_path_is_judged_at_each_closing_from_the_junit_file_of_its_suite(tool, listed, tmp_path):
+    """S6-24 (approved run-tool choice): the two interleavings of tests/test_revocation_release.py run in the test suite,
+    and the closing judges the scenario from the results of its own suite, read from the JUnit file: NO DATA RELEASED
+    when both passed, FAIL when one failed or was skipped, and NOT RUN when the closing runs no suite."""
+    rows = [_decision("e1", "STATE_CHECK", "block-timestamp")]
+    names = [node.split("::")[1] for node in tool.REVOKED_DURING_THE_REQUEST]
+    junit = tmp_path / "junit.xml"
+
+    def closing(first, second, with_tests=True):
+        junit.write_text('<testsuites><testsuite>'
+                         f'<testcase classname="tests.test_revocation_release" name="{names[0]}">{first}</testcase>'
+                         f'<testcase classname="tests.test_revocation_release" name="{names[1]}">{second}</testcase>'
+                         '</testsuite></testsuites>')
+        run = _closing(tool, listed, tmp_path / "run", rows)
+        run.run_tests = lambda: ("2 passed in 1.00s | 1 s", tool.test_results(str(junit)))
+        run.close(with_tests=with_tests)
+        with open(tmp_path / "run" / "summary" / "summary.json") as f:
+            row = {r["scenario"]: r for r in json.load(f)["rows"]}["S6-24"]
+        return run.state["results"]["S6-24"], run.state["observed"]["S6-24"], row
+
+    result, seen, row = closing("", "")
+    assert result["result"] == "PASS" and seen["outcome"] == "NO DATA RELEASED"
+    assert seen["tests"] == {names[0]: "passed", names[1]: "passed"} and "tests/junit.xml" in result["evidence"]
+    assert row["automated tests"] == f"{names[0]}: passed; {names[1]}: passed" and row["observed decision"] == "NO DATA RELEASED"
+    # the next closing judges it again from its own suite: a test that failed or was skipped fails the scenario
+    for first, second, which in (("<failure/>", "", names[0]), ("", "<skipped/>", names[1])):
+        result, seen, row = closing(first, second)
+        assert result["result"] == "FAIL" and seen.get("outcome") is None
+        assert f"check failed: {which} passed" in result["differences"] and row["result"] == "FAIL"
+    # a closing that runs no suite does not judge it
+    result, seen, row = closing("", "", with_tests=False)
+    assert result["result"] == "NOT RUN" and result["message"] == "the test suite was not run at this closing"
+    assert seen == {} and row["result"] == "NOT RUN"
+
+
+@pytest.fixture()
+def adversary(tool, listed, tmp_path, monkeypatch):
+    """A rehearsal start of the tool, whose test wallets sign for every party, with the credentials of the run issued to
+    their did:key identifiers at the time of the test. The records of K22, K23, K35, KTRG (with the attestation of S6-10)
+    and L are held in memory, approved by the wallets of their guardians and issued, and the run reads them as it reads
+    the database of the run (Run.record); this start has no database, vault or key store. No chain is read: the two
+    roots that a prepared request names are stand-ins."""
+    from services import commitment_service, identity_service as ids, trigger_service
+    from services.consent_service import create_consent
+    from database import audit_db
+    monkeypatch.setattr(ids, "CREDENTIALS_PATH", ids.CREDENTIALS_PATH)    # the run sets the store of its own: undone afterwards
+    monkeypatch.setenv("HALAH_CREDENTIALS_PATH", ids.CREDENTIALS_PATH)
+    monkeypatch.setenv("HALAH_STATUS_LIST_PATH", str(tmp_path / "issuer" / "credential_status.json"))
+    run = tool.Run(str(tmp_path / "run"), listed.about, listed.scenarios, say=lambda line: None, rehearsal=True)
+    run.parties.load()
+    now = datetime.now().replace(microsecond=0)
+    run.trusted = lambda: {"time": now, "unix": int(now.timestamp()), "source": "block-timestamp", "block_number": 1}
+    run.issue_credentials()
+    run.token = SimpleNamespace(read_roots=lambda: (0, 0))
+    records = {}
+
+    def issued(key, number, approvers):
+        spec = listed.about["consents"][key]
+        c = create_consent(spec["patient"], run.did(spec["clinician"]), run.dids(spec["guardians"]), spec["scope"], "Treatment",
+                           (now - timedelta(days=1)).isoformat(), (now + timedelta(days=30)).isoformat(),
+                           threshold=spec["threshold"], context="AU")
+        commitment_service.commit_consent(c)
+        for label in approvers:
+            signature, address = ids.sign_consent_v2(run.did(label), c.consent_id, c.commitment, signer=run.parties.account(label))
+            c.signatures.append(run.did(label))
+            c.signature_data[run.did(label)] = {"scheme": "EIP-712", "version": 2, "signer": address, "signature": signature}
+        c.token_id, c.token_address, c.state = f"SBT-{number}", "0x" + f"{number:040x}", "ACTIVE"
+        if spec.get("trigger"):                                       # S6-10: the clinician attests the event on the screen
+            ledger = tool.ToolLedger()
+            trigger = trigger_service.add_trigger(c, spec["trigger"], attester_role="doctor", audit=ledger.log,
+                                                  save=tool.keep_nothing)
+            attestation = trigger_service.sign_attestation(run.did(CLINICIAN), c, spec["trigger"], signed_at=now,
+                                                           signer=run.parties.account(CLINICIAN))
+            assert trigger_service.present_attestation(c, attestation, trigger_id=trigger["id"], now=now, audit=ledger.log,
+                                                       save=tool.keep_nothing)["VALID"] is True
+        records[c.consent_id] = dataclasses.asdict(c)
+        run.state["consents"][key] = c.consent_id
+    for key, number, approvers in (("K22", 1, G), ("K23", 2, G), ("K35", 3, G + ["did:parent:C"]), ("KTRG", 7, G),
+                                   ("L", 10, ["Faisal", "Huda"])):
+        issued(key, number, approvers)
+    run.record = lambda consent_id: copy.deepcopy(records.get(consent_id))
+    return SimpleNamespace(run=run, records=records, kept=copy.deepcopy(records), ledger=len(audit_db.get()), now=now)
+
+
+def _adversary_scenario(adversary, sid):
+    """Run one of the further scenarios of Chapter 6 alone, check that no store was written, and return its result, what
+    it observed and its service file."""
+    from database import audit_db, consent_db
+    run = adversary.run
+    run.run_part(1, sid, "", sid.lower().replace("-", "_"))
+    # nothing reached a store: the records of the run are as they were, the run has no database, vault or key store, and
+    # the ledger and the consent store of this process are as they were
+    assert adversary.records == adversary.kept
+    assert not any(os.path.exists(os.path.join(run.out, "app", name)) for name in ("halah_final.db", "vault", "keystore"))
+    assert len(audit_db.get()) == adversary.ledger and all(consent_db.get(consent_id) is None for consent_id in adversary.records)
+    with open(os.path.join(run.out, "service", f"{sid}.json")) as f:
+        service = json.load(f)
+    rows = service["rows_in_the_ledger_of_the_tool"]
+    assert rows and all(e["ledger"] == "of the tool" for e in rows)
+    return run.state["results"][sid], run.state["observed"][sid], service
+
+
+def test_forged_attestation_on_a_copy_of_k22_is_rejected_and_its_signature_is_of_the_other_wallet(adversary):
+    from services import trigger_service
+    run = adversary.run
+    result, seen, service = _adversary_scenario(adversary, "S6-25")
+    assert result["result"] == "PASS", result
+    assert (seen["outcome"], seen["reason"], seen["trigger_satisfied"]) == ("REJECTED", "ATTESTATION-SIGNATURE-INVALID", False)
+    forged = service["attestation_presented"]
+    assert forged["attester_did"] == run.did(CLINICIAN) and forged["consent_id"] == run.cid("K22")
+    signer = trigger_service.attestation_signer(forged, run.consent(run.cid("K22")))
+    assert signer == run.parties.account("did:hospital:003").address != run.parties.address(CLINICIAN)
+    assert [e["action"] for e in service["rows_in_the_ledger_of_the_tool"]] == ["ADD_TRIGGER", "PRESENT_ATTESTATION"]
+
+
+def test_attestation_replayed_from_ktrg_with_its_signature_is_rejected_on_the_copy(adversary):
+    run = adversary.run
+    result, seen, service = _adversary_scenario(adversary, "S6-26")
+    assert result["result"] == "PASS", result
+    assert (seen["outcome"], seen["reason"], seen["trigger_satisfied"]) == ("REJECTED", "ATTESTATION-SIGNATURE-INVALID", False)
+    recorded = run.consent(run.cid("KTRG")).attestations[0]
+    assert service["attestation_presented"] == recorded and recorded["signature"].startswith("0x")
+    assert seen["checks"] == {"the attestation verifies for KTRG, the consent it was signed for": True}
+
+
+def test_attestation_of_a_guardian_is_rejected_for_its_role_on_the_copy(adversary):
+    run = adversary.run
+    result, seen, service = _adversary_scenario(adversary, "S6-27")
+    assert result["result"] == "PASS", result
+    assert (seen["outcome"], seen["reason"], seen["identity_reason"]) == ("REJECTED", "ATTESTER-NOT-AUTHORISED", "AUTHORITY_MISMATCH")
+    assert service["attestation_presented"]["attester_did"] == run.did("did:parent:B") and seen["trigger_satisfied"] is False
+
+
+def test_revocation_by_a_party_of_no_role_is_denied_on_a_copy_of_k23_and_nothing_is_shredded(adversary):
+    run = adversary.run
+    result, seen, service = _adversary_scenario(adversary, "S6-28")
+    assert result["result"] == "PASS", result
+    assert (seen["outcome"], seen["reason"]) == ("DENIED", "NOT-A-PARTY") and all(seen["checks"].values())
+    assert service["revoker"] == run.did("did:hospital:003") and service["signer"] == run.parties.address("did:hospital:003")
+    assert [(e["action"], e["result"]) for e in service["rows_in_the_ledger_of_the_tool"]] == [("REVOKE_CONSENT", "DENIED")]
+
+
+def test_request_that_names_dr_mitchell_signed_by_another_wallet_is_refused_at_vi_on_a_copy_of_l(adversary):
+    run = adversary.run
+    result, seen, service = _adversary_scenario(adversary, "S6-29")
+    assert result["result"] == "PASS", result
+    assert (seen["outcome"], seen["deny_code"], seen["deny_codes"], seen["failed_checks"], seen["modules_released"]) == \
+        ("DENIED", "IDENTITY-INVALID", ["IDENTITY-INVALID"], ["VI"], [])
+    (access,) = [e for e in service["rows_in_the_ledger_of_the_tool"] if e["action"] == "DATA_ACCESS"]
+    signed = access["metadata"]["request_signature"]
+    other = run.parties.account("did:hospital:003").address
+    assert access["actor_did"] == run.did("Mitchell") and service["signed_by"] == other
+    assert signed["signer"] == other != run.parties.address("Mitchell") and signed["verified"] is False
+    from services import request_service
+    assert signed["reason"] == request_service.SIGNATURE_INVALID
+
+
+def test_us_credential_that_declares_au_is_refused_with_the_context_of_its_credential_on_a_copy_of_k35(adversary):
+    run = adversary.run
+    result, seen, service = _adversary_scenario(adversary, "S6-30")
+    assert result["result"] == "PASS", result
+    assert (seen["outcome"], seen["deny_codes"], seen["failed_checks"], seen["context"]) == \
+        ("DENIED", ["CONTEXT-MISMATCH"], ["VP"], "US")
+    (access,) = [e for e in service["rows_in_the_ledger_of_the_tool"] if e["action"] == "DATA_ACCESS"]
+    assert access["actor_did"] == run.did("did:hospital:004") and access["metadata"]["context"] == "US"
