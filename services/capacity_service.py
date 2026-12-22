@@ -2,7 +2,7 @@
 Capacity Transitions for HALAH
 History Access Link for Authorised Healthcare Version 1
 Authors: Charles, Yasir, Daniel, Kejia, Yasmin, Farookh
-Date: 2026-11-11, 2026-11-17, 2026-12-16, 2026-12-17, 2026-12-18
+Date: 2026-11-11, 2026-11-17, 2026-12-16, 2026-12-17, 2026-12-18, 2026-12-22
 '''
 # A capacity transition is a documented life event that changes who may consent for the patient (thesis
 # Sections 3.2.6 and 6.2.3). The thesis delivers one: the patient reaches the age of majority, after which the
@@ -36,6 +36,12 @@ Date: 2026-11-11, 2026-11-17, 2026-12-16, 2026-12-17, 2026-12-18
 # The retired consent gives no access in the meantime, because it is REVOKED. A seal that fails is reported, and the
 # re-issued consent is then sealed at its first request, as a consent is after its issuance.
 #
+# The ONCHAIN_MINT row of the re-issue and the ONCHAIN_REVOKE row of the retired token keep the times of their
+# transactions as the client of the chain took them, passed through from the receipts that the two callables return
+# (times: submitted_at just before the signed transaction was sent and confirmed_at just after its receipt,
+# time_source.transaction_times; decisions D22 and D27), as every confirmed mint, revoke and verification of the
+# application does.
+#
 # The patient's signature is checked with identity_service.verify_signature. With the default signer it is made
 # with the demonstration key which identity_service derives from the identifier, and anyone can rebuild that key
 # from the source: the check accepts it only in demo mode without a chain and in the automated tests
@@ -65,6 +71,7 @@ from services import commitment_service as cs
 from services import data_vault, revocation_service
 from services import identity_service as ids
 from services import safe_text, trigger_service
+from services.time_source import transaction_times
 from services.access_service import (COUNT_COMMITMENT_NOT_CURRENT, COUNT_APPROVAL_NOT_VERIFIED, APPROVAL_REJECTED,
                                      APPROVAL_THRESHOLD_MET, DENY_NOT_ISSUED, threshold_check)
 from services.state_service import lifecycle_state
@@ -480,7 +487,7 @@ def execute_transition(consent, mint, revoke, now=None, successor=None, signatur
                     consent_id=consent.consent_id, result="SUCCESS", tx_hash=_tx(receipt)[0],
                     block_number=_tx(receipt)[1],
                     metadata={"token_id": consent.token_id, "gas_used": receipt.get("gas_used"),
-                              "capacity_transition": base["transition_id"]})
+                              "capacity_transition": base["transition_id"], "times": transaction_times(receipt)})
         for transition in due:
             transition["done"] = True
         keep(consent)
@@ -596,7 +603,8 @@ def execute_transition(consent, mint, revoke, now=None, successor=None, signatur
         log(actor_did="Blockchain", actor_role="SmartContract", action="ONCHAIN_MINT", patient_did=patient,
             consent_id=successor.consent_id, scope=successor.scope, purpose=successor.purpose, result="SUCCESS",
             tx_hash=tx_hash, block_number=block_number,
-            metadata={"token_id": successor.token_id, "gas_used": mint_receipt.get("gas_used"), **origin})
+            metadata={"token_id": successor.token_id, "gas_used": mint_receipt.get("gas_used"),
+                      "times": transaction_times(mint_receipt), **origin})
     else:
         log(actor_did="Blockchain", actor_role="SmartContract", action="MINT_SBT", patient_did=patient,
             consent_id=successor.consent_id, scope=successor.scope, purpose=successor.purpose,

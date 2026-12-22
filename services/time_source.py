@@ -2,19 +2,51 @@
 Trusted Time Source for HALAH
 History Access Link for Authorised Healthcare Version 1
 Authors: Charles, Yasir, Daniel, Kejia, Yasmin, Farookh
-Date: 2026-11-11, 2026-12-17
+Date: 2026-11-11, 2026-12-17, 2026-12-22
 '''
 # The time t of the decision rule is read from a source the server does not control (thesis Section 6.2.5):
 # the timestamp of the latest block, obtained through a provider that the caller injects. The system clock is
 # only a fallback, and the label that is returned with the time says which of the two was used, so that the
 # audit ledger shows every decision that relied on the server clock. The block number is returned with the
 # time, so that an auditor can compare the time of a recorded decision with the chain.
+#
+# The times of a transaction (decisions D22 and D27): the client of the chain takes them where it sends the transaction
+# (blockchain/contract_v4.py, _sign_and_send), submitted_at just before the signed transaction is sent and confirmed_at
+# just after its receipt is returned, in Unix seconds on the server clock. The ledger keeps them in one form for every
+# transaction of the application (transaction_times): in the proof reference of a verification, and in the ONCHAIN_MINT
+# and ONCHAIN_REVOKE rows of a confirmed mint or revoke. confirmed_at - submitted_at is the submit-to-confirmation time
+# of the transaction.
+import math
+from collections.abc import Mapping
 from datetime import datetime
 
 from services import safe_text
 
 SOURCE_BLOCK = "block-timestamp"
 SOURCE_SYSTEM = "system-clock-fallback"
+
+
+def measured(value, places):
+    """A time that was measured, rounded to `places`, or None for anything that is not a finite number of zero or more:
+    a field that a caller filled with something else is not recorded. An int too large for a float is not a time either."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    try:
+        value = float(value)
+    except OverflowError:
+        return None
+    if not math.isfinite(value) or value < 0:
+        return None
+    return round(value, places)
+
+
+def transaction_times(answer):
+    """The times of a transaction as the client of the chain took them (blockchain/contract_v4.py, _sign_and_send), in
+    the form the ledger keeps them: submitted_at, just before the signed transaction was sent, and confirmed_at, just
+    after its receipt was returned, in Unix seconds rounded to the microsecond. A time that the answer of the client does
+    not hold is None: nothing was sent, or the client of the chain does not take it."""
+    answer = answer if isinstance(answer, Mapping) else {}
+    return {"submitted_at": measured(answer.get("submitted_at"), 6), "confirmed_at": measured(answer.get("confirmed_at"), 6)}
 
 
 class TimeSourceError(RuntimeError):

@@ -8,9 +8,14 @@ job is marked failed, and the record keeps the local identifier, so the consent 
 until it confirms, with the chain read before each retry.
 2026-12-17 (decision D16): the receipt of the mint that a job keeps names the token, its per-consent address and the
 commitment c beside the consent. It is a link held outside the audit ledger, so a revocation deletes it with the link in
-the consent record once the token is revoked on chain (forget_receipt)."""
+the consent record once the token is revoked on chain (forget_receipt).
+2026-12-22 (decisions D22 and D27): the ONCHAIN_MINT row of a confirmed mint keeps the times of its transaction as the
+client of the chain took them (times: submitted_at, just before the signed transaction was sent, and confirmed_at, just
+after its receipt, time_source.transaction_times), as the proof reference of a verification keeps those of the
+verification. A row written from the chain (reconcile) has none: the job that writes it did not send the mint."""
 import logging, os, threading
 from services import blockchain_service as bc
+from services.time_source import transaction_times
 from services.safe_text import redact      # the text of an error of the chain is kept and logged without the RPC endpoint
 log = logging.getLogger("halah.anchor")
 _JOBS = {}; _LOCK = threading.Lock()
@@ -60,6 +65,8 @@ def anchor_async(consent, audit_db, consent_db):
             meta = {"token_id": r.get("token_id"), "gas_used": r.get("gas_used"), "explorer_tx": r.get("explorer_tx"), "async": True}
             if failure is not None:
                 meta["error"] = failure
+            else:
+                meta["times"] = transaction_times(r)       # the submit-to-confirmation time of the mint (decision D27)
             audit_db.log(actor_did="Blockchain", actor_role="SmartContract", action="ONCHAIN_MINT",
                          patient_did=consent.patient_did, consent_id=cid, scope=consent.scope, purpose=consent.purpose,
                          result="SUCCESS" if failure is None else "FAILED", tx_hash=r.get("tx_hash"),

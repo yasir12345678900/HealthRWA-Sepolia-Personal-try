@@ -402,8 +402,12 @@ def test_rehearsal_of_the_chapter_5_stages_on_the_in_memory_chain(rehearsal):
         summary = _json(out / "verification" / "tokens" / f"{m['file']}.json")
         assert text.rstrip().endswith("RESULT: ALL CHECKS PASSED") and summary["passed"] is True
         assert summary["token"]["recomputed"] is True and summary["token"]["mint"]["ok"] is True and "rpc" not in summary
-        # D27: the submit and confirm times of every mint
-        assert m["submitted_row"] == "MINT_SBT" and m["submitted_at"] < m["confirmed_at"] and m["seconds"] >= 0
+        # D27: the submit and confirm times of every mint, those the client took when it sent the mint and read its
+        # receipt (decision D22: one definition for every transaction), in ISO form (UTC)
+        row = run.rows(m["consent_id"], "ONCHAIN_MINT", "SUCCESS")[-1]
+        sent, receipt = row["metadata"]["times"]["submitted_at"], row["metadata"]["times"]["confirmed_at"]
+        assert m["submitted_at"] < m["confirmed_at"] and m["submitted_at"].endswith("+00:00") and m["no_time"] is None
+        assert m["seconds"] == round(receipt - sent, 3) >= 0
 
     # the closing parts that need no browser: the ledger, the receipts, the checks of the mints, the times and the gas
     ledger = run.export_ledger()
@@ -417,6 +421,11 @@ def test_rehearsal_of_the_chapter_5_stages_on_the_in_memory_chain(rehearsal):
     run.write_timings_readme()
     assert all(c["passed"] for c in run.state["closing_checks"].values()), run.state["closing_checks"]
     assert timed["summary"]["mint"]["n"] == 4 and timed["ledger_transactions_without_event"] == []
+    # chain/receipts.csv and timings/submit_confirmation.json give every mint the same times
+    by_tx = {t["tx_hash"]: t for t in timed["transactions"]}
+    assert [(x["submitted_at"], x["confirmed_at"], x["latency_s"]) for x in receipts if x["action"] == "mint"] == [
+        (by_tx[x["tx_hash"]]["submitted_at"], by_tx[x["tx_hash"]]["confirmed_at"], by_tx[x["tx_hash"]]["seconds"])
+        for x in receipts if x["action"] == "mint"] == [(m["submitted_at"], m["confirmed_at"], m["seconds"]) for m in mints]
     assert _json(out / "timings" / "submit_confirmation.json")["summary"]["mint"]["n"] == 4
     sequence = _json(out / "timings" / "gas_sequence.json")
     assert sequence == [{"op": "mint", "commitment": str(int(run.consent(run.cid(k)).commitment, 16))} for k in ("K22", "K23", "K35", "L")]

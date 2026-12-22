@@ -1,10 +1,14 @@
 """The submit-to-confirmation times of a final run read from its evidence (tools/submit_confirmation.py; Chapter 5,
-point 11 and decision D27: every mint as median, minimum and maximum, and every revoke and verification).
+point 11 and decisions D22 and D27: every mint as median, minimum and maximum, and every revoke and verification).
+
+One definition for every transaction: from the send of the signed transaction by the client of the application to its
+receipt, the two times the client took and the row of the transaction keeps (times of the ONCHAIN_MINT and ONCHAIN_REVOKE
+rows, times of the proof reference of the DATA_ACCESS row). tools/final_run.py writes chain/receipts.csv with the same
+function (client_times); tests/test_final_run_tool.py checks that the two agree.
 
 tests/fixtures/linkage_november_run holds the 24 events of the final run on Sepolia of 18 to 20 November 2026 and the
-rows of its ledger that the linkage script and this script read, with their timestamps (see tests/test_linkage_rate.py).
-The times of each transaction agree with latency_s of chain/receipts.csv of that run, which the final-run tool wrote
-by the same rule (7.298, 15.657 and 8.905 seconds for the mints of tokens 1 to 3 in Table 5.9)."""
+rows of its ledger that the linkage script and this script read (see tests/test_linkage_rate.py). That ledger was written
+before the client times were recorded, so none of its transactions has a time: no time is guessed for them."""
 import json
 import os
 import shutil
@@ -13,6 +17,7 @@ import pytest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 NOVEMBER = os.path.join(ROOT, "tests", "fixtures", "linkage_november_run")
+T0 = 1795000000.0                                     # 2026-11-18T11:06:40 UTC, the time of the first send below
 
 
 @pytest.fixture()
@@ -29,93 +34,129 @@ def _write_run(folder, events, ledger):
     return str(folder)
 
 
-def test_november_run_gives_the_median_minimum_and_maximum_of_every_kind(tool):
-    r = tool.measure(NOVEMBER)
-    assert r["summary"] == {
-        "mint": {"n": 11, "median_s": 9.839, "min_s": 6.984, "max_s": 23.36},
-        "revoke": {"n": 5, "median_s": 12.834, "min_s": 11.418, "max_s": 35.126},
-        "verification": {"n": 8, "median_s": 18.724, "min_s": 12.11, "max_s": 27.078}}
-    assert r["left_out"] == [] and r["ledger_transactions_without_event"] == []
-    mints = [t for t in r["transactions"] if t["kind"] == "mint"]
-    assert [(t["token_id"], t["seconds"], t["submitted_row"]) for t in mints[:3]] == [
-        ("1", 7.298, "MINT_SBT"), ("2", 15.657, "MINT_SBT"), ("3", 8.905, "MINT_SBT")]
-    assert all(t["seconds"] is not None for t in r["transactions"])
-    assert all(t["submitted_row"] == "STATE_CHECK" for t in r["transactions"] if t["kind"] != "mint")
+def _times(sent, receipt):
+    return {"submitted_at": T0 + sent, "confirmed_at": T0 + receipt}
 
 
-def test_the_mint_and_the_revoke_of_a_transition_start_from_the_same_row(tool):
-    by_tx = {t["tx_hash"][:10]: t for t in tool.measure(NOVEMBER)["transactions"]}
-    mint, revoke = by_tx["0x36785b9a"], by_tx["0x8782e5d4"]          # token 10 issued, token 8 revoked, 19 November
-    assert (mint["kind"], mint["token_id"], revoke["kind"], revoke["token_id"]) == ("mint", "10", "revoke", "8")
-    assert mint["submitted_at"] == revoke["submitted_at"] == "2026-11-19T01:03:15.234444"
-    assert mint["start_shared_with"] == [revoke["tx_hash"]] and revoke["start_shared_with"] == [mint["tx_hash"]]
-    assert (mint["seconds"], revoke["seconds"]) == (23.36, 35.126)
-    alone = [t for t in by_tx.values() if not t["start_shared_with"]]
-    assert len(alone) == 20
-
-
-def test_a_transaction_without_both_rows_or_found_later_is_left_out(tool, tmp_path):
+def _timed_run():
+    """A run whose rows keep the client times: two mints, the mint and the revoke of a transition at majority written by
+    the capacity transition (their times passed through from the receipts), a revoke of the revocation service and a
+    verification. The ledger rows that started each step (MINT_SBT, STATE_CHECK) stand much earlier, and play no part."""
     events = [{"tx_hash": "0xm1", "block_number": 10, "event": "ConsentIssued", "arguments": {"tokenId": "1"}},
               {"tx_hash": "0xm2", "block_number": 11, "event": "ConsentIssued", "arguments": {"tokenId": "2"}},
               {"tx_hash": "0xv1", "block_number": 12, "event": "ConsentVerified", "arguments": {"result": True}},
-              {"tx_hash": "0xr1", "block_number": 13, "event": "ConsentRevoked", "arguments": {"tokenId": "1"}}]
+              {"tx_hash": "0xm3", "block_number": 13, "event": "ConsentIssued", "arguments": {"tokenId": "3"}},
+              {"tx_hash": "0xr1", "block_number": 14, "event": "ConsentRevoked", "arguments": {"tokenId": "1"}},
+              {"tx_hash": "0xr2", "block_number": 15, "event": "ConsentRevoked", "arguments": {"tokenId": "2"}}]
+    transition = {"lifecycle": {"operation": "TRANSITION"}}
     ledger = [
         {"action": "MINT_SBT", "timestamp": "2026-11-18T01:00:00", "consent_id": "c1"},
-        {"action": "ONCHAIN_MINT", "timestamp": "2026-11-18T01:00:12.5", "consent_id": "c1", "tx_hash": "0xm1", "result": "SUCCESS"},
-        {"action": "MINT_SBT", "timestamp": "2026-11-18T01:01:00", "consent_id": "c2"},
+        {"action": "ONCHAIN_MINT", "timestamp": "2026-11-18T01:05:00", "consent_id": "c1", "tx_hash": "0xm1", "result": "SUCCESS",
+         "metadata": {"token_id": 1, "times": _times(0, 12.5)}},
+        {"action": "MINT_SBT", "timestamp": "2026-11-18T01:06:00", "consent_id": "c2"},
+        {"action": "ONCHAIN_MINT", "timestamp": "2026-11-18T01:09:00", "consent_id": "c2", "tx_hash": "0xm2", "result": "SUCCESS",
+         "metadata": json.dumps({"token_id": 2, "times": _times(20, 28.25)})},            # the database keeps it as text
+        {"action": "DATA_ACCESS", "timestamp": "2026-11-18T01:10:00", "consent_id": "c1", "result": "GRANTED",
+         "metadata": {"proof_reference": {"tx_hash": "0xv1", "reference": {"times": dict(_times(40, 58), proving_ms=2500.0)}}}},
+        {"action": "STATE_CHECK", "timestamp": "2026-11-18T01:11:00", "consent_id": "c2", "metadata": transition},
+        {"action": "ONCHAIN_MINT", "timestamp": "2026-11-18T01:12:00", "consent_id": "c3", "tx_hash": "0xm3", "result": "SUCCESS",
+         "metadata": {"token_id": 3, "predecessor_id": "c2", "capacity_transition": "tr-1", "times": _times(60, 70)}},
+        {"action": "ONCHAIN_REVOKE", "timestamp": "2026-11-18T01:13:00", "consent_id": "c1", "tx_hash": "0xr1", "result": "SUCCESS",
+         "metadata": {"attempt": 1, "submitted_at": "2026-11-18T01:12:30", "already_revoked": False, "times": _times(80, 91)}},
+        {"action": "ONCHAIN_REVOKE", "timestamp": "2026-11-18T01:14:00", "consent_id": "c2", "tx_hash": "0xr2", "result": "SUCCESS",
+         "metadata": {"token_id": "SBT-2", "capacity_transition": "tr-1", "times": _times(71, 84.5)}}]
+    return events, ledger
+
+
+def test_every_time_runs_from_the_send_of_the_client_to_the_receipt_in_iso_form(tool, tmp_path):
+    r = tool.measure(_write_run(tmp_path / "run", *_timed_run()))
+    assert r["left_out"] == [] and r["ledger_transactions_without_event"] == []
+    by_tx = {t["tx_hash"]: t for t in r["transactions"]}
+    assert {tx: by_tx[tx]["seconds"] for tx in by_tx} == {"0xm1": 12.5, "0xm2": 8.25, "0xv1": 18.0, "0xm3": 10.0,
+                                                          "0xr1": 11.0, "0xr2": 13.5}
+    # the times of the client in ISO form (UTC), never the timestamps of the ledger rows
+    assert (by_tx["0xm1"]["submitted_at"], by_tx["0xm1"]["confirmed_at"]) == ("2026-11-18T11:06:40.000000+00:00",
+                                                                              "2026-11-18T11:06:52.500000+00:00")
+    # the mint and the revoke of the transition written by the capacity transition have times of their own: the revoke is
+    # sent after the receipt of the mint, and neither starts from the STATE_CHECK row of the transition
+    assert by_tx["0xm3"]["confirmed_at"] < by_tx["0xr2"]["submitted_at"]
+    assert [(t["kind"], t["confirmed_row"]) for t in r["transactions"]] == [
+        ("mint", "ONCHAIN_MINT"), ("mint", "ONCHAIN_MINT"), ("verification", "DATA_ACCESS"), ("mint", "ONCHAIN_MINT"),
+        ("revoke", "ONCHAIN_REVOKE"), ("revoke", "ONCHAIN_REVOKE")]
+    assert r["summary"] == {"mint": {"n": 3, "median_s": 10.0, "min_s": 8.25, "max_s": 12.5},
+                            "revoke": {"n": 2, "median_s": 12.25, "min_s": 11.0, "max_s": 13.5},
+                            "verification": {"n": 1, "median_s": 18.0, "min_s": 18.0, "max_s": 18.0}}
+    assert r["unit"] == "seconds; submitted_at and confirmed_at in ISO 8601, UTC"
+
+
+def test_a_copied_verification_an_already_revoked_token_and_a_mint_found_later_have_no_time(tool, tmp_path):
+    events = [{"tx_hash": "0xm1", "block_number": 10, "event": "ConsentIssued", "arguments": {"tokenId": "1"}},
+              {"tx_hash": "0xm2", "block_number": 11, "event": "ConsentIssued", "arguments": {"tokenId": "2"}},
+              {"tx_hash": "0xcopy", "block_number": 12, "event": "ConsentVerified", "arguments": {"result": True}},
+              {"tx_hash": "0xr1", "block_number": 13, "event": "ConsentRevoked", "arguments": {"tokenId": "1"}},
+              {"tx_hash": "0xr9", "block_number": 14, "event": "ConsentRevoked", "arguments": {"tokenId": "9"}}]
+    copied = {"note": "...", "transaction": "0xcopy", "submitted_by": "0x" + "77" * 20, "own_tx_hash": "0xown", "own_status": 0}
+    ledger = [
+        {"action": "ONCHAIN_MINT", "timestamp": "2026-11-18T01:00:12", "consent_id": "c1", "tx_hash": "0xm1", "result": "SUCCESS",
+         "metadata": {"token_id": 1, "times": _times(0, 12)}},
         {"action": "ONCHAIN_MINT", "timestamp": "2026-11-18T02:00:00", "consent_id": "c2", "tx_hash": "0xm2", "result": "SUCCESS",
-         "metadata": {"reconciled_from_chain": True}},
-        {"action": "DATA_ACCESS", "timestamp": "2026-11-18T01:03:00", "consent_id": "c1",
-         "metadata": {"proof_reference": {"tx_hash": "0xv1"}}},
-        {"action": "ONCHAIN_REVOKE", "timestamp": "2026-11-18T01:05:00", "consent_id": "c9", "tx_hash": "0xother", "result": "SUCCESS"}]
+         "metadata": {"token_id": 2, "reconciled_from_chain": True}},
+        {"action": "DATA_ACCESS", "timestamp": "2026-11-18T01:03:00", "consent_id": "c1", "result": "GRANTED",
+         "metadata": {"proof_reference": {"tx_hash": "0xcopy", "reference": {
+             "times": _times(30, 45), "verified_by_another_transaction": copied}}}},
+        # the receipt of the first attempt was lost; the chain read before the retry found the token revoked
+        {"action": "ONCHAIN_REVOKE", "timestamp": "2026-11-18T01:05:00", "consent_id": "c1", "tx_hash": None, "result": "FAILED",
+         "metadata": {"attempt": 1, "times": None}},
+        {"action": "ONCHAIN_REVOKE", "timestamp": "2026-11-18T01:05:03", "consent_id": "c1", "tx_hash": "0xr1", "result": "SUCCESS",
+         "metadata": {"attempt": 2, "submitted_at": None, "already_revoked": True, "times": None}},
+        {"action": "ONCHAIN_REVOKE", "timestamp": "2026-11-18T01:06:00", "consent_id": "c9", "tx_hash": "0xother", "result": "SUCCESS",
+         "metadata": {"times": _times(60, 70)}}]
     r = tool.measure(_write_run(tmp_path / "run", events, ledger))
-    assert r["summary"]["mint"] == {"n": 1, "median_s": 12.5, "min_s": 12.5, "max_s": 12.5}
+    assert r["summary"]["mint"] == {"n": 1, "median_s": 12.0, "min_s": 12.0, "max_s": 12.0}
     assert r["summary"]["verification"]["n"] == 0 and r["summary"]["revoke"]["n"] == 0
-    assert [(x["tx_hash"], x["kind"]) for x in r["left_out"]] == [("0xm2", "mint"), ("0xv1", "verification"), ("0xr1", "revoke")]
-    assert "found on chain later" in r["left_out"][0]["why"]
-    assert "started this step" in r["left_out"][1]["why"] and "confirms" in r["left_out"][2]["why"]
+    assert [(x["tx_hash"], x["why"]) for x in r["left_out"]] == [("0xm2", tool.FOUND_LATER), ("0xcopy", tool.COPIED),
+                                                                 ("0xr1", tool.ALREADY_REVOKED), ("0xr9", tool.NO_ROW)]
+    by_tx = {t["tx_hash"]: t for t in r["transactions"]}
+    # the copied verification keeps the times of the server's own transaction beside its hash, and has no time itself
+    assert by_tx["0xcopy"]["seconds"] is None and by_tx["0xcopy"]["submitted_at"] is None
+    assert by_tx["0xcopy"]["own_transaction"] == {"tx_hash": "0xown", "submitted_at": "2026-11-18T11:07:10.000000+00:00",
+                                                  "confirmed_at": "2026-11-18T11:07:25.000000+00:00"}
+    assert "own_transaction" not in by_tx["0xm1"]
     assert r["ledger_transactions_without_event"] == ["0xother"]
     lines = tool.summary_lines(r)
     assert ("  1 transaction(s) confirmed in the ledger have no event in chain/events.json and are not in the median, "
             "minimum and maximum (see ledger_transactions_without_event).") in lines
 
 
-def test_a_mint_without_a_local_record_starts_from_the_transition_as_export_chain_has_it(tool, tmp_path):
-    # An ONCHAIN_MINT row with no MINT_SBT row before it: the STATE_CHECK row of the transition of the consent it
-    # replaces (predecessor_id), or of its own consent when it names none, as export_chain in tools/final_run.py.
-    events = [{"tx_hash": "0xm1", "block_number": 10, "event": "ConsentIssued", "arguments": {"tokenId": "1"}},
-              {"tx_hash": "0xm2", "block_number": 11, "event": "ConsentIssued", "arguments": {"tokenId": "2"}}]
-    transition = {"lifecycle": {"operation": "TRANSITION"}}
-    ledger = [
-        {"action": "STATE_CHECK", "timestamp": "2026-11-19T01:00:00", "consent_id": "minor", "metadata": transition},
-        {"action": "ONCHAIN_MINT", "timestamp": "2026-11-19T01:00:20", "consent_id": "adult", "tx_hash": "0xm1",
-         "result": "SUCCESS", "metadata": {"predecessor_id": "minor"}},
-        {"action": "STATE_CHECK", "timestamp": "2026-11-19T01:02:00", "consent_id": "own", "metadata": json.dumps(transition)},
-        {"action": "STATE_CHECK", "timestamp": "2026-11-19T01:02:05", "metadata": transition},   # no consent: not this one
-        {"action": "ONCHAIN_MINT", "timestamp": "2026-11-19T01:02:09.5", "consent_id": "own", "tx_hash": "0xm2",
-         "result": "SUCCESS"}]
-    r = tool.measure(_write_run(tmp_path / "run", events, ledger))
-    assert r["left_out"] == []
-    assert [(t["consent_id"], t["submitted_row"], t["submitted_at"], t["seconds"]) for t in r["transactions"]] == [
-        ("adult", "STATE_CHECK", "2026-11-19T01:00:00", 20.0), ("own", "STATE_CHECK", "2026-11-19T01:02:00", 9.5)]
-    assert r["summary"]["mint"] == {"n": 2, "median_s": 14.75, "min_s": 9.5, "max_s": 20.0}
-    assert not any("have no event" in line for line in tool.summary_lines(r))
+def test_a_ledger_written_before_the_client_times_were_recorded_gets_no_guessed_time(tool):
+    r = tool.measure(NOVEMBER)
+    assert r["summary"] == {kind: {"n": 0, "median_s": None, "min_s": None, "max_s": None}
+                            for kind in ("mint", "revoke", "verification")}
+    assert len(r["transactions"]) == 24 and r["ledger_transactions_without_event"] == []
+    assert [x["why"] for x in r["left_out"]] == [tool.NO_CLIENT_TIMES] * 24
+    assert all(t["seconds"] is None and t["submitted_at"] is None and t["confirmed_at"] is None for t in r["transactions"])
+    assert [t["kind"] for t in r["transactions"]].count("mint") == 11
 
 
 def test_command_writes_the_result_next_to_the_inputs_or_to_the_named_file(tool, tmp_path, capsys):
-    run = tmp_path / "run"
-    shutil.copytree(NOVEMBER, run)
-    assert tool.main([str(run)]) == 0
-    with open(run / "submit_confirmation.json", encoding="utf-8") as f:
+    run = _write_run(tmp_path / "run", *_timed_run())
+    assert tool.main([run]) == 0
+    with open(os.path.join(run, "submit_confirmation.json"), encoding="utf-8") as f:
         written = json.load(f)
-    assert written["summary"]["mint"]["median_s"] == 9.839
-    assert written["inputs"] == {"events": "chain/events.json", "events_read": 24,
-                                 "ledger": "ledger/audit_ledger.json", "ledger_rows_read": 48}
+    assert written["summary"]["mint"]["median_s"] == 10.0
+    assert written["inputs"] == {"events": "chain/events.json", "events_read": 6,
+                                 "ledger": "ledger/audit_ledger.json", "ledger_rows_read": 9}
     printed = capsys.readouterr().out
-    assert "11 mints: median 9.839 s, minimum 6.984 s, maximum 23.360 s" in printed
+    assert "Submit to confirmation, 3 mints: median 10.000 s, minimum 8.250 s, maximum 12.500 s." in printed
     named = tmp_path / "elsewhere" / "times.json"
-    assert tool.main([str(run), "--out", str(named)]) == 0
-    assert json.loads(named.read_text())["summary"]["revoke"]["n"] == 5
+    assert tool.main([run, "--out", str(named)]) == 0
+    assert json.loads(named.read_text())["summary"]["revoke"]["n"] == 2
+    # the evidence of November, whose ledger holds no times of the client: every transaction is left out, and said so
+    november = tmp_path / "november"
+    shutil.copytree(NOVEMBER, november)
+    assert tool.main([str(november)]) == 0
+    printed = capsys.readouterr().out
+    assert "Submit to confirmation, 0 mints." in printed and "  24 transaction(s) left out (see left_out)." in printed
 
 
 def test_a_folder_without_the_evidence_stops_with_a_sentence(tool, tmp_path, capsys):

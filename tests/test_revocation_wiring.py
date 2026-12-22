@@ -541,6 +541,10 @@ def test_on_chain_revoke_that_fails_is_retried_until_it_confirms_with_the_keys_d
     assert [e["result"] for e in attempts] == ["FAILED", "FAILED", "SUCCESS"]
     assert [e["metadata"]["read_before"] for e in attempts] == [None, {"revoked": False}, {"revoked": False}]
     assert all(e["metadata"]["submitted_at"] for e in attempts) and onchain.token.check_valid(token) is False
+    # the confirmed revoke keeps the times the client took for its transaction, a failed attempt none (decision D27)
+    assert [e["metadata"]["times"] for e in attempts[:2]] == [None, None]
+    sent = attempts[-1]["metadata"]["times"]
+    assert 0 < sent["submitted_at"] <= sent["confirmed_at"]
     first = _rows(c.consent_id, "REVOKE_CONSENT")[-1]["metadata"]
     assert first["pending"] == ["onchain_revoke", "link_deletion"] and first["shredded"]["keys_destroyed"] == 1
     done = _rows(c.consent_id, "REVOCATION_COMPLETION")[-1]
@@ -579,6 +583,7 @@ def test_revoke_whose_receipt_was_lost_is_read_from_the_chain_and_not_sent_again
     assert (found["tx_hash"], found["block_number"]) == (sent[0]["tx_hash"], sent[0]["block_number"])
     assert (found["metadata"]["already_revoked"], found["metadata"]["read_before"], found["metadata"]["submitted_at"]) == (
         True, {"revoked": True}, None)
+    assert [e["metadata"]["times"] for e in attempts] == [None, None]  # nothing of its own was confirmed: no client times
     assert any(s.value == f"Revoked on-chain: the chain already holds the token as revoked (Tx: {sent[0]['tx_hash']}, "
                           f"block {sent[0]['block_number']})." for s in at.success)
     assert _rows(c.consent_id, "REVOCATION_COMPLETION")[-1]["result"] == "SUCCESS" and not _stored(c.consent_id)["token_id"]
@@ -1013,6 +1018,11 @@ def test_take_over_in_on_chain_mode_mints_the_reissue_on_consentsbtv4_and_revoke
     assert mint["result"] == "SUCCESS" and onchain.w3.eth.get_transaction_receipt(mint["tx_hash"])["status"] == 1
     assert revoke["result"] == "SUCCESS" and onchain.w3.eth.get_transaction_receipt(revoke["tx_hash"])["to"] == onchain.stack["token"]
     assert mint["block_number"] < revoke["block_number"]              # minted first, then the old token revoked
+    # both rows keep the times the client took when it sent each transaction and read its receipt (decisions D22, D27)
+    for row in (mint, revoke):
+        times = row["metadata"]["times"]
+        assert set(times) == {"submitted_at", "confirmed_at"} and 0 < times["submitted_at"] <= times["confirmed_at"]
+    assert mint["metadata"]["times"]["confirmed_at"] <= revoke["metadata"]["times"]["submitted_at"]
     assert not _rows(new.consent_id, "MINT_SBT")                      # no local token for the re-issue
     actions = [e["action"] for e in _rows(c.consent_id)]
     assert actions[-3:] == ["STATE_CHECK", "ONCHAIN_REVOKE", "CAPACITY_TRANSITION"]

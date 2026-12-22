@@ -2,7 +2,7 @@
 Revocation by Crypto-Shredding for HALAH
 History Access Link for Authorised Healthcare Version 1
 Authors: Charles, Yasir, Daniel, Kejia, Yasmin, Farookh
-Date: 2026-11-11, 2026-11-17, 2026-12-16, 2026-12-17, 2026-12-18
+Date: 2026-11-11, 2026-11-17, 2026-12-16, 2026-12-17, 2026-12-18, 2026-12-22
 
 Algorithm 6.4 (thesis Sections 6.2.4, 6.3.5 and 6.4.2). Revocation in HALAH is crypto-shredding in four steps:
 - the destruction of the keys of the consent-bound encrypted copy, and the deletion of that copy where the store
@@ -107,6 +107,7 @@ from eth_account.messages import encode_typed_data
 from database import audit_db, consent_db
 from services import access_service, data_vault, identity_service, notification_service, safe_text
 from services.did_resolver import canonical_did
+from services.time_source import transaction_times
 
 # ---------------------------------------------------------------------------
 # The revocation request and its signature
@@ -438,7 +439,11 @@ def _submit_onchain(consent, onchain_revoke, ledger, onchain_read=None):
     tx_hash, block_number, gas_used and, when the contract keeps a revocation tree, revocation_root, the root
     after the revoke. The record in E holds the receipt, the attempt and the time the attempt was made (submitted_at, the
     clock of the rows of E, taken just before the callable is called: an attempt that fails before anything reaches the
-    node, such as a reverted estimate of gas, has one as well), and neither the token identifier nor its address.
+    node, such as a reverted estimate of gas, has one as well), and neither the token identifier nor its address. A
+    confirmed revoke also keeps the times of its transaction as the client of the chain took them, which the receipt
+    carries (times: submitted_at just before the signed transaction was sent and confirmed_at just after its receipt,
+    time_source.transaction_times; decisions D22 and D27): confirmed_at - submitted_at is its submit-to-confirmation time.
+    An attempt that sent nothing of its own (already_revoked) or that failed keeps None.
     An attempt that follows an earlier one (a failed attempt E records) is a retry, and the chain is read before it
     through onchain_read (decision D13): a callable (consent) -> {"revoked": bool, "tx_hash",
     "block_number"}, or None when it cannot tell for this token. A token the chain holds as revoked is not revoked a
@@ -457,7 +462,7 @@ def _submit_onchain(consent, onchain_revoke, ledger, onchain_read=None):
     attempt, is_retry = len(earlier) + 1, bool(earlier)
     outcome = {"status": "FAILED", "tx_hash": None, "block_number": None, "gas_used": None, "revocation_root": None,
                "error": None, "attempt": attempt, "submitted_at": None, "read_before": None, "already_revoked": False,
-               "retry": True}
+               "times": None, "retry": True}
     try:
         read = None
         if is_retry and onchain_read is not None:
@@ -479,11 +484,12 @@ def _submit_onchain(consent, onchain_revoke, ledger, onchain_read=None):
             outcome.update(status="SUCCESS" if ok else "FAILED", tx_hash=receipt.get("tx_hash"),
                            block_number=receipt.get("block_number"), gas_used=receipt.get("gas_used"),
                            revocation_root=receipt.get("revocation_root"),
+                           times=transaction_times(receipt) if ok else None,
                            error=None if ok else f"the transaction returned the status {receipt.get('status')!r}")
     except CannotSubmit as failure:
         outcome.update(status="FAILED", error=safe_text.redact(failure)[:300], submitted_at=None, retry=False)  # nothing sent
     except Exception as failure:
-        outcome.update(status="FAILED", tx_hash=None, block_number=None, gas_used=None, revocation_root=None,
+        outcome.update(status="FAILED", tx_hash=None, block_number=None, gas_used=None, revocation_root=None, times=None,
                        error=safe_text.redact(failure)[:300])                                  # without the RPC endpoint
     ledger.log(actor_did="Blockchain", actor_role="SmartContract", action="ONCHAIN_REVOKE",
                patient_did=consent.patient_did, consent_id=consent.consent_id, result=outcome["status"],
@@ -491,7 +497,8 @@ def _submit_onchain(consent, onchain_revoke, ledger, onchain_read=None):
                block_number=outcome["block_number"] if outcome["status"] == "SUCCESS" else None,
                metadata={"gas_used": outcome["gas_used"], "revocation_root": outcome["revocation_root"],
                          "error": outcome["error"], "attempt": attempt, "submitted_at": outcome["submitted_at"],
-                         "read_before": outcome["read_before"], "already_revoked": outcome["already_revoked"]})
+                         "read_before": outcome["read_before"], "already_revoked": outcome["already_revoked"],
+                         "times": outcome["times"]})
     return outcome
 
 

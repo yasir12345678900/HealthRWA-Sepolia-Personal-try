@@ -1,7 +1,7 @@
 """The submit-to-confirmation time of every mint, every revoke and every verification of a final run, read from its
 evidence (Chapter 5, point 11: the submit-to-confirmation time over all the mints of the final run, as median,
-minimum and maximum; decision D27). Read only: no chain, no key, no store of the application. The off-chain rows of
-Table 5.8 are measured apart, by tools/measure_local_timing.py.
+minimum and maximum; decisions D22 and D27). Read only: no chain, no key, no store of the application. The off-chain
+rows of Table 5.8 are measured apart, by tools/measure_local_timing.py.
 
     python3 tools/submit_confirmation.py <evidence folder>                writes <evidence folder>/submit_confirmation.json
     python3 tools/submit_confirmation.py <evidence folder> --out <file>   writes the result to <file>
@@ -12,24 +12,27 @@ the closing: chain/events.json (the decoded events of every transaction of the r
 
 The transactions are those of chain/events.json, one for each transaction hash, in the order of the chain: a
 ConsentIssued event is a mint, a ConsentRevoked event a revoke and a ConsentVerified event a verification. Each is
-paired with two rows of the ledger, by the rule with which tools/final_run.py (export_chain) writes submitted_at,
-confirmed_at and latency_s into chain/receipts.csv, so that the two agree:
-  - confirmation: the row written when the receipt of the transaction was read: the ONCHAIN_MINT or ONCHAIN_REVOKE row
-    whose tx_hash is the transaction, or the DATA_ACCESS row whose proof_reference.tx_hash is the transaction;
-  - submission: the last row of the same consent before it that started the step: for a mint, the MINT_SBT row (the
-    local record of issuance, written when the threshold was met and the mint submitted), or, for the mint of a
-    consent re-issued at majority, the STATE_CHECK row of the transition (lifecycle operation TRANSITION) of the
-    consent it replaces (predecessor_id in the metadata of the ONCHAIN_MINT row, or the consent of the row itself when
-    it names none, as export_chain does); for a revoke, the STATE_CHECK row of the transition; for a verification, the
-    STATE_CHECK row of the access request (lifecycle operation ACCESS);
-  - the time is the confirmation timestamp minus the submission timestamp, in seconds.
-The mint and the revoke of a transition at majority start from the same STATE_CHECK row: the revoke is sent after the
-mint is confirmed, so its time also holds the time of that mint. Such transactions are named in start_shared_with.
-An ONCHAIN_MINT row recorded when the application found the token on chain later (reconciled_from_chain) carries the
-time it was found and not a confirmation time: it is listed and left out of the figures, as is a transaction whose
-rows are not both in the ledger. For each kind the median, the minimum and the maximum are given over the
-transactions with both rows. A transaction the ledger confirms that has no event in chain/events.json is named in
-ledger_transactions_without_event and counted in the printed summary: it is in none of the figures.
+paired with the row of the ledger written when its receipt was read: the ONCHAIN_MINT or ONCHAIN_REVOKE row whose
+tx_hash is the transaction, or the DATA_ACCESS row whose proof_reference.tx_hash is the transaction.
+
+One definition for every transaction (decisions D22 and D27): the submit-to-confirmation time runs from the send of the
+signed transaction by the client of the application to its receipt. The client takes the two times where it sends the
+transaction (blockchain/contract_v4.py, _sign_and_send), and the row keeps them in Unix seconds
+(services/time_source.transaction_times): the field times of the ONCHAIN_MINT and ONCHAIN_REVOKE rows, and the field
+times of the proof reference of the DATA_ACCESS row. The time is confirmed_at - submitted_at, in seconds; both are given
+in ISO 8601 form, in UTC. tools/final_run.py writes submitted_at, confirmed_at and latency_s of chain/receipts.csv with
+the same function (client_times), so that the two agree. A transaction has no time, and is left out of the figures
+with the reason, when its row records no send of its own or holds no times of the client:
+  - a verification that another account copied and sent first (verified_by_another_transaction): the transaction is
+    that of the other account, and the times of the row are those of the server's own transaction, which reverted;
+    they are kept beside its hash (own_transaction);
+  - a revoke of a token that the chain already held as revoked (already_revoked): the row sent no transaction;
+  - a mint recorded when the application found the token on chain later (reconciled_from_chain);
+  - a row of a ledger written before the times of the client were recorded: no time is guessed for it;
+  - a transaction whose row is not in the ledger.
+For each kind the median, the minimum and the maximum are given over the transactions with a time. A transaction the
+ledger confirms that has no event in chain/events.json is named in ledger_transactions_without_event and counted in
+the printed summary: it is in none of the figures.
 """
 import argparse
 import json
@@ -41,14 +44,24 @@ from datetime import datetime, timezone
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if ROOT not in sys.path:
     sys.path.insert(0, ROOT)
+from services.time_source import measured  # noqa: E402
 from tools.linkage_rate import EVENTS, LEDGER, ISSUED, REVOKED, VERIFIED, Stop, chain_order, metadata, read_json  # noqa: E402
 
 OUT_NAME = "submit_confirmation.json"
 KINDS = {ISSUED: "mint", REVOKED: "revoke", VERIFIED: "verification"}
 
 
+# Why a transaction has no submit-to-confirmation time, in the words of the evidence.
+NO_ROW = "no ledger row confirms this transaction"
+COPIED = ("the verification was copied and sent first by another account (verified_by_another_transaction): the times "
+          "of the row are those of the server's own transaction, which reverted, kept beside its hash (own_transaction)")
+ALREADY_REVOKED = "the chain already held the token as revoked (already_revoked): the row sent no transaction"
+FOUND_LATER = "the ONCHAIN_MINT row was recorded when the token was found on chain later, not when the client sent the mint"
+NO_CLIENT_TIMES = "the row holds no times of the client (a ledger written before they were recorded): no time is guessed"
+
+
 # ---------------------------------------------------------------------------------------------------------
-# The two rows of a transaction
+# The row of a transaction and its times
 # ---------------------------------------------------------------------------------------------------------
 def confirmations(ledger):
     """transaction hash -> (position in the ledger, row) of the row written when its receipt was read."""
@@ -63,41 +76,53 @@ def confirmations(ledger):
     return found
 
 
-def earlier(ledger, position, consent_id, action, operation=None):
-    """(position, row) of the last row of `consent_id` before `position` with this action (and lifecycle operation),
-    or None. The rule of export_chain in tools/final_run.py."""
-    for n in range(position - 1, -1, -1):
-        row = ledger[n]
-        if row.get("consent_id") == consent_id and row.get("action") == action and (
-                operation is None or (metadata(row).get("lifecycle") or {}).get("operation") == operation):
-            return n, row
-    return None
+def iso(unix):
+    """Unix seconds as an ISO 8601 time in UTC, to the microsecond, or None for anything that is not a time."""
+    value = measured(unix, 6)
+    return None if value is None else datetime.fromtimestamp(value, timezone.utc).isoformat(timespec="microseconds")
 
 
-def submission(ledger, position, row):
-    """(position, row) of the row that started the step a confirmation row confirms, or None."""
-    consent_id = row.get("consent_id")
-    if row.get("action") == "ONCHAIN_MINT":
-        # The consent it replaces at majority, or its own consent when the row names none (export_chain in
-        # tools/final_run.py), so that the two agree.
-        return (earlier(ledger, position, consent_id, "MINT_SBT")
-                or earlier(ledger, position, metadata(row).get("predecessor_id") or consent_id, "STATE_CHECK", "TRANSITION"))
-    if row.get("action") == "ONCHAIN_REVOKE":
-        return earlier(ledger, position, consent_id, "STATE_CHECK", "TRANSITION")
-    return earlier(ledger, position, consent_id, "STATE_CHECK", "ACCESS")
-
-
-def moment(text):
-    """A timestamp of the ledger as a datetime (audit_db writes the local time without a zone). Two timestamps of which
-    one names a zone and the other does not cannot be subtracted, and the transaction is left out."""
-    return datetime.fromisoformat(str(text))
+def client_times(row):
+    """The submit-to-confirmation time of the transaction that a row of the ledger confirms (an ONCHAIN_MINT or
+    ONCHAIN_REVOKE row, or a DATA_ACCESS row with its proof reference), by the one definition of the evidence: from the
+    send of the signed transaction by the client of the application to its receipt, the two times the row keeps.
+    Returns submitted_at and confirmed_at in ISO form (UTC), seconds (confirmed_at - submitted_at, to the millisecond),
+    no_time (why the transaction has no time, or None) and own_transaction (for a verification copied by another
+    account: the server's own transaction with its times, or None). tools/final_run.py (export_chain) writes
+    chain/receipts.csv with this function."""
+    found = {"submitted_at": None, "confirmed_at": None, "seconds": None, "no_time": None, "own_transaction": None}
+    m = metadata(row)
+    if row.get("action") == "DATA_ACCESS":
+        reference = (m.get("proof_reference") or {}).get("reference")
+        reference = reference if isinstance(reference, dict) else {}
+        times = reference.get("times")
+        times = times if isinstance(times, dict) else {}
+        copied = reference.get("verified_by_another_transaction")
+        if isinstance(copied, dict):
+            # the times are those of the server's own transaction, which reverted: kept beside its hash, and the
+            # transaction of the reference, sent by the other account, has no time of this client
+            found.update(no_time=COPIED, own_transaction={"tx_hash": copied.get("own_tx_hash"),
+                                                         "submitted_at": iso(times.get("submitted_at")),
+                                                         "confirmed_at": iso(times.get("confirmed_at"))})
+            return found
+    else:
+        if m.get("reconciled_from_chain"):
+            return dict(found, no_time=FOUND_LATER)
+        if m.get("already_revoked") is True:
+            return dict(found, no_time=ALREADY_REVOKED)
+        times = m.get("times")
+        times = times if isinstance(times, dict) else {}
+    sent, receipt = measured(times.get("submitted_at"), 6), measured(times.get("confirmed_at"), 6)
+    if sent is None or receipt is None:
+        return dict(found, no_time=NO_CLIENT_TIMES)
+    return dict(found, submitted_at=iso(sent), confirmed_at=iso(receipt), seconds=round(receipt - sent, 3))
 
 
 # ---------------------------------------------------------------------------------------------------------
 # The measurement
 # ---------------------------------------------------------------------------------------------------------
 def transactions(events, ledger):
-    """One entry for each transaction of events.json, in the order of the chain, with its two rows and its time."""
+    """One entry for each transaction of events.json, in the order of the chain, with its row and its time."""
     confirmed = confirmations(ledger)
     entries, seen = [], set()
     for event in chain_order(events):
@@ -108,39 +133,21 @@ def transactions(events, ledger):
         arguments = event.get("arguments") or {}
         entry = {"kind": kind, "tx_hash": event["tx_hash"], "block_number": int(event["block_number"]),
                  "event": event["event"], "token_id": arguments.get("tokenId"), "consent_id": None,
-                 "submitted_row": None, "submitted_at": None, "confirmed_row": None, "confirmed_at": None,
-                 "seconds": None, "left_out": None}
+                 "confirmed_row": None, "submitted_at": None, "confirmed_at": None, "seconds": None, "left_out": None}
         if kind == "verification":
             entry["result"] = arguments.get("result")
         found = confirmed.get(event["tx_hash"])
         if found is None:
-            entry["left_out"] = "no ledger row confirms this transaction"
+            entry["left_out"] = NO_ROW
             entries.append(entry)
             continue
-        position, row = found
-        entry.update(consent_id=row.get("consent_id"), confirmed_row=row.get("action"), confirmed_at=row.get("timestamp"))
-        start = submission(ledger, position, row)
-        if start is not None:
-            start_position, start_row = start
-            entry.update(submitted_row=start_row.get("action"), submitted_at=start_row.get("timestamp"),
-                         _start=start_position)
-        if metadata(row).get("reconciled_from_chain"):
-            entry["left_out"] = "the ONCHAIN_MINT row was recorded when the token was found on chain later, not at the confirmation"
-        elif start is None:
-            entry["left_out"] = "no ledger row of the same consent started this step"
-        else:
-            try:
-                entry["seconds"] = round((moment(row["timestamp"]) - moment(start_row["timestamp"])).total_seconds(), 3)
-            except (KeyError, TypeError, ValueError):
-                entry["left_out"] = "a timestamp of the two rows cannot be read"
+        row = found[1]
+        times = client_times(row)
+        entry.update(consent_id=row.get("consent_id"), confirmed_row=row.get("action"), submitted_at=times["submitted_at"],
+                     confirmed_at=times["confirmed_at"], seconds=times["seconds"], left_out=times["no_time"])
+        if times["own_transaction"]:
+            entry["own_transaction"] = times["own_transaction"]
         entries.append(entry)
-    shared = {}
-    for entry in entries:
-        if "_start" in entry:
-            shared.setdefault(entry["_start"], []).append(entry["tx_hash"])
-    for entry in entries:
-        start = entry.pop("_start", None)
-        entry["start_shared_with"] = [tx for tx in shared.get(start, []) if tx != entry["tx_hash"]]
     return entries
 
 
@@ -160,10 +167,10 @@ def measure(folder):
         "measured_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "inputs": {"events": EVENTS.replace(os.sep, "/"), "events_read": len(events),
                    "ledger": LEDGER.replace(os.sep, "/"), "ledger_rows_read": len(ledger)},
-        "rule": "from the ledger row that started the step (MINT_SBT, or STATE_CHECK with the operation TRANSITION or "
-                "ACCESS) to the ledger row written when the receipt was read (ONCHAIN_MINT, ONCHAIN_REVOKE, or "
-                "DATA_ACCESS with the proof reference), as tools/final_run.py writes latency_s in chain/receipts.csv",
-        "unit": "seconds",
+        "rule": "from the send of the signed transaction by the client of the application to its receipt: the times the "
+                "row of the transaction keeps (times of the ONCHAIN_MINT and ONCHAIN_REVOKE rows, times of the proof "
+                "reference of the DATA_ACCESS row), as tools/final_run.py writes latency_s in chain/receipts.csv",
+        "unit": "seconds; submitted_at and confirmed_at in ISO 8601, UTC",
         "summary": {kind: figures([e["seconds"] for e in entries if e["kind"] == kind and e["seconds"] is not None])
                     for kind in ("mint", "revoke", "verification")},
         "left_out": [{"tx_hash": e["tx_hash"], "kind": e["kind"], "why": e["left_out"]} for e in entries if e["left_out"]],
@@ -181,9 +188,6 @@ def summary_lines(result):
                         if f["n"] else "."))
     if result["left_out"]:
         lines.append(f"  {len(result['left_out'])} transaction(s) left out (see left_out).")
-    shared = [e for e in result["transactions"] if e["start_shared_with"]]
-    if shared:
-        lines.append(f"  {len(shared)} transaction(s) start from the same row as another one (a transition at majority).")
     without_event = result["ledger_transactions_without_event"]
     if without_event:
         lines.append(f"  {len(without_event)} transaction(s) confirmed in the ledger have no event in {result['inputs']['events']} "

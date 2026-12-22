@@ -502,6 +502,9 @@ def test_second_approval_mints_on_consentsbtv4_with_a_per_consent_address_and_th
 
     (row,) = _rows(c.consent_id, "ONCHAIN_MINT")
     assert row["result"] == "SUCCESS" and row["onchain"] is True and row["metadata"]["token_id"] == 1
+    # the times the client took when it sent the mint and read its receipt (decisions D22 and D27)
+    times = row["metadata"]["times"]
+    assert set(times) == {"submitted_at", "confirmed_at"} and 0 < times["submitted_at"] <= times["confirmed_at"]
     stored = _stored(c.consent_id)
     assert stored["token_id"] == "SBT-1" and onchain.Web3.is_checksum_address(stored["token_address"])
     assert onchain.token.consent_of(1) == {"commitment": int(stored["commitment"], 16), "revoked": False}
@@ -836,6 +839,7 @@ def test_failed_mint_leaves_the_consent_pending_and_anchor_now_looks_on_chain_be
     assert job["status"] == "failed"
     (row,) = _rows(c.consent_id, "ONCHAIN_MINT")
     assert row["result"] == "FAILED" and row["metadata"]["error"] == job["error"]
+    assert "times" not in row["metadata"]                             # a mint that is not confirmed has no client times
     expected = {"raised": "rpc down", "reverted": "the mint transaction reverted (receipt status 0)",
                 "no receipt": "is not in the chain after 240 seconds"}[failure]
     assert expected in job["error"]

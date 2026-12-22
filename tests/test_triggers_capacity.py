@@ -690,6 +690,27 @@ def test_prepared_consent_may_change_nothing_but_the_guardian_set(field, value):
     assert field in rows(old.consent_id, "CAPACITY_TRANSITION")[-1]["metadata"]["fields"]
 
 
+def test_the_mint_and_the_revoke_of_the_transition_keep_the_times_of_their_receipts():
+    """Decisions D22 and D27: the ONCHAIN_MINT row of the re-issue and the ONCHAIN_REVOKE row of the retired token keep the
+    times that the client of the chain took for each transaction (submitted_at just before the signed transaction was
+    sent, confirmed_at just after its receipt), passed through from the receipts that the two callables return, in Unix
+    seconds as the proof reference of a verification keeps them. A receipt without them gives None, never a guess."""
+    old, chain = minor(), Chain()
+    clock = iter([1795000000.25, 1795000012.5, 1795000013.0, 1795000025.75])
+    timed = lambda receipt: dict(receipt, submitted_at=next(clock), confirmed_at=next(clock))
+    r = cap.execute_transition(old, lambda c: timed(chain.mint(c)), lambda c: timed(chain.revoke(c)), now=BIRTHDAY)
+    assert r["status"] == "COMPLETED"
+    (minted,) = rows(r["successor_id"], "ONCHAIN_MINT")
+    (revoked,) = rows(old.consent_id, "ONCHAIN_REVOKE")
+    assert minted["metadata"]["times"] == {"submitted_at": 1795000000.25, "confirmed_at": 1795000012.5}
+    assert revoked["metadata"]["times"] == {"submitted_at": 1795000013.0, "confirmed_at": 1795000025.75}
+    assert revoked["metadata"]["capacity_transition"] == minted["metadata"]["capacity_transition"] == old.transitions[0]["id"]
+    # a client that takes no times gives none
+    old2 = minor()
+    cap.execute_transition(old2, chain.mint, chain.revoke, now=BIRTHDAY)
+    assert rows(old2.consent_id, "ONCHAIN_REVOKE")[0]["metadata"]["times"] == {"submitted_at": None, "confirmed_at": None}
+
+
 def test_failed_mint_changes_nothing_and_the_transition_can_be_repeated():
     old, chain = minor(), Chain(fail_mint=True)
     before = copy.deepcopy(old)

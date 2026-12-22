@@ -2,7 +2,7 @@
 Request Path of the Clinician Interface for HALAH
 History Access Link for Authorised Healthcare Version 1
 Authors: Charles, Yasir, Daniel, Kejia, Yasmin, Farookh
-Date: 2026-11-17, 2026-12-12, 2026-12-17, 2026-12-18
+Date: 2026-11-17, 2026-12-12, 2026-12-17, 2026-12-18, 2026-12-22
 '''
 # One access request as the running application carries it out (thesis Chapters 6 and 7), in this order:
 #
@@ -46,7 +46,6 @@ Date: 2026-11-17, 2026-12-12, 2026-12-17, 2026-12-18
 # (statement_ms), the two trees built again from the chain (trees_ms) and the prover (proving_ms). A request with no
 # proof keeps no times.
 import functools
-import math
 import time as clock                                # "time" names the evidence of the time t in this module
 import uuid
 
@@ -319,18 +318,8 @@ def statement_of_this_request(consent, requester, scope, purpose, context, prepa
         return False
 
 
-def _measured(value, places):
-    """A time that was measured, rounded to `places`, or None for anything that is not a finite number of zero or more:
-    a field that a caller filled with something else is not recorded. An int too large for a float is not a time either."""
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
-        return None
-    try:
-        value = float(value)
-    except OverflowError:
-        return None
-    if not math.isfinite(value) or value < 0:
-        return None
-    return round(value, places)
+# A time that was measured, rounded, or None (time_source.measured): the rule of every time the ledger keeps.
+_measured = time_source.measured
 
 
 def proof_times(path, statement, measured, proof_made_at=None):
@@ -414,9 +403,9 @@ def _decision_proof(consent, statement, signed, path=None):
         except Exception as error:
             reference.update(error=CHAIN_NOT_READ, detail=safe_text.redact(error)[:200])
             return False
-        # just before the transaction was sent and just after its receipt (blockchain/contract_v4.py, _sign_and_send)
-        times["submitted_at"] = _measured(answer.get("submitted_at"), 6)
-        times["confirmed_at"] = _measured(answer.get("confirmed_at"), 6)
+        # just before the transaction was sent and just after its receipt (blockchain/contract_v4.py, _sign_and_send), in
+        # the form the ONCHAIN_MINT and ONCHAIN_REVOKE rows keep them as well (time_source.transaction_times)
+        times.update(time_source.transaction_times(answer))
         if answer.get("accepted") is not True:
             reference["reason_text"] = answer.get("reason_text")
             return False

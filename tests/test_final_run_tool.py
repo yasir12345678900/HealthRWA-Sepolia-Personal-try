@@ -670,7 +670,9 @@ class _Screens:
         self.row(consent_id, "SIGN_CONSENT", "SUCCESS", actor=guardian)
         if len([e for e in self.rows if e["consent_id"] == consent_id and e["action"] == "SIGN_CONSENT"]) == 2:
             self.row(consent_id, "MINT_SBT", "SUCCESS", actor="Blockchain", token_id=f"SBT-LOCAL-{consent_id[:8]}")
-            self.row(consent_id, "ONCHAIN_MINT", "SUCCESS", actor="Blockchain", token_id=7, tx="0x" + "aa" * 32, block=9)
+            # the times of the client of the chain, which the application keeps in the row of a confirmed mint (D27)
+            self.row(consent_id, "ONCHAIN_MINT", "SUCCESS", actor="Blockchain", token_id=7, tx="0x" + "aa" * 32, block=9,
+                     times={"submitted_at": 1794909601.0, "confirmed_at": 1794909613.0})
         self.done("approve")
 
     def request(self, consent_id, requester, scope, purpose, context, shot_before=None, shot_after=None):
@@ -983,6 +985,7 @@ def test_closing_makes_the_verification_again_when_the_ledger_has_grown_since_th
         run.verify_poc = verify_poc
         run.export_chain = lambda ledger: []
         run.check_mints = run.measure_submit_confirmation = run.measure_gas = lambda *a: None   # no chain in this test
+        run.export_request_path = lambda ledger: None                 # nor its events
         run.write_readme = lambda *a, **kw: None
         return run
     run = start()
@@ -1023,6 +1026,7 @@ def _closing(tool, listed, folder, rows, suite="467 passed, 4 skipped, 7 warning
     run.verify_poc = lambda: (0, "RESULT: ALL CHECKS PASSED\n")
     run.export_chain = lambda ledger: []
     run.check_mints = run.measure_submit_confirmation = run.measure_gas = lambda *a: None   # no chain in these tests
+    run.export_request_path = lambda ledger: None                     # nor its events
     run.run_tests = lambda: (suite, {})
     run.chain_id, run.sepolia = 5, False
     run.token, run.verifier = SimpleNamespace(address="0x" + "11" * 20), SimpleNamespace(address="0x" + "22" * 20)
@@ -1900,3 +1904,341 @@ def test_a_test_wallet_signs_no_approval_of_a_consent_that_E_does_not_hold(tool,
     due["c-due"] = "2027-01-03T00:00:00"                              # before the transition falls due: nothing is signed
     with pytest.raises(RuntimeError, match="which E does not hold"):
         run.sign_for(ids.approval_typed_data(patient, "the-prepared-successor", 7))
+
+
+# ---- the times of the request path and of each transaction (decisions D19, D22 and D27) ------------------------------------
+
+T0 = 1795000000                                                       # Unix seconds, 2026-11-18T11:06:40 UTC
+
+
+def _path_times(start, received=0.0, identity=0.25, decision=0.5, proof=3.5, sent=3.75, receipt=15.75):
+    """The times a proof reference keeps for a request (services/request_service.proof_times), from `start`."""
+    return {"request_received_at": start + received, "identity_checked_at": start + identity,
+            "decision_made_at": start + decision, "statement_ms": 41.5, "trees_ms": 820.25, "proving_ms": 2104.5,
+            "proof_made_at": start + proof, "submitted_at": start + sent, "confirmed_at": start + receipt}
+
+
+def _granted(event_id, consent_id, actor, tx_hash, times, **reference):
+    return {"event_id": event_id, "consent_id": consent_id, "action": "DATA_ACCESS", "result": "GRANTED", "actor_did": actor,
+            "timestamp": "2026-11-18T22:07:00", "tx_hash": None,
+            "metadata": {"deny_code": None, "proof_reference": {"tx_hash": tx_hash, "block_number": 20,
+                                                                 "reference": dict(reference, times=times)}}}
+
+
+def _path_ledger_and_events():
+    """A ledger and the events of its chain: two granted requests with their proofs, one of them copied and sent first
+    by another account, a granted request of a ledger without times, a refused request with a proof, and a granted
+    request without a transaction (no chain)."""
+    copied = {"note": "...", "transaction": "0xv2", "submitted_by": "0x" + "77" * 20, "own_tx_hash": "0xown"}
+    ledger = [
+        {"event_id": "e1", "consent_id": "c-1", "action": "STATE_CHECK", "result": "ACTIVE", "metadata": {}},
+        _granted("e2", "c-1", "did:key:zMitchell", "0xv1", _path_times(T0 + 0.5)),
+        _granted("e3", "c-2", "did:hospital:001", "0xv2", _path_times(T0 + 100, receipt=9.75), verified_by_another_transaction=copied),
+        _granted("e4", "c-2", "did:hospital:001", "0xv3", {}),       # a row written before the times were recorded
+        dict(_granted("e5", "c-1", "did:hospital:001", None, _path_times(T0 + 200)), result="DENIED"),
+        dict(_granted("e6", "c-1", "did:hospital:001", None, {}), metadata={"proof_reference": {"digest": "0x01"}})]
+    events = [{"tx_hash": "0xv1", "block_number": 20, "block_timestamp": T0 + 16, "event": "ConsentVerified",
+               "arguments": {"tag": "5", "t": str(T0 - 120), "result": True}},
+              {"tx_hash": "0xv2", "block_number": 21, "block_timestamp": T0 + 108, "event": "ConsentVerified",
+               "arguments": {"tag": "6", "t": str(T0 - 40), "result": True}},
+              {"tx_hash": "0xv3", "block_number": 22, "block_timestamp": T0 + 300, "event": "ConsentVerified",
+               "arguments": {"tag": "7", "t": str(T0 + 290), "result": True}}]
+    return ledger, events
+
+
+def test_request_path_breaks_each_granted_request_into_the_five_stages_and_the_age_of_t_in_one_unit(tool):
+    """Decisions D22 and D19: from a ledger and the events of the chain alone, one row for each granted request with its
+    proof: the five stages in seconds, the trees and the prover beside the proof generation, the total and the stage that
+    dominates, and t of the ConsentVerified event with the age of t at the block that included it, in seconds as well."""
+    ledger, events = _path_ledger_and_events()
+    out = tool.request_path(ledger, events, {"e2": "CS-05", "e3": "S6-01"}, {"c-1": "L", "c-2": "K22"},
+                            lambda did: {"did:key:zMitchell": "Mitchell"}.get(did, did))
+    assert out["unit"] == "seconds for the stages, the total and the age of t; milliseconds for trees_ms and proving_ms"
+    assert [s["stage"] for s in out["stages"]] == ["identity check", "decision", "proof generation", "submission", "confirmation"]
+    first, copied, old = out["rows"]                                  # the refused request and the one without a chain are not rows
+    assert {k: first[k] for k in ("scenario", "consent", "requester", "tx_hash")} == {
+        "scenario": "CS-05", "consent": "L", "requester": "Mitchell", "tx_hash": "0xv1"}
+    assert [first[c] for c in ("identity_check_s", "decision_s", "proof_generation_s", "submission_s", "confirmation_s")] == [
+        0.25, 0.25, 3.0, 0.25, 12.0]
+    assert (first["trees_ms"], first["proving_ms"]) == (820.25, 2104.5)  # beside the proof generation, as the reference keeps them
+    assert first["total_s"] == 15.75 == sum(first[c] for c in ("identity_check_s", "decision_s", "proof_generation_s",
+                                                                "submission_s", "confirmation_s"))
+    assert first["dominant_stage"] == "confirmation"
+    # t from the event and the age of t at the block that included it, in seconds like the stages: 136 s
+    assert (first["t"], first["block_number"], first["block_time_utc"], first["age_of_t_s"]) == (
+        T0 - 120, 20, "2026-11-18T11:06:56+00:00", 136)
+    assert first["own_tx_hash"] is None
+    # a verification copied by another account: the stages are those of the server's own transaction, named beside them,
+    # and t and its block are those of the transaction of the reference
+    assert (copied["tx_hash"], copied["own_tx_hash"], copied["confirmation_s"], copied["age_of_t_s"]) == ("0xv2", "0xown", 6.0, 148)
+    # a row without the times: no stage, total or dominant stage is guessed, and its age of t is still read from the chain
+    assert [old[c] for c in ("identity_check_s", "proof_generation_s", "total_s", "dominant_stage", "proving_ms")] == [None] * 5
+    assert old["age_of_t_s"] == 10
+    # the largest age at the foot, with twice its value (decision D19)
+    assert (out["largest_age_of_t_s"], out["twice_the_largest_age_of_t_s"]) == (148, 296)
+    # the same file from the same inputs, whoever computes it (the D19 trial folder), and nothing without a granted request
+    assert tool.request_path(ledger, events, {"e2": "CS-05", "e3": "S6-01"}, {"c-1": "L", "c-2": "K22"},
+                             lambda did: {"did:key:zMitchell": "Mitchell"}.get(did, did)) == out
+    assert tool.request_path(ledger[4:], events)["rows"] == [] and tool.request_path([], [])["largest_age_of_t_s"] is None
+
+
+class _Chain:
+    """Stands for the chain of the run in export_chain: the receipt, the block and the decoded events of each transaction
+    (no network). A transaction it does not hold is NOT FOUND."""
+
+    def __init__(self, transactions):
+        self.transactions = transactions                              # tx hash -> (block, block timestamp, [(event, args)])
+        self.eth = SimpleNamespace(get_code=lambda address: b"\x60", get_transaction=lambda tx_hash: {"gasPrice": 1},
+                                   get_transaction_receipt=self.receipt,
+                                   get_block=lambda n: {"timestamp": {b: t for b, t, _ in transactions.values()}[n]})
+
+    def receipt(self, tx_hash):
+        block, _, _ = self.transactions[tx_hash]
+        return {"transactionHash": tx_hash, "blockNumber": block, "status": 1, "gasUsed": 60000, "effectiveGasPrice": 2,
+                "to": "0x" + "33" * 20, "from": "0x" + "44" * 20}
+
+    @staticmethod
+    def from_wei(value, unit):
+        return value / 10 ** 18
+
+    def decoder(self, name):
+        return lambda: SimpleNamespace(process_receipt=lambda receipt, errors=None: [
+            {"args": args} for event, args in self.transactions[receipt["transactionHash"]][2] if event == name])
+
+    def contracts(self):
+        call = lambda value: lambda *a: SimpleNamespace(call=lambda: value)
+        token = SimpleNamespace(address="0x" + "11" * 20, consent_count=lambda: 4, contract=SimpleNamespace(
+            functions=SimpleNamespace(owner=call("0x" + "55" * 20), hasher=call("0x" + "66" * 20)),
+            events=SimpleNamespace(ConsentIssued=self.decoder("ConsentIssued"), ConsentRevoked=self.decoder("ConsentRevoked"))))
+        verifier = SimpleNamespace(address="0x" + "22" * 20, contract=SimpleNamespace(
+            functions=SimpleNamespace(proofVerifier=call("0x" + "77" * 20), consentToken=call(token.address)),
+            events=SimpleNamespace(ConsentVerified=self.decoder("ConsentVerified"))))
+        return token, verifier
+
+
+def _times(sent, receipt):
+    return {"submitted_at": T0 + sent, "confirmed_at": T0 + receipt}
+
+
+def test_receipts_and_submit_confirmation_take_one_definition_from_the_client_times_and_agree(tool, listed, tmp_path):
+    """Decisions D22 and D27: the submit-to-confirmation time of every mint, revoke and verification is that of the client,
+    from the send of the signed transaction to its receipt, which its row keeps; export_chain and
+    tools/submit_confirmation.py pair each transaction with its row the same way, so chain/receipts.csv and
+    timings/submit_confirmation.json agree. A verification copied by another account keeps its own times beside its own
+    transaction and its reference has no latency; a revoke the chain already held, and a row of a ledger without the
+    client times, have none; the mint and the revoke of a transition at majority have the times of their own receipts."""
+    import csv
+    from tools import submit_confirmation
+    run = _run(tool, listed, tmp_path)
+    run.state["consents"].update({"K22": "c-1", "KTR": "c-2", "KTR2": "c-3", "KOLD": "c-4"})
+    run.state["added"] = {"S5-01": ["e2"], "S6-01": ["e4"], "S6-13": ["e7", "e8"], "S6-20": ["e9", "e10"], "S7-07": ["e11"]}
+    copied = {"note": "...", "transaction": "0xv2", "submitted_by": "0x" + "77" * 20, "own_tx_hash": "0xown"}
+    transition = {"lifecycle": {"operation": "TRANSITION"}}
+    rows = [
+        {"event_id": "e1", "consent_id": "c-1", "action": "MINT_SBT", "result": "SUCCESS", "timestamp": "2026-11-18T22:00:00"},
+        {"event_id": "e2", "consent_id": "c-1", "action": "ONCHAIN_MINT", "result": "SUCCESS", "tx_hash": "0xm1", "block_number": 10,
+         "timestamp": "2026-11-18T22:05:00", "metadata": {"token_id": 1, "times": _times(0, 12.5)}},
+        {"event_id": "e3", "consent_id": "c-1", "action": "STATE_CHECK", "result": "ACTIVE", "timestamp": "2026-11-18T22:06:00",
+         "metadata": {"lifecycle": {"operation": "ACCESS"}}},
+        _granted("e4", "c-1", "did:hospital:001", "0xv1", _path_times(T0 + 30)),
+        _granted("e5", "c-1", "did:hospital:001", "0xv2", _path_times(T0 + 60), verified_by_another_transaction=copied),
+        {"event_id": "e6", "consent_id": "c-2", "action": "STATE_CHECK", "result": "ACTIVE", "timestamp": "2026-11-18T22:08:00",
+         "metadata": transition},
+        # the transition at majority written by capacity_service: the times passed through from the two receipts
+        {"event_id": "e7", "consent_id": "c-3", "action": "ONCHAIN_MINT", "result": "SUCCESS", "tx_hash": "0xm2", "block_number": 13,
+         "timestamp": "2026-11-18T22:09:00", "metadata": {"token_id": 2, "predecessor_id": "c-2", "capacity_transition": "tr",
+                                                         "times": _times(100, 110.5)}},
+        {"event_id": "e8", "consent_id": "c-2", "action": "ONCHAIN_REVOKE", "result": "SUCCESS", "tx_hash": "0xr1", "block_number": 14,
+         "timestamp": "2026-11-18T22:09:30", "metadata": {"token_id": "SBT-9", "capacity_transition": "tr", "times": _times(111, 123)}},
+        {"event_id": "e9", "consent_id": "c-1", "action": "ONCHAIN_REVOKE", "result": "FAILED", "tx_hash": None,
+         "timestamp": "2026-11-18T22:10:00", "metadata": {"attempt": 1, "times": None}},
+        {"event_id": "e10", "consent_id": "c-1", "action": "ONCHAIN_REVOKE", "result": "SUCCESS", "tx_hash": "0xr2", "block_number": 15,
+         "timestamp": "2026-11-18T22:10:05", "metadata": {"attempt": 2, "already_revoked": True, "times": None}},
+        {"event_id": "e11", "consent_id": "c-4", "action": "ONCHAIN_MINT", "result": "SUCCESS", "tx_hash": "0xm3", "block_number": 16,
+         "timestamp": "2026-11-18T22:11:00", "metadata": {"token_id": 4}}]        # a ledger without the client times
+    chain = _Chain({"0xm1": (10, T0 + 13, [("ConsentIssued", {"tokenId": 1, "commitment": 7})]),
+                    "0xv1": (11, T0 + 46, [("ConsentVerified", {"tag": 5, "t": T0 + 20, "result": True})]),
+                    "0xv2": (12, T0 + 70, [("ConsentVerified", {"tag": 6, "t": T0 + 50, "result": True})]),
+                    "0xm2": (13, T0 + 111, [("ConsentIssued", {"tokenId": 2, "commitment": 8})]),
+                    "0xr1": (14, T0 + 124, [("ConsentRevoked", {"tokenId": 9})]),
+                    "0xr2": (15, T0 + 130, [("ConsentRevoked", {"tokenId": 1})]),
+                    "0xm3": (16, T0 + 140, [("ConsentIssued", {"tokenId": 4, "commitment": 9})])})
+    run.w3, run.chain_id, run.sepolia = chain, 31337, False
+    run.token, run.verifier = chain.contracts()
+    run.ledger = lambda: list(rows)
+    ledger = run.export_ledger()
+    receipts = run.export_chain(ledger)
+    with open(tmp_path / "chain" / "receipts.csv", encoding="utf-8") as f:
+        written = {r["tx_hash"]: r for r in csv.DictReader(f)}
+    latency = {tx: written[tx]["latency_s"] for tx in written}
+    assert latency == {"0xm1": "12.5", "0xv1": "12.0", "0xv2": "", "0xm2": "10.5", "0xr1": "12.0", "0xr2": "", "0xm3": ""}
+    assert {r["tx_hash"]: r["action"] for r in receipts} == {"0xm1": "mint", "0xv1": "verification", "0xv2": "verification",
+                                                             "0xm2": "mint", "0xr1": "revoke", "0xr2": "revoke", "0xm3": "mint"}
+    # the client times in ISO form (UTC), not the timestamps of the ledger rows (MINT_SBT, STATE_CHECK) that started each step
+    assert (written["0xm1"]["submitted_at"], written["0xm1"]["confirmed_at"]) == ("2026-11-18T11:06:40.000000+00:00",
+                                                                                  "2026-11-18T11:06:52.500000+00:00")
+    assert written["0xr1"]["submitted_at"] > written["0xm2"]["confirmed_at"]       # the transition revoke after the mint receipt
+    own = next(r for r in receipts if r["tx_hash"] == "0xv2")["own_transaction"]
+    assert own == {"tx_hash": "0xown", "submitted_at": "2026-11-18T11:07:43.750000+00:00",
+                   "confirmed_at": "2026-11-18T11:07:55.750000+00:00"}
+    assert all("own_transaction" not in r for r in receipts if r["tx_hash"] != "0xv2")
+    # submit_confirmation agrees with receipts.csv, transaction for transaction
+    measured = submit_confirmation.measure(str(tmp_path))
+    assert measured["ledger_transactions_without_event"] == []
+    for t in measured["transactions"]:
+        row = written[t["tx_hash"]]
+        assert (row["submitted_at"] or None, row["confirmed_at"] or None) == (t["submitted_at"], t["confirmed_at"])
+        assert (float(row["latency_s"]) if row["latency_s"] else None) == t["seconds"]
+    assert [(x["tx_hash"], x["why"]) for x in measured["left_out"]] == [
+        ("0xv2", submit_confirmation.COPIED), ("0xr2", submit_confirmation.ALREADY_REVOKED), ("0xm3", submit_confirmation.NO_CLIENT_TIMES)]
+    assert measured["summary"]["mint"] == {"n": 2, "median_s": 11.5, "min_s": 10.5, "max_s": 12.5}
+    # the events keep the timestamp of their block, and the request path is written from them at the closing
+    with open(tmp_path / "chain" / "events.json", encoding="utf-8") as f:
+        assert [e["block_timestamp"] for e in json.load(f)] == [T0 + 13, T0 + 46, T0 + 70, T0 + 111, T0 + 124, T0 + 130, T0 + 140]
+    path = run.export_request_path(ledger)
+    assert [(r["scenario"], r["consent"], r["tx_hash"], r["age_of_t_s"], r["own_tx_hash"]) for r in path["rows"]] == [
+        ("S6-01", "K22", "0xv1", 26, None), ("", "K22", "0xv2", 20, "0xown")]
+    with open(tmp_path / "chain" / "request_path.csv", encoding="utf-8") as f:
+        table = list(csv.DictReader(f))
+    assert list(table[0]) == tool.REQUEST_PATH_COLUMNS and len(table) == 4
+    assert [(r["scenario"], r["age_of_t_s"]) for r in table[2:]] == [("largest age of t at inclusion", "26"),
+                                                                     ("twice the largest age of t (decision D19)", "52")]
+    assert json.loads((tmp_path / "chain" / "request_path.json").read_text())["twice_the_largest_age_of_t_s"] == 52
+
+
+def test_mint_done_keeps_the_times_of_the_client_and_names_a_mint_found_on_chain_later(tool, listed, tmp_path):
+    """chain/mints.json keeps the submit and confirm times that the client took for each mint, those of its ONCHAIN_MINT
+    row (the one definition, decisions D22 and D27). A row written from the chain after ONCHAIN_LOOKUP FOUND holds none:
+    the scenario is not given a check of its times, and the closing names it and leaves it out of the figures."""
+    run = _continued(tool, listed, tmp_path, [])
+    run.current = "S5-01"
+    row = {"event_id": "e2", "consent_id": "c-1", "action": "ONCHAIN_MINT", "result": "SUCCESS", "tx_hash": "0xm1",
+           "block_number": 10, "timestamp": "2026-11-18T22:05:00", "metadata": {"token_id": 1, "times": _times(0, 12.5)}}
+    known = run.mint_done("K22", "c-1", row)
+    assert (known["submitted_at"], known["confirmed_at"], known["seconds"], known["no_time"]) == (
+        "2026-11-18T11:06:40.000000+00:00", "2026-11-18T11:06:52.500000+00:00", 12.5, None)
+    assert "submitted_row" not in known
+    assert run.state["observed"]["S5-01"]["checks"]["the mint of K22 has its submit and confirm times"] is True
+    found = dict(row, event_id="e3", tx_hash="0xm9", metadata={"token_id": 2, "reconciled_from_chain": True})
+    run.current = "S5-02"
+    known = run.mint_done("K23", "c-2", found)
+    assert known["seconds"] is None and known["reconciled_from_chain"] is True
+    assert "the mint of K23 has its submit and confirm times" not in run.state["observed"]["S5-02"]["checks"]
+    run.state["closing_checks"] = {}
+    run.check_mints([{"action": "mint", "tx_hash": "0xm1", "submitted_at": "x", "confirmed_at": "y"},
+                     {"action": "mint", "tx_hash": "0xm9", "submitted_at": "", "confirmed_at": ""}])
+    check = run.state["closing_checks"]["every mint has its submit and confirm times"]
+    assert check["passed"] is True and check["detail"].endswith("(no times of the client; not in the submit-to-confirmation "
+                                                                "figures): K23")
+
+
+class _Requests:
+    """Stands for the Clinician screen in the request of the run: each request adds the DATA_ACCESS row of the next
+    outcome of `outcomes` to the ledger `rows`."""
+
+    def __init__(self, rows, folder, outcomes):
+        self.rows, self.folder, self.outcomes, self.clicks = rows, folder, list(outcomes), []
+        os.makedirs(folder, exist_ok=True)
+
+    def shot(self, name):
+        if name:
+            open(os.path.join(self.folder, f"{name}.png"), "w").close()
+
+    def add(self, consent_id, requester, scope, purpose):
+        result, deny_code, reason_text = self.outcomes.pop(0)
+        reference = {"digest": "0x01", "reference": {"times": _path_times(T0)}}
+        if result == "GRANTED":
+            reference.update(tx_hash="0x" + f"{len(self.rows):064x}", block_number=20)
+        else:
+            reference["reference"]["reason_text"] = reason_text
+        self.rows.append({"event_id": f"e{len(self.rows) + 1}", "consent_id": consent_id, "action": "DATA_ACCESS", "result": result,
+                          "actor_did": requester, "scope": list(scope), "purpose": purpose, "timestamp": "2026-11-18T22:07:00",
+                          "metadata": {"deny_code": deny_code, "deny_codes": [deny_code] if deny_code else [],
+                                       "failed_checks": ["proof"] if deny_code == "PROOF-FAILED" else [],
+                                       "modules_released": list(scope) if result == "GRANTED" else [],
+                                       "time_source": "block-timestamp", "proof_reference": reference}})
+
+    def request(self, consent_id, requester, scope, purpose, context, shot_before=None, shot_after=None):
+        self.clicks.append("request")
+        self.add(consent_id, requester, scope, purpose)
+        self.shot(shot_after)
+
+    def view_clinician(self, consent_id, requester, scope, purpose, shot=None):
+        self.shot(shot)
+
+
+TOO_OLD = ("DENIED", "PROOF-FAILED", "time is too old")
+GRANTED = ("GRANTED", None, None)
+
+
+def _requesting(tool, listed, folder, outcomes):
+    rows = []
+    run = _continued(tool, listed, folder, rows)
+    run.screens = _Requests(rows, str(folder / "screens"), outcomes)
+    run.state["consents"].update({"K22": "c-1", "L": "c-2"})
+    run.current = "S6-01"
+    return run, rows
+
+
+def test_a_request_refused_because_its_time_is_too_old_is_made_once_more_with_a_new_t(tool, listed, tmp_path):
+    """Decision D19: a request that a step expects GRANTED, refused with PROOF-FAILED because the verifier contract found
+    its time t too old, is made once more at once by a test wallet; the refused row stays in E, a remark says so, and the
+    proof time of the request that was granted is returned (proving_ms, decision D22)."""
+    run, rows = _requesting(tool, listed, tmp_path, [TOO_OLD, GRANTED])
+    got = run.request("K22", after="S6-01_02_clinician_granted_records")
+    assert run.screens.clicks == ["request", "request"] and got["outcome"] == "GRANTED" and got["event_id"] == "e2"
+    assert [e["result"] for e in rows] == ["DENIED", "GRANTED"]       # the refused row stays in the ledger
+    assert got["proving_ms"] == 2104.5
+    (remark,) = run.state["results"]["S6-01"]["notes"]
+    assert remark == ("the request on K22 was refused with PROOF-FAILED because the verifier contract found its time t too "
+                      "old ('time is too old'), and the same request was made once more with a new t (decision D19); the "
+                      "refused record e1 stays in the ledger")
+    # once only: a second refusal for the same reason is the outcome of the step
+    run, rows = _requesting(tool, listed, tmp_path / "twice", [TOO_OLD, TOO_OLD, GRANTED])
+    with pytest.raises(RuntimeError, match="the request on K22 was DENIED and the step S6-01_02_clinician_granted_records "
+                                           "expects GRANTED"):
+        run.request("K22", after="S6-01_02_clinician_granted_records")
+    assert run.screens.clicks == ["request", "request"] and len(rows) == 2
+
+
+@pytest.mark.parametrize("outcome, after", [
+    (("DENIED", "PROOF-FAILED", "proof is not valid"), "S6-01_02_clinician_granted_records"),   # another reason of the contract
+    (("DENIED", "REVOKED", "time is too old"), "S6-01_02_clinician_granted_records"),            # another deny code
+    (TOO_OLD, "S6-03_01_clinician_denied_out_of_scope"),                                         # a step that expects DENIED
+    (TOO_OLD, None)])                                                                            # a step that expects nothing
+def test_a_request_is_never_made_again_for_another_reason(tool, listed, tmp_path, outcome, after):
+    run, rows = _requesting(tool, listed, tmp_path, [outcome, GRANTED])
+    try:
+        got = run.request("K22", after=after)
+    except RuntimeError as error:                                     # the step expected GRANTED: its outcome, unchanged
+        assert str(error).startswith("the request on K22 was DENIED") and "_granted" in after
+    else:
+        assert got["outcome"] == "DENIED" and "_granted" not in (after or "")
+    assert run.screens.clicks == ["request"] and len(rows) == 1 and not run.state["results"]["S6-01"].get("notes")
+
+
+def test_a_party_who_signs_by_hand_is_told_to_make_the_refused_request_again_and_cs_05_gives_her_proof_time(
+        tool, listed, tmp_path, monkeypatch):
+    """Decision D19 for Dr Mitchell, who signs by hand: the tool tells her step to make the same request once more and
+    waits for the next row. CS-05 notes her proof time from the proof reference of the request granted (decision D22)."""
+    run, rows = _requesting(tool, listed, tmp_path, [TOO_OLD, GRANTED])
+    mitchell = "did:key:zMitchell"
+    monkeypatch.setattr(run, "did", lambda label: mitchell if label == "Mitchell" else label)
+    monkeypatch.setattr(run.parties, "by_hand", lambda label: label == "Mitchell")
+    told = []
+
+    def hand_step(label, lines, done, shots=()):                      # Dr Mitchell makes the request in MetaMask
+        told.append(lines)
+        run.screens.add("c-2", mitchell, ["Observation", "Medication"], "Treatment")
+        return done()
+    run.hand_step = hand_step
+    run.verification = lambda tx_hash: (None, {"result": True})
+    run.current = "CS-05"
+    run.cs_05()
+    assert len(told) == 2 and len(rows) == 2 and [e["result"] for e in rows] == ["DENIED", "GRANTED"]
+    assert told[0][0].startswith("request Observation, Medication for Treatment on the consent L")
+    assert told[1][0].startswith("make the same request once more: Observation, Medication for Treatment on the consent L")
+    assert told[1][1] == ("It was refused because the verifier contract found its time t too old ('time is too old', "
+                          "decision D19). Prepare it again, so that it takes a new t, and sign it at once.")
+    observed = run.state["observed"]["CS-05"]
+    assert observed["outcome"] == "GRANTED" and observed["proving_ms"] == 2104.5

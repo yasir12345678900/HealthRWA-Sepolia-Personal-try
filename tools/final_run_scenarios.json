@@ -1781,7 +1781,7 @@
     "PATIENT_REVOKE K22 as did:patient:5f01f823-c8e8-9e40-c911-54b7b1ad843a. Screenshots S6-20_01_patient_my_consents_before.png, S6-20_02_patient_revoked_onchain.png",
     "contract call: the receipt of the revoke, its ConsentRevoked event, revocationRoot before and after, checkValid"
    ],
-   "expected": "REVOKED: REVOKE_CONSENT SUCCESS with revoker_role Patient, ONCHAIN_REVOKE SUCCESS with tx_hash, block_number, gas_used and the new revocation_root. The receipt has status 1 and one log, ConsentRevoked, which carries the token identifier and nothing else. The revocation root has changed and checkValid is false. Gas from the receipt, latency from the ledger timestamps (STATE_CHECK of the transition to ONCHAIN_REVOKE).",
+   "expected": "REVOKED: REVOKE_CONSENT SUCCESS with revoker_role Patient, ONCHAIN_REVOKE SUCCESS with tx_hash, block_number, gas_used and the new revocation_root. The receipt has status 1 and one log, ConsentRevoked, which carries the token identifier and nothing else. The revocation root has changed and checkValid is false. Gas from the receipt, latency from the times the client took for the revoke, which its ONCHAIN_REVOKE row keeps (from the send of the signed transaction to its receipt).",
    "expected_check": {
     "outcome": "REVOKED",
     "revoker_role": "Patient",

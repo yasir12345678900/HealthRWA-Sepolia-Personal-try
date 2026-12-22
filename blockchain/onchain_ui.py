@@ -1,9 +1,12 @@
 '''Streamlit widgets for HALAH on-chain mode (Sepolia) - v3
 2026-12-17: the text of an error of the chain is shown and recorded without the RPC endpoint (services/safe_text), and
-a consent contract that is configured and cannot be used is named as such, never shown as demo mode (fail closed).'''
+a consent contract that is configured and cannot be used is named as such, never shown as demo mode (fail closed).
+2026-12-22 (decisions D22 and D27): the ONCHAIN_MINT row of a confirmed mint keeps the times of its transaction as the
+client of the chain took them (services/time_source.transaction_times).'''
 import streamlit as st
 from services import blockchain_service as bc
 from services.safe_text import markdown_text, redact
+from services.time_source import transaction_times
 
 
 @st.cache_data(ttl=30, show_spinner=False)
@@ -85,7 +88,8 @@ def render_onchain_mint(consent, audit_db):
                  tx_hash=r["tx_hash"], block_number=r["block_number"],
                  metadata={"tx_hash": r["tx_hash"], "token_id": r.get("token_id"),
                            "block": r["block_number"], "gas_used": r["gas_used"],
-                           "contract": r["contract"], "explorer": r["explorer_tx"]})
+                           "contract": r["contract"], "explorer": r["explorer_tx"],
+                           "times": transaction_times(r)})        # the submit-to-confirmation time (decision D27)
     st.markdown(f"""
     <div class="blockchain-badge">
         <b>[ON-CHAIN ANCHOR - SEPOLIA]</b><br>

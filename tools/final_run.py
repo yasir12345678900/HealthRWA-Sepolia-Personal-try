@@ -671,6 +671,102 @@ def time_source_words(sources):
             f"source than the block timestamp: {named}.")
 
 
+# The reason of ConsentDecisionVerifier for a time t that is older than its TOLERANCE at the block (decision D19).
+TIME_TOO_OLD = "time is too old"
+
+
+def refused_as_too_old(row):
+    """True for a DATA_ACCESS row DENIED with PROOF-FAILED because the verifier contract found its time t too old, the
+    reason its proof reference keeps (reference.reason_text): under congestion more than TOLERANCE seconds passed
+    between t, read when the request was prepared, and the block at which the verifier contract checked it (decision
+    D19)."""
+    m = row.get("metadata") if isinstance(row.get("metadata"), dict) else {}
+    reference = (m.get("proof_reference") or {}).get("reference")
+    return (row.get("result") == "DENIED" and m.get("deny_code") == "PROOF-FAILED"
+            and isinstance(reference, dict) and reference.get("reason_text") == TIME_TOO_OLD)
+
+
+# ---------------------------------------------------------------------------------------------------------
+# The request path of each granted request (decisions D19 and D22)
+# ---------------------------------------------------------------------------------------------------------
+# The five stages of decision D22, each from one time of the proof reference of the DATA_ACCESS record to the next
+# (services/request_service.proof_times): the path starts when the signed request reaches the server, with the identity
+# check, and has no signing stage.
+REQUEST_STAGES = (("identity check", "request_received_at", "identity_checked_at"),
+                  ("decision", "identity_checked_at", "decision_made_at"),
+                  ("proof generation", "decision_made_at", "proof_made_at"),
+                  ("submission", "proof_made_at", "submitted_at"),
+                  ("confirmation", "submitted_at", "confirmed_at"))
+REQUEST_PATH_COLUMNS = ["scenario", "consent", "requester", "tx_hash", "identity_check_s", "decision_s",
+                        "proof_generation_s", "trees_ms", "proving_ms", "submission_s", "confirmation_s", "total_s",
+                        "dominant_stage", "t", "block_number", "block_time_utc", "age_of_t_s", "own_tx_hash"]
+
+
+def stage_column(stage):
+    return stage.replace(" ", "_") + "_s"
+
+
+def request_path(ledger, events, scenario_of=None, consent_keys=None, label_of=None):
+    """The request path of every granted request with its proof (decision D22), computed from a ledger and the decoded
+    events of the chain alone, so that the evidence folder of the D19 trial gives the same file as that of the run. One
+    row for each DATA_ACCESS row GRANTED whose proof reference names the transaction of its verification, in the order of
+    the ledger: the scenario, the key of the consent and the label of the requester (scenario_of: event id -> scenario,
+    consent_keys: consent id -> key, label_of: did -> label; each is left out when not given), then the five stages of
+    REQUEST_STAGES in seconds, with the trees and the prover of the proof generation beside it in milliseconds as the
+    reference keeps them (trees_ms, proving_ms), the total from the request to the receipt of its verification and the
+    stage that dominates. A stage whose two times are not both in the reference is None, and the total and the stage that
+    dominates are then None too: no time is guessed. t is read from the ConsentVerified event of the transaction, with
+    the timestamp of the block that included it (block_timestamp of the event, as export_chain writes it) and the age of t
+    at inclusion, age_of_t_s = block timestamp - t (decision D19). The stages, the total and the age are in seconds.
+    A verification copied and sent first by another account keeps the times of the server's own transaction, whose hash
+    is own_tx_hash, while t and its block are those of the transaction of the reference. Returns the rows, the largest age
+    of t and twice its value, from which the tolerance of decision D19 is derived."""
+    from tools.linkage_rate import metadata
+    from services.time_source import measured
+    scenario_of, consent_keys = scenario_of or {}, consent_keys or {}
+    label_of = label_of or (lambda did: did)
+    verified = {}
+    for event in events:
+        if event.get("event") == "ConsentVerified":
+            verified.setdefault(event.get("tx_hash"), event)
+    rows = []
+    for e in ledger:
+        reference = metadata(e).get("proof_reference")
+        reference = reference if isinstance(reference, dict) else {}
+        if e.get("action") != "DATA_ACCESS" or e.get("result") != "GRANTED" or not reference.get("tx_hash"):
+            continue
+        inner = reference.get("reference") if isinstance(reference.get("reference"), dict) else {}
+        times = inner.get("times") if isinstance(inner.get("times"), dict) else {}
+        at = {name: measured(times.get(name), 6) for stage in REQUEST_STAGES for name in stage[1:]}
+        stages = {stage: (round(at[end] - at[start], 6) if at[start] is not None and at[end] is not None else None)
+                  for stage, start, end in REQUEST_STAGES}
+        whole = None not in stages.values()
+        copied = inner.get("verified_by_another_transaction")
+        row = {"scenario": scenario_of.get(e.get("event_id"), ""), "consent": consent_keys.get(e.get("consent_id"), ""),
+               "requester": label_of(e.get("actor_did")), "tx_hash": reference["tx_hash"],
+               **{stage_column(stage): value for stage, value in stages.items()},
+               "trees_ms": measured(times.get("trees_ms"), 3), "proving_ms": measured(times.get("proving_ms"), 3),
+               "total_s": round(at["confirmed_at"] - at["request_received_at"], 6) if whole else None,
+               "dominant_stage": max(stages, key=stages.get) if whole else None,
+               "t": None, "block_number": None, "block_time_utc": None, "age_of_t_s": None,
+               "own_tx_hash": copied.get("own_tx_hash") if isinstance(copied, dict) else None}
+        event = verified.get(reference["tx_hash"])
+        if event is not None:
+            t = str((event.get("arguments") or {}).get("t", ""))
+            block_time = event.get("block_timestamp")
+            row["t"] = int(t) if t.isdigit() else None
+            row["block_number"] = event.get("block_number")
+            if isinstance(block_time, int) and not isinstance(block_time, bool):
+                row["block_time_utc"] = datetime.fromtimestamp(block_time, timezone.utc).isoformat()
+                row["age_of_t_s"] = block_time - row["t"] if row["t"] is not None else None
+        rows.append(row)
+    ages = [r["age_of_t_s"] for r in rows if r["age_of_t_s"] is not None]
+    largest = max(ages) if ages else None
+    return {"unit": "seconds for the stages, the total and the age of t; milliseconds for trees_ms and proving_ms",
+            "stages": [{"stage": stage, "from": start, "to": end} for stage, start, end in REQUEST_STAGES],
+            "rows": rows, "largest_age_of_t_s": largest, "twice_the_largest_age_of_t_s": None if largest is None else 2 * largest}
+
+
 def end_of_run(run, counts, total, closing=False, say=print):
     """The last lines of a start and its exit code. 0: no scenario failed or broke off and, when this start made the
     closing evidence, the automated test suite passed and every decision was taken at the block timestamp."""
@@ -1804,38 +1900,29 @@ class Run:
             self.screens.anchored(consent_id, self.shot(shot))
         return row
 
-    def mint_done(self, key, consent_id, row, predecessor=None):
-        """The confirmed mint of a consent of the run: its submit and confirm times from the ledger (the MINT_SBT row, or
-        for a re-issue the STATE_CHECK row of the transition of the consent it replaces, as export_chain and
-        tools/submit_confirmation.py pair them, decision D27), its gas, and the check of its token right after the mint
-        (verify_at_mint, decisions D25 and K_token_not_in_E), kept in chain/mints.json. The receipt of the mint is read
-        with a few retries (mint_receipt); a row that names no transaction, or a receipt that still cannot be read, is a
-        failed check, never a check from the record alone. A failed check fails the scenario that minted the token and
-        the run."""
+    def mint_done(self, key, consent_id, row):
+        """The confirmed mint of a consent of the run: its submit and confirm times, those the client of the application
+        took when it sent the mint and read its receipt, which its ONCHAIN_MINT row keeps (tools/submit_confirmation.
+        client_times, the one definition of export_chain and of tools/submit_confirmation.py; decisions D22 and D27), its
+        gas, and the check of its token right after the mint (verify_at_mint, decisions D25 and K_token_not_in_E), kept in
+        chain/mints.json. The receipt of the mint is read with a few retries (mint_receipt); a row that names no
+        transaction, or a receipt that still cannot be read, is a failed check, never a check from the record alone. A
+        failed check fails the scenario that minted the token and the run. A row written from the chain after
+        ONCHAIN_LOOKUP FOUND (decision ADD2) holds no times of the client: it is named at the closing (check_mints) and
+        is in none of the figures."""
+        from tools.submit_confirmation import client_times
         mints = self.state.setdefault("mints", {})
         known = mints.get(consent_id)
         if known and known.get("tx_hash") == row.get("tx_hash") and known.get("verified") is not None:
             self.evidence(f"verification/tokens/{known['file']}.txt")
         else:
-            ledger = self.ledger()
-            ids = [e.get("event_id") for e in ledger]
-            at = ids.index(row.get("event_id")) if row.get("event_id") in ids else len(ledger)
-            start = next((e for e in reversed(ledger[:at]) if e.get("consent_id") == consent_id and e.get("action") == "MINT_SBT"), None)
-            if start is None and predecessor:
-                start = next((e for e in reversed(ledger[:at]) if e.get("consent_id") == predecessor and e.get("action") == "STATE_CHECK"
-                              and ((e.get("metadata") or {}).get("lifecycle") or {}).get("operation") == "TRANSITION"), None)
             receipt, unread = self.mint_receipt(row)
-            seconds = None
-            if start is not None:
-                try:
-                    seconds = round((datetime.fromisoformat(row["timestamp"]) - datetime.fromisoformat(start["timestamp"])).total_seconds(), 3)
-                except (KeyError, TypeError, ValueError):
-                    seconds = None
+            times = client_times(row)
             known = {"key": key, "consent_id": consent_id, "scenario": self.current,
                      "token": (row.get("metadata") or {}).get("token_id"), "tx_hash": row.get("tx_hash"),
                      "block_number": row.get("block_number"), "gas_used": int(receipt["gasUsed"]) if receipt else None,
-                     "submitted_row": start.get("action") if start else None, "submitted_at": start.get("timestamp") if start else None,
-                     "confirmed_at": row.get("timestamp"), "seconds": seconds,
+                     "submitted_at": times["submitted_at"], "confirmed_at": times["confirmed_at"], "seconds": times["seconds"],
+                     "no_time": times["no_time"],
                      "reconciled_from_chain": bool((row.get("metadata") or {}).get("reconciled_from_chain")),
                      "receipt_read": receipt is not None, "receipt_not_read_because": unread,
                      "file": f"{key}_{consent_id[:8]}"}
@@ -1844,9 +1931,11 @@ class Run:
             self.save()
         write_json(self.path("chain", "mints.json"), sorted(mints.values(), key=lambda m: (m.get("block_number") or 0)))
         self.evidence("chain/mints.json")
-        self.note(checks={f"the token of {key} passes the check at its mint (c recomputed from the opening held in E)":
-                          known["verified"] is True,
-                          f"the mint of {key} has its submit and confirm times": bool(known["submitted_at"] and known["confirmed_at"])})
+        checks = {f"the token of {key} passes the check at its mint (c recomputed from the opening held in E)":
+                  known["verified"] is True}
+        if not known.get("reconciled_from_chain"):
+            checks[f"the mint of {key} has its submit and confirm times"] = bool(known["submitted_at"] and known["confirmed_at"])
+        self.note(checks=checks)
         return known
 
     def mint_receipt(self, row):
@@ -1953,7 +2042,25 @@ class Run:
         MetaMask, and the tool waits for its DATA_ACCESS row.
         A request that an earlier attempt of the same part made and recorded is not clicked a second time: its row is
         used, so that no release is made twice. `taken` names such a row when the scenario has found it itself.
-        A screenshot whose name says "granted" or "denied" keeps that name only when the row says the same."""
+        A screenshot whose name says "granted" or "denied" keeps that name only when the row says the same.
+        Decision D19, a request refused under congestion is made again with a new t: when the step expects GRANTED (its
+        screenshot says "granted") and its row is DENIED with PROOF-FAILED because the verifier contract found the time t
+        too old (refused_as_too_old), the same request is made once more, prepared again with a new t. A test wallet makes
+        it at once; a party who signs by hand is told to make it, and the tool waits for the next row. The refused row
+        stays in E and the remark column says so. It is made once only, and for no other reason."""
+        consent_id = self.cid(key)
+        access = self.made(key, requester, scope, purpose, context, before, after, taken)
+        if "_granted" in (after or "") and refused_as_too_old(access):
+            self.remark(f"the request on {key} was refused with PROOF-FAILED because the verifier contract found its time t "
+                        f"too old ('{TIME_TOO_OLD}'), and the same request was made once more with a new t (decision D19); the "
+                        f"refused record {access['event_id']} stays in the ledger")
+            access = self.made(key, requester, scope, purpose, context, before, after, again=True)
+        return self.access_values(key, consent_id, access, after)
+
+    def made(self, key, requester, scope, purpose, context, before, after, taken=None, again=False):
+        """The DATA_ACCESS row of one request of `request`: the row of an earlier attempt of the same part when there is
+        one, else the request made on the screen by a test wallet, or by hand by a party of Layan's case. `again` is the
+        request made once more after a refusal for a time t too old (decision D19)."""
         consent_id, did = self.cid(key), self.did(requester)
         access = taken or self.earlier_request(consent_id, did, list(scope), purpose, context)
         if access is not None:
@@ -1967,8 +2074,12 @@ class Run:
         elif self.parties.by_hand(requester):
             count = len(self.rows(consent_id, "DATA_ACCESS"))
             self.screens.view_clinician(consent_id, did, list(scope), purpose, self.shot(before))
-            found = self.hand_step(requester, [
-                f"request {', '.join(scope) or 'no module'} for {purpose} on the consent {key} ({consent_id}) as {requester}.",
+            found = self.hand_step(requester, ([
+                f"make the same request once more: {', '.join(scope) or 'no module'} for {purpose} on the consent {key} "
+                f"({consent_id}) as {requester}.",
+                f"It was refused because the verifier contract found its time t too old ('{TIME_TOO_OLD}', decision D19). "
+                "Prepare it again, so that it takes a new t, and sign it at once."] if again else [
+                f"request {', '.join(scope) or 'no module'} for {purpose} on the consent {key} ({consent_id}) as {requester}."]) + [
                 f"Open {self.url} in the browser that holds MetaMask and choose the role Clinician. Enter the consent ID "
                 f"{consent_id} and {did} as 'Your Clinician DID (requester)', choose the purpose {purpose} and the scope "
                 f"{', '.join(scope) or '(none)'}, click 'Prepare the request for signing', then 'Sign the request with wallet' "
@@ -1983,7 +2094,7 @@ class Run:
             count = len(self.rows(consent_id, "DATA_ACCESS"))
             self.screens.request(consent_id, did, list(scope), purpose, context, self.shot(before), self.shot(after))
             access = self.wait("the DATA_ACCESS record", lambda: self.rows(consent_id, "DATA_ACCESS")[count:], 120)[-1]
-        return self.access_values(key, consent_id, access, after)
+        return access
 
     def access_values(self, key, consent_id, access, after=None):
         """What the ledger recorded for one request: its DATA_ACCESS row and the lifecycle check that stands before it."""
@@ -2007,7 +2118,9 @@ class Run:
                 "decision_time": m.get("decision_time"), "requester": access["actor_did"], "scope": access["scope"],
                 "purpose": access["purpose"], "context": m.get("context"), "tx_hash": reference.get("tx_hash"),
                 "block_number": reference.get("block_number"), "tag": reference.get("tag"),
-                "nonce": (reference.get("reference") or {}).get("nonce") or reference.get("nonce"), "event_id": access["event_id"]}
+                "nonce": (reference.get("reference") or {}).get("nonce") or reference.get("nonce"), "event_id": access["event_id"],
+                # the time of the prover for this request, as its proof reference keeps it (decision D22)
+                "proving_ms": (((reference.get("reference") or {}).get("times")) or {}).get("proving_ms")}
 
     def denied(self, key, **request):
         """A request that the scenario expects to be refused: its outcome, deny code, failed checks and state."""
@@ -2507,7 +2620,7 @@ class Run:
         for row in mint + revoke:
             self.track(new.consent_id, row["tx_hash"], row["block_number"])
         if mint:                                   # the token of the re-issue, checked at its mint (decision D25)
-            self.mint_done(key + "2", new.consent_id, mint[-1], predecessor=consent_id)
+            self.mint_done(key + "2", new.consent_id, mint[-1])
         return old, new, (mint[-1] if mint else None), (revoke[-1] if revoke else None), (transition[-1] if transition else None)
 
     def s6_13(self):
@@ -2946,8 +3059,9 @@ class Run:
         got = self.request("L", requester="Mitchell", scope=["Observation", "Medication"], before="CS-05_01_clinician_matrix_all_pass",
                            after="CS-05_02_clinician_granted_two_modules")
         event = self.verification(got["tx_hash"])[1] if got["tx_hash"] else {}
+        # proving_ms: Dr Mitchell's proof time (decision D22, Stage 2), from the proof reference of her DATA_ACCESS record
         self.note(outcome=got["outcome"], deny_code=got["deny_code"], failed_checks=got["failed_checks"],
-                  modules_released=got["modules_released"], proof_verified=got["proof_verified"],
+                  modules_released=got["modules_released"], proof_verified=got["proof_verified"], proving_ms=got["proving_ms"],
                   checks={"the time is the block timestamp": got["time_source"] == "block-timestamp",
                           "the proof was verified on chain": event.get("result") is True})
 
@@ -3328,8 +3442,15 @@ class Run:
 
     def export_chain(self, ledger):
         """The contracts, the receipt of every transaction of the ledger and of every proof reference, their events,
-        and the links."""
+        and the links. The submit-to-confirmation time of a mint, a revoke or a verification is that of its row, by the one
+        definition of the evidence (tools/submit_confirmation.client_times, decisions D22 and D27): from the send of the
+        signed transaction by the client of the application to its receipt, in ISO form (UTC) and in seconds, so that
+        chain/receipts.csv and timings/submit_confirmation.json agree. A row that sent nothing of its own, or holds no
+        times of the client, has no latency, and a verification copied by another account keeps the times of the
+        server's own transaction beside its hash (own_transaction). Each event keeps the timestamp of its block
+        (block_timestamp, Unix seconds), from which the age of t at inclusion is read (request_path)."""
         from web3.logs import DISCARD
+        from tools.submit_confirmation import client_times
         w3, keys, scenario_of = self.w3, self.keys_of_consents(), self.scenario_of()
         groth16 = self.verifier.contract.functions.proofVerifier().call()
         poseidon = self.token.contract.functions.hasher().call()
@@ -3344,35 +3465,29 @@ class Run:
             c.update(chain_id=self.chain_id, code_bytes=len(w3.eth.get_code(c["address"])), explorer=self.explorer("address", c["address"]))
         write_json(self.path("chain", "contracts.json"), contracts)
 
-        def earlier(row, action, operation=None, consent_id=None):
-            """The last row of the same consent before `row` that started the step it confirms."""
-            for e in reversed(ledger[:ledger.index(row)]):
-                if e.get("consent_id") == (consent_id or row.get("consent_id")) and e.get("action") == action and (
-                        operation is None or ((e.get("metadata") or {}).get("lifecycle") or {}).get("operation") == operation):
-                    return e
-            return None
-
         entries = []
         for e in ledger:
             m = e.get("metadata") if isinstance(e.get("metadata"), dict) else {}
             if e.get("tx_hash") and e.get("action") == "ONCHAIN_MINT":
-                start = earlier(e, "MINT_SBT") or earlier(e, "STATE_CHECK", "TRANSITION", m.get("predecessor_id"))
-                entries.append(("mint", e["tx_hash"], e, start))
+                entries.append(("mint", e["tx_hash"], e))
             elif e.get("tx_hash") and e.get("action") == "ONCHAIN_REVOKE":
-                entries.append(("revoke", e["tx_hash"], e, earlier(e, "STATE_CHECK", "TRANSITION")))
+                entries.append(("revoke", e["tx_hash"], e))
             elif e.get("tx_hash"):
-                entries.append((str(e.get("action")).lower(), e["tx_hash"], e, None))
+                entries.append((str(e.get("action")).lower(), e["tx_hash"], e))
             elif e.get("action") == "DATA_ACCESS" and (m.get("proof_reference") or {}).get("tx_hash"):
-                entries.append(("verification", m["proof_reference"]["tx_hash"], e, earlier(e, "STATE_CHECK", "ACCESS")))
+                entries.append(("verification", m["proof_reference"]["tx_hash"], e))
         receipts, events, links = [], [], []
         decoders = (("ConsentIssued", self.token.contract.events.ConsentIssued), ("ConsentRevoked", self.token.contract.events.ConsentRevoked),
                     ("ConsentVerified", self.verifier.contract.events.ConsentVerified))
-        for action, tx_hash, row, start in entries:
+        for action, tx_hash, row in entries:
+            times = client_times(row) if action in ("mint", "revoke", "verification") else {}
             entry = {"scenario": scenario_of.get(row["event_id"], ""), "consent": keys.get(row.get("consent_id"), ""),
                      "consent_id": row.get("consent_id"), "action": action, "tx_hash": tx_hash,
-                     "submitted_at": start["timestamp"] if start else "", "confirmed_at": row["timestamp"],
-                     "latency_s": round((datetime.fromisoformat(row["timestamp"]) - datetime.fromisoformat(start["timestamp"])).total_seconds(), 3)
-                     if start else "", "explorer_link": self.explorer("tx", tx_hash)}
+                     "submitted_at": times.get("submitted_at") or "", "confirmed_at": times.get("confirmed_at") or "",
+                     "latency_s": "" if times.get("seconds") is None else times["seconds"],
+                     "explorer_link": self.explorer("tx", tx_hash)}
+            if times.get("own_transaction"):
+                entry["own_transaction"] = times["own_transaction"]
             try:
                 receipt, sent = w3.eth.get_transaction_receipt(tx_hash), w3.eth.get_transaction(tx_hash)
                 block = w3.eth.get_block(receipt["blockNumber"])
@@ -3381,7 +3496,8 @@ class Run:
                 for name, decoder in decoders:
                     for found in decoder().process_receipt(receipt, errors=DISCARD):
                         names.append(name)
-                        events.append({"tx_hash": tx_hash, "block_number": int(receipt["blockNumber"]), "event": name,
+                        events.append({"tx_hash": tx_hash, "block_number": int(receipt["blockNumber"]),
+                                       "block_timestamp": int(block["timestamp"]), "event": name,
                                        "arguments": {k: (v if isinstance(v, bool) else str(v)) for k, v in dict(found["args"]).items()}})
                 entry.update(status=int(receipt["status"]), block_number=int(receipt["blockNumber"]),
                              block_time_utc=datetime.fromtimestamp(int(block["timestamp"]), timezone.utc).isoformat(),
@@ -3434,6 +3550,19 @@ class Run:
             f.write("\n".join(lines) + "\n")
         return receipts
 
+    def export_request_path(self, ledger):
+        """chain/request_path.json and .csv (decisions D19 and D22): request_path over the ledger of the run and the
+        events that export_chain wrote, with the scenario, the key of the consent and the label of the requester of each
+        row. The CSV ends with two lines at its foot: the largest age of t at inclusion and twice its value."""
+        with open(self.path("chain", "events.json"), encoding="utf-8") as f:
+            events = json.load(f)
+        result = request_path(ledger, events, self.scenario_of(), self.keys_of_consents(), self.label)
+        write_json(self.path("chain", "request_path.json"), result)
+        foot = [{"scenario": "largest age of t at inclusion", "age_of_t_s": result["largest_age_of_t_s"]},
+                {"scenario": "twice the largest age of t (decision D19)", "age_of_t_s": result["twice_the_largest_age_of_t_s"]}]
+        write_csv(self.path("chain", "request_path.csv"), REQUEST_PATH_COLUMNS, result["rows"] + foot)
+        return result
+
     # ---- the checks of the closing: the tokens at their mints, the times and the gas of the run ------------------------
     def closing_check(self, name, passed, detail):
         """One check of the closing that is not a scenario. A check that does not pass fails the run (end_of_run)."""
@@ -3442,7 +3571,8 @@ class Run:
 
     def check_mints(self, receipts):
         """Every token of the run was checked at its mint and passed (decisions D25 and K_token_not_in_E), and every mint
-        has its submit and confirm times in the evidence (Chapter 5, point 11; decision D27)."""
+        has its submit and confirm times in the evidence, those of the client of the application (Chapter 5, point 11;
+        decisions D22 and D27)."""
         mints = self.state.get("mints") or {}
         failed = [m["key"] + ("" if m.get("receipt_read", True) else " (the receipt of its mint was not read)")
                   for m in mints.values() if m.get("verified") is not True]
@@ -3451,15 +3581,16 @@ class Run:
         self.closing_check("every token was checked at its mint", not failed and not unchecked,
                            f"{len(mints)} tokens checked (verification/tokens/)" + (f"; failed: {', '.join(failed)}" if failed else "")
                            + (f"; minted and not checked at the mint: {', '.join(unchecked)}" if unchecked else ""))
-        untimed = [r["tx_hash"] for r in on_chain if not (r.get("submitted_at") and r.get("confirmed_at"))]
-        # a mint row written from the chain after ONCHAIN_LOOKUP FOUND (decision ADD2) is confirmed when the token was
-        # found, not when its receipt was read: it is named, and tools/submit_confirmation.py leaves it out of its figures
-        reconciled = [m["key"] for m in mints.values() if m.get("reconciled_from_chain")]
+        # a mint row written from the chain after ONCHAIN_LOOKUP FOUND (decision ADD2) was not sent by the client that
+        # wrote it, so it holds no times of the client: it is named, and it is in none of the submit-to-confirmation figures
+        reconciled = [m for m in mints.values() if m.get("reconciled_from_chain")]
+        untimed = [r["tx_hash"] for r in on_chain if not (r.get("submitted_at") and r.get("confirmed_at"))
+                   and r["tx_hash"] not in {m.get("tx_hash") for m in reconciled}]
         self.closing_check("every mint has its submit and confirm times", bool(on_chain) and not untimed,
                            f"{len(on_chain)} mints in chain/receipts.csv and chain/mints.json"
                            + (f"; without both times: {', '.join(untimed)}" if untimed else "")
-                           + (f"; reconciled from the chain after ONCHAIN_LOOKUP FOUND (its confirm time is when the token was "
-                              f"found; not in the submit-to-confirmation figures): {', '.join(reconciled)}" if reconciled else ""))
+                           + (f"; reconciled from the chain after ONCHAIN_LOOKUP FOUND (no times of the client; not in the "
+                              f"submit-to-confirmation figures): {', '.join(m['key'] for m in reconciled)}" if reconciled else ""))
 
     def measure_submit_confirmation(self):
         """tools/submit_confirmation.py over the evidence of the run, after export_chain (decision D27): the median,
@@ -3611,8 +3742,9 @@ class Run:
                     f"State of this folder: {self.local_timing_words()}.\n\n"
                     "The same command times the request path without a chain with the decision-rule proof made on the keys "
                     "of zk/build and verified locally, with no transaction (request_path_with_decision_proof_s, set beside "
-                    "the request path of the run in Section 7.6.2; decisions D22 and D27). It is measured with the key of "
-                    "the run in zk/build, whose sha256 is that of ../setup/zkey.sha256, as Table 7.5 below. Without the "
+                    "the request path of the run, ../chain/request_path.csv, in Section 7.6.2; decisions D22 and D27). It is "
+                    "measured with the key of the run in zk/build, whose sha256 is that of ../setup/zkey.sha256, as Table "
+                    "7.5 below. Without the "
                     "build of the decision circuit in zk/build it stops in the same way and writes no file.\n\n"
                     "Table 7.5, the proving and verification times (decision D27). The final run does not measure them "
                     "either: they are measured on the machine of the measurement, from the repository root, on a clean tree "
@@ -3674,6 +3806,7 @@ class Run:
         self.state["time_sources"] = {"rows": len(decided), "other": [dict(row, scenario=scenario_of.get(row["event_id"], "")) for row in other]}
         self.say("  " + time_source_words(self.state["time_sources"]))
         receipts = self.export_chain(ledger)
+        self.export_request_path(ledger)
         os.makedirs(os.path.join(self.out, "timings"), exist_ok=True)
         self.state["closing_checks"] = {}
         self.check_mints(receipts)
@@ -3739,7 +3872,15 @@ class Run:
                       f"of {len(scenarios)}." + ("" if self.state.get("closed") else " The run is not closed yet."),
                   f"Automated test suite: {tests or self.state.get('tests') or 'not run yet'}.",
                   time_source_words(self.state.get("time_sources")),
-                  f"Transactions with a receipt: {len(receipts) if receipts is not None else 'see chain/receipts.csv'}."]
+                  f"Transactions with a receipt: {len(receipts) if receipts is not None else 'see chain/receipts.csv'}.",
+                  "Submit-to-confirmation time, one definition for every mint, revoke and verification (decisions D22 and "
+                  "D27): from the send of the signed transaction by the client of the application to its receipt, the two "
+                  "times the client took and its row keeps (times of the ONCHAIN_MINT and ONCHAIN_REVOKE rows, times of the "
+                  "proof reference of the DATA_ACCESS row), in ISO form (UTC) and in seconds. chain/receipts.csv, "
+                  "chain/mints.json, chain/request_path.csv and timings/submit_confirmation.json use it. A row that sent no "
+                  "transaction of its own (a token the chain already held as revoked, a verification copied and sent first "
+                  "by another account, whose own times stand beside its own transaction) or that holds no times of the "
+                  "client has none: no time is guessed."]
         checks = self.state.get("closing_checks") or {}
         lines += [f"Check of the closing, {name}: {'passed' if c['passed'] else 'FAILED'} ({c['detail']})" for name, c in checks.items()]
         lines += ["",
@@ -3761,8 +3902,12 @@ class Run:
                   "| ledger/case_study.json | the rows of Layan's consent and of its re-issue, in order |",
                   "| service/ | the answers of the service calls, which ran on copies of the records with a ledger of the tool |",
                   "| chain/contracts.json | the four contracts: address, code size, what they read back |",
-                  "| chain/receipts.json, .csv | every transaction: block, gas, fee, event, latency from the ledger timestamps |",
-                  "| chain/events.json | the decoded events of those receipts |",
+                  "| chain/receipts.json, .csv | every transaction: block, gas, fee, event, submit and confirm times and latency |",
+                  "| chain/request_path.json, .csv | each granted request with its proof: the five stages of its path (identity "
+                  "check, decision, proof generation with the trees and the prover beside it, submission, confirmation), the "
+                  "total and the stage that dominates, t of its ConsentVerified event, the time of the block that included it "
+                  "and the age of t then; at the foot the largest age and twice its value (decisions D19 and D22) |",
+                  "| chain/events.json | the decoded events of those receipts, with the timestamp of their block |",
                   "| chain/calls.json | every call that sent nothing: the attacks on the contracts and the refused proofs |",
                   "| links.md, links.csv | one explorer link for each contract and each transaction |",
                   "| chain/refusals.json | the refused transactions of the Refusals account (S5-08 to S5-10): hash, block, status 0, gas, reason |",
