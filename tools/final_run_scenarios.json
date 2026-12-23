@@ -2237,7 +2237,7 @@
     "KEXP after its expiry (S6-08)",
     "the circuit build in zk/build that matches the deployed Groth16 verifier"
    ],
-   "can_run_against": "Not on a screen: the application makes a proof only for a request that the decision rule allows, and has no field in which a proof could be presented. The proof is made in the process of the tool with the prover of the same build and is put to the deployed verifier contract as a call (eth_call), which returns the contract's refusal and sends nothing, so no refused proof is left on chain. The same refusals run in the automated tests on the in-memory chain."
+   "can_run_against": "Not on a screen: the application makes a proof only for a request that the decision rule allows, and has no field in which a proof could be presented. Not against the contract either: no proof is produced, so there is nothing to present. It runs with the prover and the built circuit of the same build, in the process of the tool, and in the automated tests."
   },
   {
    "id": "S7-03",
@@ -2277,7 +2277,7 @@
     "K22 revoked (S6-20) and its record kept from before",
     "the circuit build in zk/build that matches the deployed Groth16 verifier"
    ],
-   "can_run_against": "Not on a screen: the application makes a proof only for a request that the decision rule allows, and has no field in which a proof could be presented. The proof is made in the process of the tool with the prover of the same build and is put to the deployed verifier contract as a call (eth_call), which returns the contract's refusal and sends nothing, so no refused proof is left on chain. The same refusals run in the automated tests on the in-memory chain."
+   "can_run_against": "Not on a screen: the application makes a proof only for a request that the decision rule allows, and has no field in which a proof could be presented. Not against the contract either: no proof is produced, so there is nothing to present. It runs with the prover and the built circuit of the same build, in the process of the tool, and in the automated tests."
   },
   {
    "id": "S7-04",
@@ -2312,7 +2312,7 @@
     "K22 issued, not revoked (before S6-20)",
     "the circuit build in zk/build that matches the deployed Groth16 verifier"
    ],
-   "can_run_against": "Not on a screen: the application makes a proof only for a request that the decision rule allows, and has no field in which a proof could be presented. The proof is made in the process of the tool with the prover of the same build and is put to the deployed verifier contract as a call (eth_call), which returns the contract's refusal and sends nothing, so no refused proof is left on chain. The same refusals run in the automated tests on the in-memory chain."
+   "can_run_against": "Not on a screen: the application makes a proof only for a request that the decision rule allows, and has no field in which a proof could be presented. Not against the contract either: no proof is produced, so there is nothing to present. It runs with the prover and the built circuit of the same build, in the process of the tool, and in the automated tests."
   },
   {
    "id": "S7-05",
@@ -2346,7 +2346,7 @@
     "K22 issued, not revoked (before S6-20)",
     "the circuit build in zk/build that matches the deployed Groth16 verifier"
    ],
-   "can_run_against": "Not on a screen: the application makes a proof only for a request that the decision rule allows, and has no field in which a proof could be presented. The proof is made in the process of the tool with the prover of the same build and is put to the deployed verifier contract as a call (eth_call), which returns the contract's refusal and sends nothing, so no refused proof is left on chain. The same refusals run in the automated tests on the in-memory chain."
+   "can_run_against": "Not on a screen: the application makes a proof only for a request that the decision rule allows, and has no field in which a proof could be presented. Not against the contract either: no proof is produced, so there is nothing to present. It runs with the prover and the built circuit of the same build, in the process of the tool, and in the automated tests."
   },
   {
    "id": "S7-06",
@@ -2380,7 +2380,7 @@
     "K22 issued, not revoked (before S6-20)",
     "the circuit build in zk/build that matches the deployed Groth16 verifier"
    ],
-   "can_run_against": "Not on a screen: the application makes a proof only for a request that the decision rule allows, and has no field in which a proof could be presented. The proof is made in the process of the tool with the prover of the same build and is put to the deployed verifier contract as a call (eth_call), which returns the contract's refusal and sends nothing, so no refused proof is left on chain. The same refusals run in the automated tests on the in-memory chain."
+   "can_run_against": "Not on a screen: the application makes a proof only for a request that the decision rule allows, and has no field in which a proof could be presented. Not against the contract either: no proof is produced, so there is nothing to present. It runs with the prover and the built circuit of the same build, in the process of the tool, and in the automated tests."
   },
   {
    "id": "S7-07",

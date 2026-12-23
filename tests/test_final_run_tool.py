@@ -1471,6 +1471,32 @@ def test_the_timings_readme_names_the_commands_of_table_7_5_and_of_the_request_p
     assert f"State of this folder: {run.proof_timing_words()}." in (tmp_path / "timings" / "README.md").read_text()
 
 
+def test_the_state_line_of_table_5_8_says_whether_the_request_path_with_the_proof_was_measured_on_the_key_of_the_run(tool, listed, tmp_path):
+    """Decision D27: tools/measure_local_timing.py records the sha256 of the proving key with which the row
+    request_path_with_decision_proof_s was proved (decision_zkey_sha256), and the state line of Table 5.8 in
+    timings/README.md ends, as that of Table 7.5, with whether it is the key of the run (setup/zkey.sha256). A file that
+    does not record its key says so."""
+    run = _run(tool, listed, tmp_path)
+    run.state["build"] = {"commit": "a" * 40}
+    measured = {"environment": {"git_commit": "a" * 40, "git_tracked_files_changed": 0}, "decision_zkey_sha256": "22" * 32}
+    with open(run.path("timings", "metrics_local.json"), "w", encoding="utf-8") as f:
+        json.dump(measured, f)
+    (tmp_path / "setup").mkdir()
+    (tmp_path / "setup" / "zkey.sha256").write_text(f"{'22' * 32}  halah_decision.zkey\n")
+    assert run.local_timing_words() == f"measured on build {'a' * 12} on a clean tree, on the key of the run (the sha256 of setup/zkey.sha256)"
+    (tmp_path / "setup" / "zkey.sha256").write_text(f"{'33' * 32}  halah_decision.zkey\n")
+    assert run.local_timing_words() == (f"measured on build {'a' * 12} on a clean tree, ON ANOTHER KEY THAN THE KEY OF THE RUN "
+                                        f"(sha256 {'22' * 32}, and setup/zkey.sha256 names {'33' * 32}): measure again on the key "
+                                        "of the run")
+    del measured["decision_zkey_sha256"]
+    with open(run.path("timings", "metrics_local.json"), "w", encoding="utf-8") as f:
+        json.dump(measured, f)
+    assert run.local_timing_words() == (f"measured on build {'a' * 12} on a clean tree; the file does not record its key "
+                                        "(decision_zkey_sha256): measure again on the key of the run")
+    run.write_timings_readme()
+    assert f"State of this folder: {run.local_timing_words()}." in (tmp_path / "timings" / "README.md").read_text()
+
+
 def test_multiselect_of_another_streamlit_stops_the_run_and_names_the_version(tool, listed, tmp_path, monkeypatch):
     from tools.final_run_screens import Screens
     asked = []

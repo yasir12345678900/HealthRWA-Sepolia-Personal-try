@@ -2,7 +2,7 @@
 Blockchain contract binding for HALAH, thesis design (ConsentSBTv4 and ConsentDecisionVerifier)
 History Access Link for Authorised Healthcare Version 1
 Authors: Charles, Yasir, Daniel, Kejia, Yasmin, Farookh
-Date: 2026-11-11, 2026-12-16, 2026-12-17
+Date: 2026-11-11, 2026-12-16, 2026-12-17, 2026-12-23
 
 Client of the two contracts of the thesis design, in the style of blockchain/contract.py:
 build the transaction, sign it locally, send it, wait for the receipt and decode the events.
@@ -36,6 +36,11 @@ another account, was accepted is taken from the ConsentVerified event of that co
 timed where it is sent (_sign_and_send): submitted_at just before send_raw_transaction and confirmed_at just after the
 receipt, both on the server clock in Unix seconds, returned with the receipt and in the answer of mint_consent, revoke
 and verify_decision. confirmed_at - submitted_at is the submit-to-confirmation time of the transaction.
+
+2026-12-23 (decision D19): a verification whose call passed and whose transaction reverted, with no copy of it accepted
+elsewhere, is called again at the block of that transaction. When the contract answers 'time is too old' there (the
+transaction was mined more than TOLERANCE seconds after t), the refusal carries that reason (TIME_TOO_OLD) and not
+'transaction reverted', so that a request refused under congestion is made again with a new t.
 
 Deployment (a real transaction, only when run on purpose). The Poseidon contract exists as bytecode
 only, so the three contracts are deployed from here and not from Remix:
@@ -490,7 +495,11 @@ class DecisionVerifierContract(_Client):
         looked for (accepted_elsewhere). When it is found, the answer is `accepted` with that transaction as `reference`
         and as the receipt fields, and the reverted transaction of this client is kept in `own_transaction`; submitted_at
         and confirmed_at stay those of the transaction of this client. A tag that was seen before the call is refused as
-        before (TAG_ALREADY_SEEN): that is a replay.'''
+        before (TAG_ALREADY_SEEN): that is a replay.
+        When no such verification is found, the same call is made again at the block of the reverted transaction
+        (decision D19). A transaction mined more than TOLERANCE seconds after t, as under congestion, is then refused with
+        TIME_TOO_OLD and the reason 'time is too old', so that the request can be made again with a new t; any other
+        reason, or an error of the chain, keeps REJECTED with 'transaction reverted'.'''
         if self.account is None:
             raise RuntimeError("this client is read-only: use reverify() to check a proof without a transaction")
         a, b, c, signals = self._arguments(proof, public_signals)
@@ -522,6 +531,18 @@ class DecisionVerifierContract(_Client):
             if first is not None:
                 own = {name: out[name] for name in ("tx_hash", "status", "block_number", "gas_used", "explorer_tx")}
                 out.update(first, accepted=True, reason=None, reason_text=None, own_transaction=own)
+            else:
+                # decision D19: the same call at the block of the reverted transaction names the reason when the time t
+                # was too old there (mined more than TOLERANCE after t, as under congestion); any other reason, or an
+                # error of the chain, leaves 'transaction reverted'
+                try:
+                    fn.call({"from": self.account.address}, block_identifier=out["block_number"])
+                except (ContractLogicError, TransactionFailed) as e:
+                    if revert_reason(e) == "time is too old":
+                        out["reason"], out["reason_text"] = REJECTIONS["time is too old"], "time is too old"
+                except Exception as error:
+                    log.warning("could not read the reason of the reverted verification %s at its block: %s", tx_hash,
+                                redact(error))
         return out
 
     def accepted_elsewhere(self, public_signals, after_block, until_block):

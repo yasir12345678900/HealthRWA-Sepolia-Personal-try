@@ -3,11 +3,6 @@ History Access Link for Authorised Healthcare Version 1
 Authors: Charles, Yasir, Daniel, Kejia, Yasmin, Farookh
 Date (YYYY-MM-DD): 2026-06-08, 2026-08-02
 
-Push To https://github.com/Charles-Code4Fun/HealthRWA.git
-   c4546f8..ecdf495  main -> main
-branch 'main' set up to track 'origin/main'.
-
-
 ## Final build
 The build of the thesis: the decision circuit and its trusted-setup ceremony, the four contracts on Sepolia (three of
 them verified on Etherscan), and the final run with its evidence (Chapter 5, point 9; Chapter 7, point 9; decisions

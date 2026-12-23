@@ -275,6 +275,31 @@ def test_back_dated_real_proof_is_rejected_on_its_time(chain):
     assert chain.verifier.functions.tagSeen(int(late["publicSignals"][4])).call() is False
 
 
+def test_real_proof_whose_transaction_is_mined_after_the_tolerance_is_refused_as_too_old_by_the_client(chain, monkeypatch):
+    """Decision D19: the call of a valid proof passes, and its transaction, built and signed at once, is mined more than
+    TOLERANCE seconds after t, as under congestion (the chain moves on before the transaction reaches the node). The
+    client reads the reason again at the block of the reverted transaction: TIME_TOO_OLD with 'time is too old', not
+    'transaction reverted', so the run makes the request once more with a new t."""
+    proof = prove(chain, issue(chain))
+    t, tag = int(proof["publicSignals"][0]), int(proof["publicSignals"][4])
+    client = chain.v4.DecisionVerifierContract(w3=chain.w3, address=chain.verifier.address, private_key=chain.key)
+    send_raw = chain.w3.eth.send_raw_transaction
+
+    def after_the_tolerance(raw):
+        chain.tester.time_travel(t + TOLERANCE + 2)
+        return send_raw(raw)
+    monkeypatch.setattr(chain.w3.eth, "send_raw_transaction", after_the_tolerance)
+    r = client.verify_decision(proof)
+    monkeypatch.setattr(chain.w3.eth, "send_raw_transaction", send_raw)
+    assert r["accepted"] is False and (r["reason"], r["reason_text"]) == ("TIME_TOO_OLD", "time is too old")
+    assert r["status"] == 0 and r["tx_hash"] is not None and r["event"] is None and r["reference"] is None
+    assert "own_transaction" not in r
+    receipt = chain.w3.eth.get_transaction_receipt(r["tx_hash"])
+    assert receipt["from"] == chain.sender and len(receipt.logs) == 0
+    assert block_time(chain, receipt) - t > TOLERANCE
+    assert chain.verifier.functions.tagSeen(tag).call() is False
+
+
 def test_real_proof_against_the_revocation_root_from_before_a_revocation_is_rejected(chain):
     """S7-10: a proof built before the revocation of its consent and presented after it is refused on its revocation
     root, although the Groth16 verifier still accepts it as a proof of the earlier state."""

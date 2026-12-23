@@ -8,6 +8,7 @@ its consent names it in the same words. The row of the request path with the dec
 (decisions D22 and D27) needs the build of the decision circuit in zk/build: without it the script stops with its
 sentence, and the tests that run the script skip with that reason."""
 import datetime
+import hashlib
 import json
 import os
 import platform
@@ -143,6 +144,10 @@ def test_three_runs_give_every_row_of_table_5_8_with_the_environment(tmp_path):
         "Issuance off chain, 2-of-2 (two approvals)", "Issuance off chain, 2-of-3 (two approvals)",
         "Issuance off chain, 3-of-5 (three approvals)"]
     assert r["issuance_guardians"]["3_of_5"] == ["did:parent:A", "did:parent:B", "did:parent:C", "did:parent:D", "did:parent:E"]
+
+    # the proving key of the row of the request path with the decision-rule proof, which zk/build holds (decision D27)
+    with open(os.path.join(ROOT, "zk", "build", "halah_decision.zkey"), "rb") as f:
+        assert r["decision_zkey_sha256"] == hashlib.sha256(f.read()).hexdigest()
 
     # the rows it measured before are kept (the decision rule over N x 50 trials)
     for key in REQUEST_ROWS:

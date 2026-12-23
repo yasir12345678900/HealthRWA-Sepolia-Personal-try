@@ -66,11 +66,15 @@ mode without a chain are replaced (decision_proof_on_trees): the statement is bu
 memory that hold the consent, and the decision-rule proof of it is made and verified before the release; every other
 step is the application's own, and what the row includes says so. The row needs the build of the decision circuit in
 zk/build (bash zk/build_decision.sh) and Node with snarkjs: without them the measurement stops with its sentence before
-anything is timed, and writes nothing."""
+anything is timed, and writes nothing.
+2026-12-23 (decision D27): the output records decision_zkey_sha256, the sha256 of zk/build/halah_decision.zkey, the
+proving key of the row request_path_with_decision_proof_s, so that the key of that row can be compared with the key of
+the run."""
 import argparse
 import contextlib
 import datetime
 import functools
+import hashlib
 import json
 import os
 import platform
@@ -574,6 +578,14 @@ def decision_proof_on_trees(consent):
         request_service._request_statement, request_service._decision_proof = saved
 
 
+def decision_zkey_sha256():
+    """The sha256 of zk/build/halah_decision.zkey, in hexadecimal: the proving key with which the row
+    request_path_with_decision_proof_s was proved (decision D27). zk/build is not in the repository, so the output records
+    it, and the final-run tool compares it with setup/zkey.sha256, the key of the run."""
+    with open(os.path.join(ROOT, "zk", "build", "halah_decision.zkey"), "rb") as f:
+        return hashlib.sha256(f.read()).hexdigest()
+
+
 def request_path_with_decision_proof(consent, signed_request, submit, n):
     """The row request_path_with_decision_proof_s, in seconds: N signed requests on `consent`, each submitted once
     (submit) with the decision-rule proof made and verified locally (decision_proof_on_trees). The requests are prepared
@@ -779,6 +791,7 @@ def main(argv=None):
            "consent_id": cons.consent_id[:8], "consent_state": state_service.lifecycle_state(cons), "consent_source": source,
            "signature_consent_id": signed_consent.consent_id[:8], "signature_consent_source": signature_source,
            "issuance_patient": patient, "issuance_guardians": {name: list(GUARDIANS[:size]) for name, _, size in CONFIGURATIONS},
+           "decision_zkey_sha256": decision_zkey_sha256(),
            "table_5_8": rows,
            "includes": {key: includes for key, _, includes in described(source, signature_source)},
            "timing_summary": summary, "timing": timing}

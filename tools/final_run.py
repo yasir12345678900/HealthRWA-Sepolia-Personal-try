@@ -4154,20 +4154,36 @@ class Run:
         """What the evidence holds of the timings of Table 5.8, which tools/measure_local_timing.py makes on the machine
         of the measurement and not this tool: not measured yet, or the build line of the file. A build with tracked files
         changed from its commit (git_tracked_files_changed) is named, since the measurement must run on a clean tree at
-        the tagged commit of the run."""
+        the tagged commit of the run. The line ends, as that of proof_timing_words, with whether the proving key of the
+        row request_path_with_decision_proof_s (decision_zkey_sha256 of the file) is the key of the run, the sha256 of
+        setup/zkey.sha256 (decision D27)."""
         path = self.path("timings", "metrics_local.json")
         if not os.path.exists(path):
             return "not measured yet: run the command of timings/README.md on the machine of the measurement"
         try:
             with open(path, encoding="utf-8") as f:
-                environment = json.load(f).get("environment") or {}
+                result = json.load(f)
+            environment = result.get("environment") or {}
+            measured = result.get("decision_zkey_sha256")
         except (OSError, ValueError) as error:
             return f"the file cannot be read ({error})"
+        try:
+            with open(os.path.join(self.out, "setup", "zkey.sha256"), encoding="utf-8") as f:
+                run_key = (f.read().split() or [None])[0]
+        except OSError:
+            run_key = None
         changed = environment.get("git_tracked_files_changed")
         build = (self.state.get("build") or {}).get("commit")
+        key = ("; this folder holds no setup/zkey.sha256 (no ceremony record was checked), so the key it measured is not "
+               "compared with the key of the run" if run_key is None else
+               "; the file does not record its key (decision_zkey_sha256): measure again on the key of the run"
+               if measured is None else
+               ", on the key of the run (the sha256 of setup/zkey.sha256)" if measured == run_key else
+               f", ON ANOTHER KEY THAN THE KEY OF THE RUN (sha256 {measured}, and setup/zkey.sha256 names {run_key}): "
+               "measure again on the key of the run")
         return (f"measured on build {str(environment.get('git_commit'))[:12]}"
                 + (f" WITH {changed} TRACKED FILES CHANGED: measure again on a clean tree" if changed else " on a clean tree")
-                + ("" if environment.get("git_commit") == build else f", and the run is build {str(build)[:12]}"))
+                + ("" if environment.get("git_commit") == build else f", and the run is build {str(build)[:12]}") + key)
 
     def proof_timing_words(self):
         """What the evidence holds of the timings of Table 7.5, which tools/measure_proof_timing.py makes on the machine
