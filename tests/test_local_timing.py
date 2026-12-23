@@ -328,9 +328,11 @@ def test_a_store_consent_approved_over_its_identifier_gives_the_row_from_the_con
     monkeypatch.chdir(ROOT)
     older = _consent_over_its_identifier(tool, monkeypatch)
     monkeypatch.setattr(tool, "store_consent", lambda: (older, tool.FROM_STORE))
-    # the row of the request path with the decision-rule proof needs zk/build; its own test runs it, and it stands in here
+    # the row of the request path with the decision-rule proof and its key (decision_zkey_sha256, decision D27) need
+    # zk/build; their own test runs them, and they stand in here
     monkeypatch.setattr(tool, "check_decision_build", lambda: None)
     monkeypatch.setattr(tool, "request_path_with_decision_proof", lambda consent, signed_request, submit, n: [0.001] * n)
+    monkeypatch.setattr(tool, "decision_zkey_sha256", lambda: "00" * 32)
     real, timed_calls = tool.signature_recovery, []
 
     def signature_recovery(cons, source, measurement):
@@ -344,6 +346,7 @@ def test_a_store_consent_approved_over_its_identifier_gives_the_row_from_the_con
     out = tmp_path / "timing.json"
     assert tool.main(["--runs", "2", "--out", str(out)]) == 0
     r = json.loads(out.read_text())
+    assert r["decision_zkey_sha256"] == "00" * 32
     assert r["consent_source"] == tool.FROM_STORE and r["consent_id"] == older.consent_id[:8]
     assert r["signature_consent_source"] == ("made for the measurement and approved over c (the consent of the store "
                                              "holds no approval over c)")
