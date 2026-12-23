@@ -1055,7 +1055,7 @@ def test_transition_that_did_not_destroy_the_copy_of_l_or_seal_l2_fails_cs_07(to
 @pytest.mark.parametrize("closing", ["REVOKE-PENDING", "SUCCESS"])
 def test_take_over_by_hand_waits_for_the_row_that_closes_the_transition_not_for_the_successor_alone(tool, listed, tmp_path,
                                                                                                     closing):
-    """CS-07 by hand (approved LP3 review fix 1): execute_transition stores the successor of L before it seals L2,
+    """CS-07 by hand (decision D15, approved review fix): execute_transition stores the successor of L before it seals L2,
     destroys the copy of L and its keys, revokes the old token and writes the CAPACITY_TRANSITION row that closes the
     call. The wait of the hand step ends at that row (SUCCESS, or REVOKE-PENDING while the revoke is outstanding), never
     at the successor alone, so CS-07 does not read the ledger before the transition is recorded. The tool looks at the
@@ -1120,7 +1120,7 @@ def test_revocation_of_l2_passes_only_with_copies_of_both_consents_kept_from_bef
 
 
 def test_copy_of_k22_kept_before_its_revocation_is_not_written_over_by_a_continued_run(tool, listed, tmp_path):
-    """S6-20 (approved LP3 review fix 3): the sealed copy and the record of K22 are kept before the patient's revocation
+    """S6-20 (decision D15, approved review fix): the sealed copy and the record of K22 are kept before the patient's revocation
     only while nothing of them is kept yet (the file is absent or empty), as CS-07 keeps L. A continued run after the
     revocation, which finds no copy and no opening any more, never writes them over those kept before it."""
     rows, retained = [], []

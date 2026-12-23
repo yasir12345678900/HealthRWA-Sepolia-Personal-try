@@ -1145,7 +1145,7 @@ def test_opening_deleted_at_the_revocation_is_not_left_in_the_bytes_of_the_datab
     the application makes (database/db.py), the patient revokes the consent, and the database file, with its journal or
     write-ahead log when there is one, is read as bytes. Neither the blinding value of the opening nor the secret of the
     proof is left in it. SQLite overwrites the content it deletes only while its setting secure_delete is on, and its
-    default is set when SQLite is built, so database/db.py turns it on for every connection (approved LP3 review fix 2).
+    default is set when SQLite is built, so database/db.py turns it on for every connection (decision D16, approved review fix).
     The case is run with the SQLite of this machine and with a stand-in for a build whose connections start with the
     setting off: the bytes are gone on both."""
     if machine == "secure_delete off by default":
