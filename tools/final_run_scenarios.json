@@ -1802,7 +1802,7 @@
    "stage": 1,
    "what": "The patient revokes through the application: the on-chain revoke with its gas and latency and the ConsentRevoked event.",
    "steps": [
-    "service call, read only, before the revocation: export the sealed copy of K22 from the vault file (ciphertext and nonce, no key) and keep a copy of the record of K22 with its opening, both for S6-22 and S7-03",
+    "service call, read only, before the revocation: export the sealed copy of K22 from the vault file (ciphertext and nonce, no key) and keep a copy of the record of K22 with its opening, both for S6-22 and S7-03. This is done only while no copy of it was kept yet, so a continued run keeps those kept before the revocation",
     "PATIENT_REVOKE K22 as did:patient:5f01f823-c8e8-9e40-c911-54b7b1ad843a. Screenshots S6-20_01_patient_my_consents_before.png, S6-20_02_patient_revoked_onchain.png",
     "contract call: the receipt of the revoke, its ConsentRevoked event, revocationRoot before and after, checkValid"
    ],
@@ -2902,7 +2902,7 @@
    "evidence": [
     "screens/CS-07_01_patient_majority_reached.png",
     "screens/CS-07_02_patient_reissued_on_chain.png",
-    "ledger: CONDITION_CHECK (SUSPENDED), STATE_CHECK (transition), SIGN_CONSENT (L2, the patient, threshold 1), ONCHAIN_MINT (L2), ONCHAIN_REVOKE (L), CAPACITY_TRANSITION SUCCESS (shredded: the copy of L deleted and its keys destroyed, with any REVOKE-PENDING row of the same transition; successor_sealed: L2 sealed from the source record)",
+    "ledger: CONDITION_CHECK (SUSPENDED), STATE_CHECK (transition), SIGN_CONSENT (L2, the patient, threshold 1), ONCHAIN_MINT (L2), ONCHAIN_REVOKE (L), CAPACITY_TRANSITION SUCCESS (shredded: the copy of L deleted and its keys destroyed, with any REVOKE-PENDING row of the same transition; successor_sealed: L2 sealed from the source record, in that row or, after REVOKE-PENDING, in the first REVOKE-PENDING row)",
     "receipt: mint of L2, revoke of L",
     "test: tests/test_triggers_capacity.py::test_layan_at_eighteen_the_authority_passes_to_her",
     "test: tests/test_triggers_capacity.py::test_transition_on_the_in_memory_chain_is_one_mint_and_one_revocation",
@@ -2971,7 +2971,7 @@
     "service call, read only: revocation_evidence for L2 with the copies kept of L (at CS-07) and of L2, at least one blob of each",
     "contract call: the receipt of the revoke and its ConsentRevoked event"
    ],
-   "expected": "REVOKE_CONSENT SUCCESS by the patient, ONCHAIN_REVOKE SUCCESS for the token of L2. The copy of L and its keys were destroyed at the transition (CS-07); this revocation deletes the copy of L2 and destroys its keys, so no copy of either remains and no key (copies_remaining 0, keys_remaining 0). The opening and the token link are deleted in both records, and no retained blob of L or of L2 opens. deletion, unintelligibility and link_deleted are true. Without a kept blob of L or of L2 the scenario fails. The proof built before the revocation, sent at once after it from the Refusals account, is mined and reverted (status 0) with the reason 'revocation root is not current', and its hash is kept.",
+   "expected": "REVOKE_CONSENT SUCCESS by the patient, ONCHAIN_REVOKE SUCCESS for the token of L2. The copy of L and its keys were destroyed at the transition (CS-07); this revocation deletes the copy of L2 and destroys its keys, so no copy of either remains and no key (copies_remaining 0, keys_remaining 0). The opening and the token link are deleted in both records, and no retained blob of L or of L2 opens. deletion, unintelligibility and link_deleted are true. Without a kept blob of L or of L2 the scenario does not pass. The proof built before the revocation, sent at once after it from the Refusals account, is mined and reverted (status 0) with the reason 'revocation root is not current', and its hash is kept.",
    "expected_check": {
     "outcome": "REVOKED",
     "revoker_role": "Patient",

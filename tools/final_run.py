@@ -2705,14 +2705,22 @@ class Run:
         patient = self.about["consents"][key]["patient"]
         if not self.consent(consent_id).successor_id:                 # a continued run does not take over a second time
             if self.parties.by_hand(patient):
+                def closed():
+                    # execute_transition stores the successor of the old consent before it seals the re-issue, destroys the
+                    # copy of the old consent and its keys, revokes the old token and writes the CAPACITY_TRANSITION row
+                    # that closes the call: the step is recorded at that row (SUCCESS, or REVOKE-PENDING while the revoke
+                    # of the old token is outstanding), never at the successor alone
+                    return bool(self.consent(consent_id).successor_id) and any(
+                        e["result"] in ("SUCCESS", "REVOKE-PENDING") for e in self.rows(consent_id, "CAPACITY_TRANSITION"))
                 self.screens.my_consents(patient, self.shot(shot_before))
                 self.hand_step(patient, [
                     f"take over the consent {key} ({consent_id}) as the patient {patient}.",
                     f"Open {self.url} in the browser that holds MetaMask, role Patient, select {patient} in 'Patient DID "
                     "(Identity Pointer)'. Under 'My Consents' open 'Sign the re-issued consent ...', click 'Sign the re-issued "
                     "consent with wallet' and confirm in MetaMask, then click 'Take over this consent (age of majority)'.",
-                    "The tool waits until the application has re-issued the consent."],
-                    lambda: self.consent(consent_id).successor_id, shots=[f"{shot_after}_metamask"] if shot_after else [])
+                    "The tool waits until the application has re-issued the consent and recorded the end of the transition "
+                    "(its CAPACITY_TRANSITION row SUCCESS, or REVOKE-PENDING while the revoke of the old token is outstanding)."],
+                    closed, shots=[f"{shot_after}_metamask"] if shot_after else [])
                 self.screens.my_consents(patient, self.shot(shot_after))
             else:
                 self.screens.take_over(patient, self.shot(shot_before), self.shot(shot_after))
@@ -2853,7 +2861,11 @@ class Run:
 
     def s6_20(self):
         from web3.logs import DISCARD
-        self.retain("K22")
+        # The sealed copy and the record of K22 are kept before the revocation, for S6-22 and S7-03, only while nothing of
+        # them is kept yet, as CS-07 keeps L, so a continued run never writes the copy and the record of K22 after the
+        # revocation over the ones kept before it.
+        if not (os.path.exists(self.path("app", "retained", "K22.json")) and self.retained("K22")):
+            self.retain("K22")
         revoke, onchain, root_before, root_after, number = self.patient_revoke(
             "K22", "S6-20_01_patient_my_consents_before", "S6-20_02_patient_revoked_onchain")
         m = (revoke or {}).get("metadata") or {}

@@ -1139,12 +1139,28 @@ def test_link_to_a_token_is_kept_until_that_token_is_revoked_on_chain(vault):
     assert done["result"] == "COMPLETED" and third.token_id is None and seen[-1] == (third.consent_id, "SBT-41", "0x" + "5a" * 20)
 
 
-def test_opening_deleted_at_the_revocation_is_not_left_in_the_bytes_of_the_database_file(vault, tmp_path, monkeypatch):
+@pytest.mark.parametrize("machine", ["as built here", "secure_delete off by default"])
+def test_opening_deleted_at_the_revocation_is_not_left_in_the_bytes_of_the_database_file(vault, tmp_path, monkeypatch, machine):
     """Decision D16, 'the opening is deleted': a consent and its opening are stored in a database that the schema code of
     the application makes (database/db.py), the patient revokes the consent, and the database file, with its journal or
     write-ahead log when there is one, is read as bytes. Neither the blinding value of the opening nor the secret of the
-    proof is left in it."""
+    proof is left in it. SQLite overwrites the content it deletes only while its setting secure_delete is on, and its
+    default is set when SQLite is built, so database/db.py turns it on for every connection (approved LP3 review fix 2).
+    The case is run with the SQLite of this machine and with a stand-in for a build whose connections start with the
+    setting off: the bytes are gone on both."""
+    if machine == "secure_delete off by default":
+        connect = sqlite3.connect
+
+        def off_first(*args, **kwargs):                                # every connection starts with secure_delete off
+            connection = connect(*args, **kwargs)
+            connection.execute("PRAGMA secure_delete=OFF")
+            return connection
+        monkeypatch.setattr(sqlite3, "connect", off_first)
+        with closing(sqlite3.connect(":memory:")) as connection:
+            assert connection.execute("PRAGMA secure_delete").fetchone()[0] == 0
     monkeypatch.setenv("HALAH_DB_PATH", str(tmp_path / "halah.db"))
+    with closing(db._conn()) as connection:                            # the setting of the connections of database/db.py
+        assert connection.execute("PRAGMA secure_delete").fetchone()[0] == 1
     c = make_consent()
     opening = [c.commitment_opening["blinding"].encode(), c.zk_secret.encode()]
 
@@ -1154,10 +1170,7 @@ def test_opening_deleted_at_the_revocation_is_not_left_in_the_bytes_of_the_datab
     assert on_disk() == [True, True]                                   # the record is stored with its opening
     out = revoke(c, PATIENT, signed(PATIENT, c), now=NOW, onchain_revoke=NO_CHAIN, vault=vault)
     assert out["result"] == "REVOKED" and [r["commitment_opening"] for r in db.all_rows("consents")] == [None]
-    # SQLite overwrites the content it deletes only while its setting secure_delete is on (PRAGMA secure_delete)
-    with closing(db._conn()) as connection:
-        secure_delete = connection.execute("PRAGMA secure_delete").fetchone()[0]
-    assert on_disk() == [False, False], f"PRAGMA secure_delete is {secure_delete} on the connection of database/db.py"
+    assert on_disk() == [False, False]
 
 
 def test_audit_record_is_preserved_by_revocation(vault):

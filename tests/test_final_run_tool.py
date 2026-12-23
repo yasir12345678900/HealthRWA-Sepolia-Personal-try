@@ -1052,6 +1052,47 @@ def test_transition_that_did_not_destroy_the_copy_of_l_or_seal_l2_fails_cs_07(to
             "check failed: L2 is sealed from the source record"} <= set(result["differences"])
 
 
+@pytest.mark.parametrize("closing", ["REVOKE-PENDING", "SUCCESS"])
+def test_take_over_by_hand_waits_for_the_row_that_closes_the_transition_not_for_the_successor_alone(tool, listed, tmp_path,
+                                                                                                    closing):
+    """CS-07 by hand (approved LP3 review fix 1): execute_transition stores the successor of L before it seals L2,
+    destroys the copy of L and its keys, revokes the old token and writes the CAPACITY_TRANSITION row that closes the
+    call. The wait of the hand step ends at that row (SUCCESS, or REVOKE-PENDING while the revoke is outstanding), never
+    at the successor alone, so CS-07 does not read the ledger before the transition is recorded. The tool looks at the
+    application after each of its steps, in the order of execute_transition."""
+    rows, record = [], {"successor_id": None}
+    run = _continued(tool, listed, tmp_path, rows)
+    run.state["consents"]["L"] = "c-L"
+    layan = listed.about["consents"]["L"]["patient"]
+    assert run.parties.by_hand(layan)                                 # Layan signs by hand in the run
+    run.url, run.current = "http://127.0.0.1:8501", "CS-07"
+    run.consent = lambda consent_id: SimpleNamespace(consent_id=consent_id,
+                                                     successor_id=record["successor_id"] if consent_id == "c-L" else None)
+    run.screens.my_consents = lambda patient, shot=None: run.screens.shot(shot)
+    said, looks = [], []
+    run.say = said.append
+    steps = [lambda: run.screens.row("c-L", "CAPACITY_TRANSITION", "REJECTED", actor="System", reason="PATIENT-SIGNATURE-INVALID"),
+             lambda: record.update(successor_id="c-L2"),             # the successor is stored with L: not the end yet
+             lambda: run.screens.row("c-L2", "SIGN_CONSENT", "SUCCESS", actor=layan),
+             lambda: run.screens.row("c-L", "ONCHAIN_REVOKE", "SUCCESS" if closing == "SUCCESS" else "FAILED", actor="Blockchain"),
+             lambda: run.screens.row("c-L", "CAPACITY_TRANSITION", closing, actor="System")]
+
+    def wait(what, read, seconds):                                    # the application takes one step between two looks
+        for step in steps:
+            step()
+            looks.append(bool(read()))
+            if looks[-1]:
+                return True
+        raise RuntimeError(f"waited {seconds} seconds for {what}")
+    run.wait = wait
+    old, new, mint, revoke, transition = run.take_over("L", "CS-07_01_patient_majority_reached", "CS-07_02_patient_reissued_on_chain")
+    assert looks == [False, False, False, False, True]               # the successor alone did not end the wait
+    assert old.successor_id == "c-L2" and transition["result"] == closing and run.state["consents"]["L2"] == "c-L2"
+    assert run.state["hand_steps"][-1]["party"] == layan and run.state["hand_steps"][-1]["recorded_at"]
+    assert any("recorded the end of the transition (its CAPACITY_TRANSITION row SUCCESS, or REVOKE-PENDING" in line
+               for line in said)
+
+
 @pytest.mark.parametrize("missing", ["L", "L2", None])
 def test_revocation_of_l2_passes_only_with_copies_of_both_consents_kept_from_before(tool, listed, tmp_path, missing):
     """CS-09 (decision D15): the copy of L kept at CS-07 and the copy of L2 kept before its revocation are both needed.
@@ -1076,6 +1117,53 @@ def test_revocation_of_l2_passes_only_with_copies_of_both_consents_kept_from_bef
         assert service["blobs_kept"] == ["L2:Medication", "L2:Observation", "L:Medication", "L:Observation"]
     else:
         assert result["result"] == "FAIL" and result["differences"] == ["check failed: copies of both consents were kept from before"]
+
+
+def test_copy_of_k22_kept_before_its_revocation_is_not_written_over_by_a_continued_run(tool, listed, tmp_path):
+    """S6-20 (approved LP3 review fix 3): the sealed copy and the record of K22 are kept before the patient's revocation
+    only while nothing of them is kept yet (the file is absent or empty), as CS-07 keeps L. A continued run after the
+    revocation, which finds no copy and no opening any more, never writes them over those kept before it."""
+    rows, retained = [], []
+    copies = {"c-K22": {m: _blob("c-K22", m) for m in ("Medication", "Observation")}}
+    records = {"c-K22": {"consent_id": "c-K22", "revoked": False, "commitment_opening": {"blinding": "7"}}}
+    before = copy.deepcopy(copies["c-K22"])
+
+    def snapshot():                                                   # the record of K22 kept before its revocation
+        with open(tmp_path / "app" / "snapshots" / "K22_record_before_revocation.json", encoding="utf-8") as f:
+            return json.load(f)
+
+    def start(revocation):
+        run = _continued(tool, listed, tmp_path, rows)
+        run.state["consents"]["K22"] = "c-K22"
+        run.sealed_copy = lambda consent_id: dict(copies.get(consent_id, {}))
+        run.record = lambda consent_id: dict(records[consent_id])
+        keep = run.retain
+        run.retain = lambda key: retained.append(key) or keep(key)
+        run.patient_revoke = revocation
+        run.token = SimpleNamespace(contract=SimpleNamespace(functions=SimpleNamespace(checkValid=lambda number: False)))
+        run.read = lambda label, function, **more: function
+        return run
+
+    def revoked_then_broke_off(key, shot_before, shot_after, while_waiting=None, limit=None):
+        copies.pop("c-K22")                                            # the revocation deletes the copy and the opening
+        records["c-K22"].update(revoked=True, commitment_opening=None)
+        raise TimeoutError("the page did not come to rest")
+
+    def revoked_before(key, shot_before, shot_after, while_waiting=None, limit=None):
+        assert records["c-K22"]["revoked"]                            # a continued run does not revoke a second time
+        return {"result": "SUCCESS", "metadata": {"revocation": "REVOKED", "revoker_role": "Patient"}}, {"result": "SUCCESS"}, "1", "2", 7
+    os.makedirs(tmp_path / "app" / "retained")
+    with open(tmp_path / "app" / "retained" / "K22.json", "w") as f:  # an empty copy: nothing is kept yet
+        f.write("{}")
+    first = start(revoked_then_broke_off)
+    first.run_part(1, "S6-20", "", "s6_20")
+    assert first.state["results"]["S6-20"]["result"] == "ERROR" and retained == ["K22"] and _kept(tmp_path, "K22") == before
+    assert snapshot()["commitment_opening"] == {"blinding": "7"}
+    # the next start: K22 is revoked, the vault holds no copy of it and its record no opening; nothing is kept again
+    again = start(revoked_before)
+    again.run_part(1, "S6-20", "", "s6_20")
+    assert again.state["results"]["S6-20"]["result"] != "ERROR" and retained == ["K22"]      # the attempt runs to its end
+    assert _kept(tmp_path, "K22") == before and snapshot()["commitment_opening"] == {"blinding": "7"}
 
 
 # ---- the closing evidence --------------------------------------------------------------------------------------------------

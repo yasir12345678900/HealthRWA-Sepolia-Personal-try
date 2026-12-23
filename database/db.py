@@ -7,6 +7,7 @@ def _conn():
     p = db_path(); d = os.path.dirname(p)
     if d: os.makedirs(d, exist_ok=True)
     c = sqlite3.connect(p, check_same_thread=False)
+    c.execute("PRAGMA secure_delete=ON")   # deleted content (the opening of a revoked consent) is overwritten with zeros in the file
     c.execute("CREATE TABLE IF NOT EXISTS consents (consent_id TEXT PRIMARY KEY, body TEXT NOT NULL)")
     c.execute("CREATE TABLE IF NOT EXISTS audit (event_id TEXT PRIMARY KEY, ts TEXT, body TEXT NOT NULL)")
     return c
