@@ -184,7 +184,7 @@ NODE_HOLDS_IT = ("already known", "alreadyknown", "known transaction", "already 
 REFUSALS_SENT = (REFUSAL_GAS,) * 3 + (VERIFY_REFUSAL_GAS,) * 8
 # Seconds after which CS-09 builds its proof again while it waits for Layan's revocation by hand (approved run-tool
 # choice 6), so that the proof it sends after the revocation is within the tolerance of the verifier (decision D20).
-REBUILD_EVERY = 30
+REBUILD_EVERY = 10
 # The mark, in the state of the run, that S5-11 revoked the credential of guardian D (kept before the revocation).
 S5_11_REVOKED = "S5-11_revoked_did_parent_D"
 # The receipt of a confirmed mint is read again after these pauses (seconds) when the node does not give it, about
