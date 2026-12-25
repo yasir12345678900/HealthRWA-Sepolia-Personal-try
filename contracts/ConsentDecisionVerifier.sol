@@ -26,8 +26,9 @@ interface IConsentRoots {
 ///         An accepted proof records its tag and emits ConsentVerified with the public signals and nothing else.
 ///         Because t may be up to TOLERANCE seconds old, a consent can be used for up to TOLERANCE seconds after it expires.
 contract ConsentDecisionVerifier {
-    /// Largest accepted age of t, in seconds.
-    uint256 public constant TOLERANCE = 300;
+    /// Largest accepted age of t, in seconds: twice the largest age of t at inclusion that the trial of 25 December 2026
+    /// on Sepolia measured (132 s, one request signed by hand).
+    uint256 public constant TOLERANCE = 264;
     /// Order of the BN254 scalar field. Every public signal is an element of this field.
     uint256 public constant FIELD = 21888242871839275222246405745257275088548364400416034343698204186575808495617;
 

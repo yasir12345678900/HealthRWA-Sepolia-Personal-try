@@ -531,7 +531,7 @@ def test_accepted_proof_emits_consent_verified_with_the_public_inputs(chain):
     v = chain.verifier.functions
     mint(chain, 1)
     pub = signals(chain)
-    assert v.TOLERANCE().call() == 300 and v.FIELD().call() == FIELD
+    assert v.TOLERANCE().call() == 264 and v.FIELD().call() == FIELD
     assert v.proofVerifier().call() == chain.mock.address and v.consentToken().call() == chain.token.address
     assert v.tagSeen(pub[4]).call() is False and v.verifiedAtBlock(pub[4]).call() == 0
     assert verify(chain, pub).call() is True
@@ -541,7 +541,7 @@ def test_accepted_proof_emits_consent_verified_with_the_public_inputs(chain):
     assert event == {"tag": pub[4], "t": pub[0], "role": 1, "purpose": 1, "context": 0x4155,
                      "consentRoot": pub[5], "revocationRoot": pub[6], "result": True}
     assert v.tagSeen(pub[4]).call() is True and v.verifiedAtBlock(pub[4]).call() == rc.blockNumber
-    assert 0 <= chain.w3.eth.get_block(rc.blockNumber).timestamp - pub[0] <= 300
+    assert 0 <= chain.w3.eth.get_block(rc.blockNumber).timestamp - pub[0] <= 264
 
 
 def test_replayed_proof_is_rejected_on_its_tag(chain):
@@ -585,21 +585,21 @@ def test_proof_with_a_time_after_the_block_is_rejected(chain):
 
 def test_back_dated_proof_is_rejected_on_its_time(chain):
     mint(chain, 1)
-    refused(chain, verify(chain, signals(chain, t=chain_time(chain) - 301)), "time is too old")
+    refused(chain, verify(chain, signals(chain, t=chain_time(chain) - 265)), "time is too old")
     refused(chain, verify(chain, signals(chain, t=chain_time(chain) - 86400)), "time is too old")
     refused(chain, verify(chain, signals(chain, t=0)), "time is too old")
-    # the boundary, on mined transactions: 301 seconds before the block time fails, exactly TOLERANCE = 300 passes
+    # the boundary, on mined transactions: 265 seconds before the block time fails, exactly TOLERANCE = 264 passes
     block_time = lambda rc: chain.w3.eth.get_block(rc.blockNumber).timestamp
-    pub = signals(chain, t=next_block_time(chain) - 301)
+    pub = signals(chain, t=next_block_time(chain) - 265)
     rc = mined(chain, verify(chain, pub))
-    assert rc.status == 0 and block_time(rc) - pub[0] == 301
-    pub = signals(chain, t=next_block_time(chain) - 300)
+    assert rc.status == 0 and block_time(rc) - pub[0] == 265
+    pub = signals(chain, t=next_block_time(chain) - 264)
     rc = mined(chain, verify(chain, pub))
-    assert rc.status == 1 and block_time(rc) - pub[0] == 300
+    assert rc.status == 1 and block_time(rc) - pub[0] == 264
     # a proof that was fresh is too old once the chain has moved on by more than the tolerance
     late = signals(chain, n=2)
     assert verify(chain, late).call() is True
-    chain.tester.time_travel(late[0] + 302)
+    chain.tester.time_travel(late[0] + 266)
     refused(chain, verify(chain, late), "time is too old")
 
 
@@ -732,7 +732,7 @@ def test_client_verifies_a_decision_and_reports_each_rejection(chain):
     v4 = chain.v4
     token, verifier = clients(chain)
     s = verifier.status()
-    assert s["proof_verifier"] == chain.mock.address and s["consent_token"] == chain.stack["token"] and s["tolerance"] == 300 == v4.TOLERANCE
+    assert s["proof_verifier"] == chain.mock.address and s["consent_token"] == chain.stack["token"] and s["tolerance"] == 264 == v4.TOLERANCE
     token.mint_consent(consent_address(chain, 1), commitment(1))
     token.mint_consent(consent_address(chain, 2), commitment(2))
     roots = token.read_roots()
@@ -751,7 +751,7 @@ def test_client_verifies_a_decision_and_reports_each_rejection(chain):
     replay = verifier.verify_decision(mock_proof(pub), pub)
     assert replay["accepted"] is False and replay["reason"] == "TAG_ALREADY_SEEN" and replay["reason_text"] == "tag already seen"
     assert replay["tx_hash"] is None and replay["reference"] is None and chain.w3.eth.block_number == blocks   # a refusal costs nothing
-    cases = {"TIME_IN_FUTURE": request(2, t=token.latest_block_time() + 60), "TIME_TOO_OLD": request(2, t=token.latest_block_time() - 301),
+    cases = {"TIME_IN_FUTURE": request(2, t=token.latest_block_time() + 60), "TIME_TOO_OLD": request(2, t=token.latest_block_time() - 265),
              "REVOCATION_ROOT_NOT_CURRENT": request(2, revocation_root=1), "CONSENT_ROOT_NOT_RECENT": request(2, consent_root=1)}
     for code, bad in cases.items():
         assert verifier.verify_decision(mock_proof(bad), bad)["reason"] == code

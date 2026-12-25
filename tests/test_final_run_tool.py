@@ -979,7 +979,7 @@ class _CaseStudy:
         run = self.start(tool, listed, folder)
         run.state["consents"]["L2"] = "c-L2"
         run.kept_record = lambda key: SimpleNamespace(consent_id="c-L2")
-        run.tolerance = lambda: 300
+        run.tolerance = lambda: 264
         run.prove = lambda consent, **request: {"proof": "kept before the revocation", "publicSignals": ["0"] * 7}
         run.root_changed = lambda proof: {"waited_s": 0}
         run.refused_proof = lambda label, proof, expect, signals=None: {          # the refused verification of decision D20
@@ -3055,14 +3055,14 @@ def test_refused_verifications_are_transactions_mined_with_status_0_and_the_reas
     assert observed["S7-07"]["checks"]["the tag stays unseen"] is True and observed["CS-12"]["new_proof"] == "NO PROOF"
     with open(run.path("service", "S7-09.json")) as f:
         back = json.load(f)
-    assert back["tolerance_s"] == run.tolerance() == 300 and int(back["public_signals"][0]) == back["t"]
+    assert back["tolerance_s"] == run.tolerance() == 264 and int(back["public_signals"][0]) == back["t"]
     # S7-10 and CS-09 were sent after the root changed, within the tolerance of the verifier less the age of the proof
     for sid in ("S7-10", "CS-09"):
         with open(run.path("service", f"{sid}.json")) as f:
             service = json.load(f)
         waited = service["wait_for_the_root"] if sid == "S7-10" else service["proof_kept_from_before_sent_after"]["wait_for_the_root"]
         assert waited["revocation_root_of_the_proof"] != waited["revocation_root_on_chain"]
-        assert waited["tolerance_s"] == 300 and waited["bound_s"] == 300 - waited["age_of_the_proof_s"] >= 0
+        assert waited["tolerance_s"] == 264 and waited["bound_s"] == 264 - waited["age_of_the_proof_s"] >= 0
     # CS-09: the proof was built three times, the third just before the revoke reached the chain, and none after it; the
     # proof sent is the last one built, and the hand step gave the tolerance as the limit
     with open(run.path("service", "CS-09.json")) as f:
@@ -3070,7 +3070,7 @@ def test_refused_verifications_are_transactions_mined_with_status_0_and_the_reas
     assert kept["proofs_built"] == len(built) == 3 and kept["public_signals"] == [str(s) for s in built[-1]]
     (cs09,) = [e for e in sent if e["scenario"] == "CS-09"]
     assert list(cs09["public_signals"].values()) == [str(s) for s in built[-1]]
-    assert any("within 300 seconds of the time t of that proof (the TOLERANCE of the deployed ConsentDecisionVerifier)" in line
+    assert any("within 264 seconds of the time t of that proof (the TOLERANCE of the deployed ConsentDecisionVerifier)" in line
                for line in said) and run.state["hand_steps"][-1]["party"] == layan
     assert not any("without a pause" in line for line in said)
     # each proof built was kept in the state of the run, without its audit part (requester and nonce of the tag)
@@ -3085,7 +3085,7 @@ def test_refused_verifications_whose_send_broke_off_after_the_node_took_them_are
     the receipt of the kept transaction and sends nothing; the reason of each is read again with the data of its own
     transaction at the block that holds it, and service/S7-07.json takes the tag and the public signals from the entries
     of the transactions, not from the proof built by that attempt. S7-09 back-dates t by the TOLERANCE that the tool
-    reads (here a value other than the 300 of the contract) plus one second. CS-09: Layan's revocation is made, its
+    reads (here a value other than the 264 of the contract) plus one second. CS-09: Layan's revocation is made, its
     refused verification is taken by the node and the answer lost; the next attempt builds no proof, takes the proof
     kept in the state of the run, reads the receipt of its transaction and passes, the copy and the record of L2 kept
     before the revocation are not written over, and CS-12 then passes. No transaction is sent twice."""
@@ -3201,7 +3201,7 @@ def test_the_wait_for_the_revocation_root_reads_until_it_changes_and_sends_nothi
     clock, reads = {"now": 0.0}, []
     monkeypatch.setattr(tool, "time", SimpleNamespace(time=lambda: clock["now"],
                                                       sleep=lambda seconds: clock.update(now=clock["now"] + seconds)))
-    run.tolerance, run.trusted = (lambda: 300), (lambda: {"unix": 10_000})
+    run.tolerance, run.trusted = (lambda: 264), (lambda: {"unix": 10_000})
 
     def chain(*roots):
         def revocation_root():
@@ -3211,14 +3211,14 @@ def test_the_wait_for_the_revocation_root_reads_until_it_changes_and_sends_nothi
     proof = {"publicSignals": [str(10_000 - 40), "1", "1", "1", "5", "7", "111"]}
     run.token = chain(111, 111, 111, 222)                             # the root changes at the fourth read
     assert run.root_changed(proof) == {"revocation_root_of_the_proof": "111", "revocation_root_on_chain": "222",
-                                       "tolerance_s": 300, "age_of_the_proof_s": 40, "bound_s": 260, "waited_s": 3.0}
+                                       "tolerance_s": 264, "age_of_the_proof_s": 40, "bound_s": 224, "waited_s": 3.0}
     assert reads == [0.0, 1.0, 2.0, 3.0]
-    # the root does not change: it is read for 300 - 290 = 10 seconds, and nothing is sent
+    # the root does not change: it is read for 264 - 254 = 10 seconds, and nothing is sent
     clock["now"], reads[:] = 0.0, []
-    proof["publicSignals"][0] = str(10_000 - 290)
+    proof["publicSignals"][0] = str(10_000 - 254)
     run.token = chain(111)
     with pytest.raises(RuntimeError, match=re.escape("still the root of the kept proof after 10 s, the TOLERANCE of the "
-                                                     "verifier (300 s) less the age of the proof (290 s): nothing was sent")):
+                                                     "verifier (264 s) less the age of the proof (254 s): nothing was sent")):
         run.root_changed(proof)
     assert len(reads) == 11 and clock["now"] == 10.0
 

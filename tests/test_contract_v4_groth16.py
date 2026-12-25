@@ -35,7 +35,7 @@ FIELD = 218882428718392752222464057452572750885483644004160343436982041865758084
 Q = 21888242871839275222246405745257275088696311157297823662689037894645226208583   # the base field of BN254
 GAS = 3_000_000          # a fixed gas limit: no estimate, so a refused transaction is still mined (status 0)
 REFUSAL_GAS = 600_000    # the gas limit with which the client sends a refused verification (contract_v4.verify_decision)
-TOLERANCE = 300
+TOLERANCE = 264
 DAY = 86400
 DOCTOR = "did:hospital:001"
 TEST_KEY_LABEL = "halah generated verifier test sender"   # the second account signs with a key derived from this label
@@ -256,11 +256,11 @@ def test_real_proof_with_a_time_after_the_block_is_rejected(chain):
 
 
 def test_back_dated_real_proof_is_rejected_on_its_time(chain):
-    """S7-09: a proof whose time t is older than its block by more than the tolerance of 300 seconds."""
+    """S7-09: a proof whose time t is older than its block by more than the tolerance of 264 seconds."""
     consent = issue(chain)
     old = prove(chain, consent, t=chain_time(chain) - (TOLERANCE + 1))
     refused(chain, verify(chain, old), "time is too old")
-    # the boundary, on mined transactions: 301 seconds before the block time fails, exactly the tolerance passes
+    # the boundary, on mined transactions: 265 seconds before the block time fails, exactly the tolerance passes
     old = prove(chain, consent, t=next_block_time(chain) - (TOLERANCE + 1))
     rc = mined(chain, verify(chain, old))
     assert rc.status == 0 and len(rc.logs) == 0 and block_time(chain, rc) - int(old["publicSignals"][0]) == TOLERANCE + 1

@@ -127,6 +127,8 @@ The closing of the run makes the others; the same commands make them again from 
    of `contracts/ConsentDecisionVerifier.sol` is changed to twice the largest age before the final deployment, with its
    mirror in `blockchain/contract_v4.py`, the boundary tests, the back-dating of S7-09 and the scenario file, and
    `blockchain/abi` is built again (`node tools/compile_v4.js`). The verifier of the development key is not committed.
+   The trial of 25 December 2026 gave 132 s as the largest age (one request, CS-05, signed by hand) and 264 s as twice
+   that age, so TOLERANCE is 264.
 2. The D17 ceremony: `zk/ceremony/commands.txt`.
 3. The key installed and the verifier committed: step 8 of `zk/ceremony/commands.txt` (the build above), then
    `node tools/compile_v4.js`; `contracts/HalahDecisionVerifier.sol`, `blockchain/abi/HalahDecisionVerifier.json` and

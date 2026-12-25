@@ -81,7 +81,7 @@ ABI_DIR = os.path.join(os.path.dirname(__file__), "abi")
 FIELD = 21888242871839275222246405745257275088548364400416034343698204186575808495617
 TREE_DEPTH = 16          # depth of the consent tree and of the revocation tree
 RECENT_ROOTS = 8         # earlier consent roots that stay acceptable beside the current one
-TOLERANCE = 300          # largest accepted age of the proof time t, in seconds
+TOLERANCE = 264          # largest accepted age of the proof time t, in seconds
 
 # Public inputs of the decision proof, in the order the circuit and the contract use.
 PUBLIC_SIGNALS = ("t", "role", "purpose", "context", "tag", "consentRoot", "revocationRoot")

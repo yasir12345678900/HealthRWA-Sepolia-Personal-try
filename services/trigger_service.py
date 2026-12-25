@@ -90,8 +90,7 @@ def refusal_words(reason):
     return REFUSAL_WORDS.get(reason, "the attestation could not be verified")
 
 
-# The clock of the attester and the time source of the decision may differ by this much (the tolerance that the
-# verifier of Chapter 7 applies to the time of a proof).
+# The clock of the attester and the time source of the decision may differ by this much.
 CLOCK_TOLERANCE = timedelta(seconds=300)
 
 # The typed data an attester signs. It names the consent, the patient, the event, the attester and the signing

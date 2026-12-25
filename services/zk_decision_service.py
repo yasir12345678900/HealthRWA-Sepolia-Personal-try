@@ -139,7 +139,7 @@ def build_statement(consent, read_roots, requester_did=None, role=CONSENT_ROLE, 
                    the request. A value left as None is taken from the consent, as evaluate_allow does.
     role           the role the requester claims (the credential for it is checked off chain).
     now_ts         the time t of the request in Unix seconds. The verifier contract accepts t only if
-                   it is not later than the block and at most 300 seconds older. Without now_ts the
+                   it is not later than the block and at most 264 seconds older. Without now_ts the
                    block_timestamp of the roots is used, and the system clock when there is none.
     nonce          the random value of the request tag. Leave it as None: a fresh one is drawn.
 
