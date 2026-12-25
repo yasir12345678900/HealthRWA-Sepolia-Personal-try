@@ -480,6 +480,22 @@ def next_midnight(moment):
     return datetime.combine(moment.date() + timedelta(days=1), datetime.min.time())
 
 
+def leave_out_machine(text):
+    """`text` for the evidence, without the machine of the run: a file of the repository is named by its place in it, and
+    the name of the machine, which pytest writes into junit.xml, is left out. The processor, the memory and the system of
+    the machine stand in preflight.json."""
+    return re.sub(r'(<testsuite\b[^>]*?) hostname="[^"]*"', r"\1", text.replace(REPO + os.sep, ""))
+
+
+def leave_out_machine_in(path):
+    """The same for a file that another program has written."""
+    if os.path.exists(path):
+        with open(path, encoding="utf-8") as f:
+            text = f.read()
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(leave_out_machine(text))
+
+
 def test_results(junit_path):
     """The outcome of each automated test of one run, from its JUnit file: "tests/file.py::name" -> passed,
     failed or skipped."""
@@ -1636,7 +1652,7 @@ class Run:
             with open(found, encoding="utf-8") as f:
                 record = f.read()
             with open(self.path("chain", "deployment.txt"), "w", encoding="utf-8") as f:
-                f.write(redact(record))
+                f.write(leave_out_machine(redact(record)))
             words = f"chain/deployment.txt, a copy of {os.path.basename(found)} (safe_text.redact)"
         else:
             words = (f"missing: no deployment_{self.network}_block*.txt beside the env file names CONTRACT_V4_ADDRESS "
@@ -4518,7 +4534,9 @@ class Run:
         done = subprocess.run([sys.executable, os.path.join("tools", "measure_gas_depth.py"), "--sequence", sequence, "--out", out],
                               cwd=REPO, env=child_environment(os.environ), capture_output=True, text=True, timeout=3600)
         with open(self.path("timings", "gas_depth.txt"), "w", encoding="utf-8") as f:
-            f.write(redact(done.stdout) + (redact(done.stderr) if done.stderr.strip() else "") + f"\nexit code {done.returncode}\n")
+            f.write(leave_out_machine(redact(done.stdout) + (redact(done.stderr) if done.stderr.strip() else ""))
+                    + f"\nexit code {done.returncode}\n")
+        leave_out_machine_in(out)
         problems = []
         result = {}
         if done.returncode != 0 or not os.path.exists(out):
@@ -4660,7 +4678,8 @@ class Run:
         done = subprocess.run([sys.executable, "-m", "pytest", "tests", "-q", "-p", "no:cacheprovider", f"--junitxml={junit}"],
                               cwd=REPO, env=child_environment(os.environ), capture_output=True, text=True)
         with open(self.path("tests", "pytest.txt"), "w", encoding="utf-8") as f:
-            f.write(done.stdout + ("\n[standard error]\n" + done.stderr if done.stderr.strip() else ""))
+            f.write(leave_out_machine(done.stdout + ("\n[standard error]\n" + done.stderr if done.stderr.strip() else "")))
+        leave_out_machine_in(junit)
         tail = [line for line in done.stdout.splitlines() if re.search(r"\d+ (passed|failed|error)", line)]
         line = (tail[-1].strip("= ") if tail else f"no result line (exit code {done.returncode})") + f" | {int(time.time() - started)} s"
         with open(self.path("tests", "summary.txt"), "w", encoding="utf-8") as f:
@@ -4814,7 +4833,7 @@ class Run:
                   "| chain/mints.json | every mint in order: token, block, gas, submit and confirm times, the result of its check at the mint |",
                   "| verification/tokens/ | each token checked right after its mint (text and JSON of tools/verify_poc.verify_token) |",
                   "| verification/verify_poc.txt, verify_poc.json | the output of the independent verification tool over the database of the run, closing run |",
-                  "| tests/ | the output of the automated test suite of the same build |",
+                  "| tests/ | the output of the automated test suite of the same build, without the name and the folder of the machine |",
                   "| timings/ | README.md (the commands of Table 5.10 and Table 7.5), submit_confirmation.json, gas_sequence.json, gas_depth.json, gas_of_the_run.json |",
                   "| timings/proof_timing.json | Table 7.5, once tools/measure_proof_timing.py has made it on the keys of setup/zkey.sha256 (timings/README.md) |",
                   "| linkage_rate.json | the linkage scenario of Section 7.6.4, measured at the closing by tools/linkage_rate.py on "

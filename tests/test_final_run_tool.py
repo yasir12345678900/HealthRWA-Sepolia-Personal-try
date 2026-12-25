@@ -2760,6 +2760,26 @@ def test_s6_02_and_s6_12_are_requests_of_did_hospital_005_and_their_checks_name_
     assert run.state["results"]["S6-02"]["differences"] == ["check failed: the recipient did:hospital:005 is notified"]
 
 
+def test_the_evidence_names_neither_the_machine_nor_its_folder(tool, tmp_path):
+    """The files that pytest, the gas tool and the deployment write name a file of the repository by its place in it, and
+    junit.xml loses the name of the machine and nothing else: its results are read as before."""
+    place = os.path.join(tool.REPO, "tests", "test_zk.py")
+    junit = tmp_path / "junit.xml"
+    junit.write_text('<testsuites name="pytest tests"><testsuite name="pytest" skipped="1" tests="2" hostname="machine-1234">'
+                     '<testcase classname="tests.test_zk" name="test_one" />'
+                     f'<testcase classname="tests.test_zk" name="test_two"><skipped message="hostname=here">{place}:17</skipped>'
+                     '</testcase></testsuite></testsuites>')
+    before = tool.test_results(str(junit))
+    tool.leave_out_machine_in(str(junit))
+    text = junit.read_text()
+    assert "machine-1234" not in text and tool.REPO not in text
+    assert ">tests/test_zk.py:17<" in text and 'message="hostname=here"' in text
+    assert tool.test_results(str(junit)) == before and len(before) == 2
+    assert tool.leave_out_machine(f"WROTE {tool.REPO}{os.sep}evidence/run/gas.json") == "WROTE evidence/run/gas.json"
+    tool.leave_out_machine_in(str(tmp_path / "missing.json"))          # a file that was not written is no error
+    assert not (tmp_path / "missing.json").exists()
+
+
 def test_revocation_during_the_request_path_is_judged_at_each_closing_from_the_junit_file_of_its_suite(tool, listed, tmp_path):
     """S6-24 (approved run-tool choice): the two interleavings of tests/test_revocation_release.py run in the test suite,
     and the closing judges the scenario from the results of its own suite, read from the JUnit file: NO DATA RELEASED

@@ -51,7 +51,7 @@ the tests of the decision circuit on a machine that does not hold the key of the
 `contracts/HalahDecisionVerifier.sol` and `blockchain/abi/HalahDecisionVerifier.json`, are not committed.
 
 ### Deployment and its checks (decision D18)
-On the cloud machine of the run, opened from the archive repository, with `PRIVATE_KEY` (a secret of that machine) and
+On the cloud machine of the run, at the commit of the final build, with `PRIVATE_KEY` (a secret of that machine) and
 `RPC_URL` (set by the development container), once the key of the run is installed in `zk/build`: the deployment and the
 check read the Groth16 verifier back and compare it with the verification key there.
 
@@ -107,7 +107,7 @@ never written), prints the address at which the browser that holds MetaMask open
 evidence folder `evidence/final_run_<date>_sepolia`. The repository is not pulled or edited until the run is closed.
 
 ### Measurements (decision D27)
-After the run, on the cloud machine of the run, on a clean tree at the tagged commit
+After the run, on the cloud machine of the run, on a clean tree at the commit of the run
 (`git status --short --untracked-files=no` shows nothing), with the key of the run and the two development builds in
 `zk/build`:
 
@@ -138,8 +138,8 @@ The closing of the run makes the others; the same commands make them again from 
 3. The key installed and the verifier committed: step 8 of `zk/ceremony/commands.txt` (the build above), then
    `node tools/compile_v4.js`; `contracts/HalahDecisionVerifier.sol`, `blockchain/abi/HalahDecisionVerifier.json` and
    the record and verification key of `zk/ceremony/` are committed.
-4. The archive commit and its tag: the final tree as one commit of the public archive repository, with a tag on it. The
-   cloud machine of the run is opened from that repository.
+4. The commit of the final build. The cloud machine of the run holds it on a clean tree, and the files of the build are
+   not changed until the run is closed.
 5. The deployment and its checks.
 6. Etherscan.
 7. The run, after the smoke check.

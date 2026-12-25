@@ -260,7 +260,7 @@
    "CONSOLE_SIGNATURE": "by hand, for a party to whom no screen offers a signing step (the uncle, decision D21): in the browser console of the application page, eth_signTypedData_v4 with the typed data the tool prints, confirmed in MetaMask with the account named; the signature is typed back into the tool"
   },
   "evidence_names": "screens/<file>.png are screenshots. ledger: <ACTION> names the rows that the scenario must find in the audit ledger of the run. receipt: <what> names a transaction whose receipt goes to chain/receipts. service/<id>.json and chain/calls.json hold the answers of the service calls and of the contract calls. test: <file>::<name> names an automated test whose result is taken from tests/junit.xml.",
-  "test_names_note": "The tests carry the scenario numbers of Table 5.4 (test_A1_... to test_A12_... in tests/test_adversarial.py, tests/test_contract_v4.py and tests/test_identity_v2.py). In evidence/adversarial_2026-10-01 and evidence/vc_check_2026-10-11, which are earlier, three tests of tests/test_adversarial.py stand under their former numbers: A11 was the rewritten audit event, A12 the mint and revoke by a non-owner, and A13 the invalid or forged credential.",
+  "test_names_note": "The tests carry the scenario numbers of Table 5.4 (test_A1_... to test_A12_... in tests/test_adversarial.py, tests/test_contract_v4.py and tests/test_identity_v2.py). In evidence/vc_check_2026-10-11, which is earlier, three tests of tests/test_adversarial.py stand under their former numbers: A11 was the rewritten audit event, A12 the mint and revoke by a non-owner, and A13 the invalid or forged credential.",
   "run_order": {
    "stage 1": [
     "S5-01 (creation and the first approval of K22)",
