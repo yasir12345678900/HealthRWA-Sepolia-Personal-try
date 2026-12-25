@@ -1,5 +1,5 @@
 """Local timings of the decision components and of the off-chain issuance, with the machine they were measured on (no
-chain access, nothing is written to the ledger of the application). Every off-chain row of Table 5.8 comes from this
+chain access, nothing is written to the ledger of the application). Every off-chain row of Table 5.10 comes from this
 script, measured in one process on one machine (Chapter 5, point 11; decision D27).
 Run:  python3 tools/measure_local_timing.py                         (1,000 trials of each operation)
       python3 tools/measure_local_timing.py --runs 3 --out <file>   (a short run, for the tests)
@@ -19,7 +19,7 @@ the state is written to the output. A store without that consent gives the first
 a consent made for the measurement, approved over its consent identifier as a record made before the commitment
 (consent_source in the output). The rows that use that consent name it in what they include, as consent_source names
 it.
-The measurement stops with a sentence, and writes nothing, when a row of Table 5.8 was not measured, so that no row of
+The measurement stops with a sentence, and writes nothing, when a row of Table 5.10 was not measured, so that no row of
 the table is missing without notice.
 It also times the credential check (one credential), EIP-712 signature recovery (one guardian approval over c), and
 the decision rule with the credential and signature checks switched on.
@@ -41,10 +41,10 @@ are prepared and signed with the derived demonstration key before the timing sta
 the figure is still the submission of a request, which now checks its signature (Algorithm 6.1, line 1). The consent of
 the measurement is for a patient whom the requester's credential names as treated, since Treatment needs that claim
 (decision D8).
-2026-12-16 (decision D27, Chapter 5 point 11): the off-chain issuance rows of Table 5.8, for the configurations 2-of-2,
+2026-12-16 (decision D27, Chapter 5 point 11): the off-chain issuance rows of Table 5.10, for the configurations 2-of-2,
 2-of-3 and 3-of-5, and their components: the identity verification of a guardian (Algorithm 5.1, line 18 against the
 patient of the consent), the verification of one approval over c as the Guardian screen makes it, the commitment
-computation, the threshold check (Algorithm 5.2, lines 22 to 31, with every recorded approval verified again over the
+computation, the threshold check (Algorithm 5.2, lines 18 to 28, with every recorded approval verified again over the
 current c, decision D10) and the local record of issuance. The issuance is timed from the first approval to the local
 record of issuance, each approval as the Guardian screen handles it (app.py, the button "Sign Consent via VC"); the
 screen drawing, the sealing of the consent-bound copy (Algorithm 6.5) and the mint are not in it. The consents are for
@@ -91,10 +91,10 @@ DEFAULT_RUNS = 1000
 STORE_CONSENT = "f050c29a-3d92-4131-8605-63bcb1ff8d92"
 REQUESTER = "did:hospital:001"                                   # Dr Mitchell, the treating clinician of the case study
 GUARDIANS = ("did:parent:A", "did:parent:B", "did:parent:C", "did:parent:D", "did:parent:E")
-CONFIGURATIONS = (("2_of_2", 2, 2), ("2_of_3", 2, 3), ("3_of_5", 3, 5))   # name, N, |G| (Table 5.5, Table 5.8)
+CONFIGURATIONS = (("2_of_2", 2, 2), ("2_of_3", 2, 3), ("3_of_5", 3, 5))   # name, N, |G| (Table 5.6, Table 5.10)
 SCOPE, PURPOSE, CONTEXT = ["Observation"], "Treatment", "AU"
 
-# What each timing includes (decision D27), in the order of the rows. The rows of Table 5.8 are named first.
+# What each timing includes (decision D27), in the order of the rows. The rows of Table 5.10 are named first.
 TABLE_5_8 = [
     ("vc_verify_one_credential_s", "Credential check, one credential",
      "verify_vc of the requester's credential: the issuer, the signature of the credential (one recovery), the "
@@ -204,7 +204,7 @@ def named(source, field):
 
 
 def described(source, signature_source):
-    """(key, row, includes) of every row, the rows of Table 5.8 first, each row that names its consent naming it in the
+    """(key, row, includes) of every row, the rows of Table 5.10 first, each row that names its consent naming it in the
     same words (decision D27): the signature recovery as signature_consent_source names it, the other rows as
     consent_source names it."""
     return [(key, label, includes.replace("{consent}", named(signature_source, "signature_consent_source")
@@ -213,11 +213,11 @@ def described(source, signature_source):
 
 
 def table_rows(summary, source, signature_source):
-    """The rows of Table 5.8, in its order, each with what it includes and its figures. A row that was not measured
+    """The rows of Table 5.10, in its order, each with what it includes and its figures. A row that was not measured
     stops the measurement: no row of the table can be missing without notice."""
     missing = [key for key, _, _ in TABLE_5_8 if key not in summary]
     if missing:
-        raise Refused(f"the row(s) {', '.join(missing)} of Table 5.8 were not measured; nothing is written")
+        raise Refused(f"the row(s) {', '.join(missing)} of Table 5.10 were not measured; nothing is written")
     table = {key for key, _, _ in TABLE_5_8}
     return [{"row": label, "key": key, "includes": includes, **summary[key]}
             for key, label, includes in described(source, signature_source) if key in table]
@@ -275,7 +275,7 @@ def _limit(path, scale):
 
 
 def environment():
-    """The machine and the build of the measurement: one environment for the whole of Table 5.8 (Chapter 5, point 11),
+    """The machine and the build of the measurement: one environment for the whole of Table 5.10 (Chapter 5, point 11),
     stated in the form of Section 7.5.2. cores is the number of logical CPUs this process may use (vCPUs on a cloud
     machine), with logical_processors, the logical CPUs of the machine, beside it; a limit of its control group (a
     container) is given beside them when there is one."""
@@ -670,7 +670,7 @@ def signature_recovery(cons, source, measurement):
     found = approval_over_c(measurement)
     if found is None:
         raise Refused("the consent made for the measurement holds no approval over c that the count verifies, so the "
-                      "row eip712_recover_s of Table 5.8 cannot be measured; nothing is written")
+                      "row eip712_recover_s of Table 5.10 cannot be measured; nothing is written")
     return (measurement,) + found, why
 
 
@@ -706,7 +706,7 @@ def measure(n):
         probe.signature_data[g] = {"scheme": "EIP-712", "version": 2, "signer": addr, "signature": sig}
     probe.token_id = "SBT-LOCAL-" + probe.consent_id[:8]
 
-    # The signature recovery row (Table 5.8): one approval over c checked as threshold_check checks it at every count
+    # The signature recovery row (Table 5.10): one approval over c checked as threshold_check checks it at every count
     # and every request, on the consent of the store when it holds one that the count verifies, else on this consent.
     (signed_consent, g, s, check), signature_source = signature_recovery(cons, source, probe)
 
@@ -757,7 +757,7 @@ def measure(n):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(prog="python3 tools/measure_local_timing.py",
-                                     description="Local timings of Table 5.8, with the machine they were measured on.")
+                                     description="Local timings of Table 5.10, with the machine they were measured on.")
     parser.add_argument("--runs", type=int, default=None,
                         help=f"trials of each operation (default: N_RUNS, or {DEFAULT_RUNS})")
     parser.add_argument("--out", default=None,

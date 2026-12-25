@@ -1,7 +1,7 @@
 """The submit-to-confirmation time of every mint, every revoke and every verification of a final run, read from its
 evidence (Chapter 5, point 11: the submit-to-confirmation time over all the mints of the final run, as median,
 minimum and maximum; decisions D22 and D27). Read only: no chain, no key, no store of the application. The off-chain
-rows of Table 5.8 are measured apart, by tools/measure_local_timing.py.
+rows of Table 5.10 are measured apart, by tools/measure_local_timing.py.
 
     python3 tools/submit_confirmation.py <evidence folder>                writes <evidence folder>/submit_confirmation.json
     python3 tools/submit_confirmation.py <evidence folder> --out <file>   writes the result to <file>

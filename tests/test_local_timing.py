@@ -1,8 +1,8 @@
-"""tools/measure_local_timing.py (Chapter 5, point 11; decision D27): every off-chain row of Table 5.8 from one script,
+"""tools/measure_local_timing.py (Chapter 5, point 11; decision D27): every off-chain row of Table 5.10 from one script,
 with the machine it ran on. The test runs the script with three trials of each operation and checks that the file holds
 every row, as median, minimum and maximum, the request-path rows it measured before, and the environment. No timing is
 asserted: the figures are what the script measures on the machine that runs it. The script stops with a sentence, and
-writes nothing, when a row of Table 5.8 cannot be measured. The signature recovery row times the check that
+writes nothing, when a row of Table 5.10 cannot be measured. The signature recovery row times the check that
 threshold_check makes of one approval over c, never the approval over the consent identifier, and every row that names
 its consent names it in the same words. The row of the request path with the decision-rule proof verified locally
 (decisions D22 and D27) needs the build of the decision circuit in zk/build: without it the script stops with its
@@ -131,7 +131,7 @@ def test_three_runs_give_every_row_of_table_5_8_with_the_environment(tmp_path):
     r = json.loads(out.read_text())
     assert r["n_runs"] == 3
 
-    # every off-chain row of Table 5.8, in the order of the table, as median, minimum and maximum over three trials,
+    # every off-chain row of Table 5.10, in the order of the table, as median, minimum and maximum over three trials,
     # with what it includes
     rows = {row["key"]: row for row in r["table_5_8"]}
     assert [row["key"] for row in r["table_5_8"]] == TABLE_ROWS
@@ -391,5 +391,5 @@ def test_a_row_of_table_5_8_that_was_not_measured_stops_the_measurement():
     assert [row["key"] for row in rows] == TABLE_ROWS
     assert "on the consent of the store (signature_consent_source): the verifier of" in rows[2]["includes"]
     del summary["eip712_recover_s"]
-    with pytest.raises(tool.Refused, match="eip712_recover_s of Table 5.8 were not measured"):
+    with pytest.raises(tool.Refused, match="eip712_recover_s of Table 5.10 were not measured"):
         tool.table_rows(summary, tool.MADE_FOR_MEASUREMENT, tool.OVER_C_NO_STORE)

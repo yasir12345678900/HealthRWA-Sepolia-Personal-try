@@ -1,6 +1,6 @@
 """requirements.txt of the final build (Chapter 5, point 9; Chapter 7, point 9): every line pins one release with ==,
 the release with which the whole test suite passed, so that the archived build installs the same packages wherever
-pip install -r requirements.txt is run (the devcontainer runs it at its creation)."""
+pip install -r requirements.txt is run (the development container runs it at its creation)."""
 import os
 import re
 

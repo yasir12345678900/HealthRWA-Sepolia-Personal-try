@@ -1,5 +1,5 @@
 """Read-only metrics collection for the CA2 report (no transactions are sent, the ledger is not modified).
-Run in the Codespace with the app's .env present:   python3 tools/collect_metrics.py
+Run on the machine of the application, with its .env present:   python3 tools/collect_metrics.py
 Writes docs/final_check/metrics.json with:
   (a) on-chain facts of the five anchored transactions (gas used, effective gas price, fee, block time, confirmation latency),
   (b) the decision-matrix outcomes recorded in the 60-event audit ledger,

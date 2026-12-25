@@ -7,7 +7,7 @@ source is fixed in advance. zk/verify_ceremony.js checks the final key and write
 zk/build_decision.sh installs it.
 
 Who does what
-  Coordinator    runs the ceremony in the Codespace of the repository, at the commit whose circuit is final.
+  Coordinator    runs the ceremony on the cloud machine opened from the repository, at the commit whose circuit is final.
   Contributor 1  and Contributor 2: independent people, each on a machine of their own. Each is named in the record by
                  role only (a person is named only with their consent).
   Beacon         a public random value of 32 bytes that nobody can know before Contributor 2 has sent back their key.

@@ -260,7 +260,7 @@
    "CONSOLE_SIGNATURE": "by hand, for a party to whom no screen offers a signing step (the uncle, decision D21): in the browser console of the application page, eth_signTypedData_v4 with the typed data the tool prints, confirmed in MetaMask with the account named; the signature is typed back into the tool"
   },
   "evidence_names": "screens/<file>.png are screenshots. ledger: <ACTION> names the rows that the scenario must find in the audit ledger of the run. receipt: <what> names a transaction whose receipt goes to chain/receipts. service/<id>.json and chain/calls.json hold the answers of the service calls and of the contract calls. test: <file>::<name> names an automated test whose result is taken from tests/junit.xml.",
-  "test_names_note": "Three tests of tests/test_adversarial.py carry a number one higher than their scenario and keep their names: test_A12_non_owner_cannot_mint_or_revoke is the test of A11, test_A13_invalid_or_forged_credential_is_rejected is the test of A12, and test_A11_rewritten_event_changes_its_digest belongs to A13, which is not in this list. The tests of ConsentSBTv4 and of Algorithm 5.1 carry the scenario numbers (test_A11_..., test_A12_... in tests/test_contract_v4.py and tests/test_identity_v2.py).",
+  "test_names_note": "The tests carry the scenario numbers of Table 5.4 (test_A1_... to test_A12_... in tests/test_adversarial.py, tests/test_contract_v4.py and tests/test_identity_v2.py). In evidence/adversarial_2026-10-01 and evidence/vc_check_2026-10-11, which are earlier, three tests of tests/test_adversarial.py stand under their former numbers: A11 was the rewritten audit event, A12 the mint and revoke by a non-owner, and A13 the invalid or forged credential.",
   "run_order": {
    "stage 1": [
     "S5-01 (creation and the first approval of K22)",
@@ -505,7 +505,7 @@
    }
   },
   "accounts": {
-   "rule": "The owner of the contracts (PRIVATE_KEY) is the application's account only: no party signs with it and it is not the Refusals account. The Refusals account sends the refused transactions of S5-08 to S5-10, S7-07 to S7-10, CS-09 and CS-12 (decision D20). Its key is typed by hand in the Codespace when the run asks for it, in the variable FINAL_RUN_REFUSALS_KEY set in the shell or at a prompt that does not show it; it is never read from a file of the repository, never printed and never written to the evidence. The preflight checks that it is the account below, that it is not the owner and that it holds enough for the eleven transactions: three at a gas limit of 300,000 and eight refused verifications at 600,000, 5,700,000 gas at the price of the day.",
+   "rule": "The owner of the contracts (PRIVATE_KEY) is the application's account only: no party signs with it and it is not the Refusals account. The Refusals account sends the refused transactions of S5-08 to S5-10, S7-07 to S7-10, CS-09 and CS-12 (decision D20). Its key is typed by hand on the machine of the run when the run asks for it, in the variable FINAL_RUN_REFUSALS_KEY set in the shell or at a prompt that does not show it; it is never read from a file of the repository, never printed and never written to the evidence. The preflight checks that it is the account below, that it is not the owner and that it holds enough for the eleven transactions: three at a gas limit of 300,000 and eight refused verifications at 600,000, 5,700,000 gas at the price of the day.",
    "Refusals": {
     "address": "0x1669776d64D7f43c1579BA00b37b9f1Db96809cb"
    }
@@ -513,7 +513,7 @@
   "birth_dates": "No date of birth is typed on the Patient form: it is taken from the guardians' credentials (decision D7). The credentials of the run are issued at stage 1 with the date of birth of Layan and of the transition patient set relative to the time of the chain: eighteen on the day after stage 1, so that the transition at majority happens inside the run (approved run-tool choice). The committed demonstration file keeps the date of the case study, 2010-03-14 for Layan. The scenario patient keeps 2012-05-04.",
   "verification_at_the_mint": "Right after each confirmed mint, before any revocation can delete the opening, the tool checks the token with tools/verify_poc.verify_token (decisions D25 and K_token_not_in_E): c recomputed from the opening held in E against the commitment on the token, the approvals verified over it, the mint receipt against its ONCHAIN_MINT row. The text and the JSON go to verification/tokens/. A token that does not pass is a failed check of its scenario and of the run.",
   "section_5_5": {
-   "title": "The scenarios of Chapter 5 (S5-01 to S5-12), one row each, for the table of Section 5.5",
+   "title": "The scenarios of Chapter 5 (S5-01 to S5-12), one row each, for Table 5.5 (Section 5.5.1)",
    "columns": [
     "id",
     "class",
@@ -701,7 +701,7 @@
     "screens/S5-02_03_guardian_B_2of2_token.png",
     "screens/S5-02_04_guardian_huda_signing_request.png",
     "screens/S5-02_05_guardian_huda_after_threshold.png",
-    "by hand: screens/S5-02_05_guardian_huda_metamask.png (the MetaMask request, saved by hand)",
+    "by hand: screens/S5-02_05_guardian_huda_after_threshold_metamask.png (the MetaMask request, saved by hand)",
     "ledger: CREATE_CONSENT, SIGN_CONSENT x3, MINT_SBT x1, ONCHAIN_MINT x1",
     "receipt: mint of K23",
     "verification/tokens/K23_<consent>.txt, .json",
@@ -924,7 +924,7 @@
     "chain/refusals.json (entry S5-08: hash, block, status 0, gas, from the Refusals account, reason)",
     "receipt: the reverted transaction of S5-08 (chain/receipts)",
     "test: tests/test_contract_v4.py::test_A11_non_owner_cannot_mint",
-    "test: tests/test_adversarial.py::test_A12_non_owner_cannot_mint_or_revoke (ConsentSBTv3)"
+    "test: tests/test_adversarial.py::test_A11_non_owner_cannot_mint_or_revoke (ConsentSBTv3)"
    ],
    "runs_in": [
     "transaction",
@@ -935,7 +935,7 @@
     "on-chain mode and the preflight passed",
     "the Refusals account, funded, with its key typed by hand"
    ],
-   "can_run_against": "Runs against the deployed ConsentSBTv4 as a transaction from the Refusals account, a second funded account that is not the owner (decision D20): the transaction is mined with status 0 and stands on the explorer as a failed transaction, and its hash is cited in Table 5.7. The same call is made first: it gives the revert reason, and the transaction is sent only when the call is refused, so a call the contract would accept is never sent. The reason is read again by the same call at the block that holds the transaction, at the time of that block. On a local chain of a rehearsal the Refusals account is a test wallet of the tool."
+   "can_run_against": "Runs against the deployed ConsentSBTv4 as a transaction from the Refusals account, a second funded account that is not the owner (decision D20): the transaction is mined with status 0 and stands on the explorer as a failed transaction, and its hash is cited in Table 5.9. The same call is made first: it gives the revert reason, and the transaction is sent only when the call is refused, so a call the contract would accept is never sent. The reason is read again by the same call at the block that holds the transaction, at the time of that block. On a local chain of a rehearsal the Refusals account is a test wallet of the tool."
   },
   {
    "id": "S5-09",
@@ -961,7 +961,7 @@
     "chain/refusals.json (entry S5-09)",
     "receipt: the reverted transaction of S5-09 (chain/receipts)",
     "test: tests/test_contract_v4.py::test_A11_non_owner_cannot_revoke",
-    "test: tests/test_adversarial.py::test_A12_non_owner_cannot_mint_or_revoke (ConsentSBTv3)"
+    "test: tests/test_adversarial.py::test_A11_non_owner_cannot_mint_or_revoke (ConsentSBTv3)"
    ],
    "runs_in": [
     "transaction",
@@ -972,7 +972,7 @@
     "K22 issued and not revoked (S5-01, before S6-20)",
     "the Refusals account, funded, with its key typed by hand"
    ],
-   "can_run_against": "Runs against the deployed ConsentSBTv4 as a transaction from the Refusals account, a second funded account that is not the owner (decision D20): the transaction is mined with status 0 and stands on the explorer as a failed transaction, and its hash is cited in Table 5.7. The same call is made first: it gives the revert reason, and the transaction is sent only when the call is refused, so a call the contract would accept is never sent. The reason is read again by the same call at the block that holds the transaction, at the time of that block. On a local chain of a rehearsal the Refusals account is a test wallet of the tool."
+   "can_run_against": "Runs against the deployed ConsentSBTv4 as a transaction from the Refusals account, a second funded account that is not the owner (decision D20): the transaction is mined with status 0 and stands on the explorer as a failed transaction, and its hash is cited in Table 5.9. The same call is made first: it gives the revert reason, and the transaction is sent only when the call is refused, so a call the contract would accept is never sent. The reason is read again by the same call at the block that holds the transaction, at the time of that block. On a local chain of a rehearsal the Refusals account is a test wallet of the tool."
   },
   {
    "id": "S5-10",
@@ -1000,7 +1000,7 @@
     "receipt: the reverted transaction of S5-10 (chain/receipts)",
     "chain/calls.json (entry S5-10: the transfer by the holder)",
     "test: tests/test_contract_v4.py::test_A11_token_cannot_be_transferred",
-    "test: tests/test_adversarial.py::test_A12_non_owner_cannot_mint_or_revoke (ConsentSBTv3)"
+    "test: tests/test_adversarial.py::test_A11_non_owner_cannot_mint_or_revoke (ConsentSBTv3)"
    ],
    "runs_in": [
     "transaction",
@@ -1011,7 +1011,7 @@
     "K22 issued (S5-01)",
     "the Refusals account, funded, with its key typed by hand"
    ],
-   "can_run_against": "Runs against the deployed ConsentSBTv4 as a transaction from the Refusals account, a second funded account that is not the owner (decision D20): the transaction is mined with status 0 and stands on the explorer as a failed transaction, and its hash is cited in Table 5.7. The same call is made first: it gives the revert reason, and the transaction is sent only when the call is refused, so a call the contract would accept is never sent. The reason is read again by the same call at the block that holds the transaction, at the time of that block. On a local chain of a rehearsal the Refusals account is a test wallet of the tool. The holder of the token is the per-consent address, for which nobody holds a key (decision D31), so its transfer cannot be sent at all: that refusal stays a call and a test."
+   "can_run_against": "Runs against the deployed ConsentSBTv4 as a transaction from the Refusals account, a second funded account that is not the owner (decision D20): the transaction is mined with status 0 and stands on the explorer as a failed transaction, and its hash is cited in Table 5.9. The same call is made first: it gives the revert reason, and the transaction is sent only when the call is refused, so a call the contract would accept is never sent. The reason is read again by the same call at the block that holds the transaction, at the time of that block. On a local chain of a rehearsal the Refusals account is a test wallet of the tool. The holder of the token is the per-consent address, for which nobody holds a key (decision D31), so its transfer cannot be sent at all: that refusal stays a call and a test."
   },
   {
    "id": "S5-11",
@@ -1045,7 +1045,7 @@
     "ledger: SIGN_CONSENT REJECTED (KPEND, reason CREDENTIAL_REVOKED, credential_checks with Status_valid false), STATE_CHECK and DATA_ACCESS DENIED (K22, requester did:parent:A, failed_checks VI, deny_code IDENTITY-INVALID)",
     "service/S5-11.json",
     "test: tests/test_identity_v2.py::test_A12_forged_or_invalid_credential_is_refused_by_algorithm_5_1",
-    "test: tests/test_adversarial.py::test_A13_invalid_or_forged_credential_is_rejected",
+    "test: tests/test_adversarial.py::test_A12_invalid_or_forged_credential_is_rejected",
     "test: tests/test_guardian_screen.py::test_guardian_without_valid_credential_is_refused_and_recorded"
    ],
    "runs_in": [
@@ -2700,7 +2700,7 @@
    "evidence": [
     "screens/CS-02_00_guardian_faisal_signing_request.png",
     "screens/CS-02_01_guardian_faisal_1of2.png",
-    "by hand: screens/CS-02_01_guardian_faisal_metamask.png (the MetaMask request, saved by hand; Figure 5.7)",
+    "by hand: screens/CS-02_01_guardian_faisal_1of2_metamask.png (the MetaMask request, saved by hand; Figure 5.7)",
     "ledger: IDENTITY_VERIFICATION, SIGN_CONSENT (1 of 2, version 2)"
    ],
    "runs_in": [
@@ -2737,7 +2737,7 @@
     "screens/CS-03_00_guardian_huda_signing_request.png",
     "screens/CS-03_01_guardian_huda_2of2_token.png",
     "screens/CS-03_02_guardian_anchored.png",
-    "by hand: screens/CS-03_01_guardian_huda_metamask.png (the MetaMask request, saved by hand; Figure 5.8)",
+    "by hand: screens/CS-03_01_guardian_huda_2of2_token_metamask.png (the MetaMask request, saved by hand; Figure 5.8)",
     "ledger: IDENTITY_VERIFICATION, SIGN_CONSENT (2 of 2), MINT_SBT, ONCHAIN_MINT",
     "receipt: mint of L",
     "verification/tokens/L_<consent>.txt, .json"
@@ -2766,7 +2766,7 @@
     "browser: Guardian screen for L with Huda selected: her real approval of K23 (the signature of her SIGN_CONSENT row of S5-02) is put in the field 'Signature of the approval (0x...)' and 'Sign Consent via VC' is clicked. Screenshot CS-04_02_guardian_replayed_signature_refused.png",
     "service call: that signature verified for K23 over c of K23 and for L over c of L; the count of L read again"
    ],
-   "expected": "The uncle is refused by Algorithm 5.1: INVALID with AUTHORITY_MISMATCH at Ward_match (his credential names another child), although the signature is his own, and his approval on a copy is not counted (he is not in G). The replayed approval is Mrs Huda's real approval of K23 and does not verify over c of L: the screen rejects it. Layan's record keeps one approval and the count stays 1 of 2 after each refusal: the two rows of Table 5.10.",
+   "expected": "The uncle is refused by Algorithm 5.1: INVALID with AUTHORITY_MISMATCH at Ward_match (his credential names another child), although the signature is his own, and his approval on a copy is not counted (he is not in G). The replayed approval is Mrs Huda's real approval of K23 and does not verify over c of L: the screen rejects it. Layan's record keeps one approval and the count stays 1 of 2 after each refusal: the two refusal rows of Table 5.14.",
    "expected_check": {
     "outcome": "REFUSED",
     "uncle_identity": "INVALID",

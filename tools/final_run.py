@@ -41,12 +41,12 @@ transactions of S5-08 to S5-10, S7-07 to S7-10, CS-09 and CS-12 are sent from th
 account whose key is typed by hand when the run starts: in the variable FINAL_RUN_REFUSALS_KEY of the shell, or at a
 prompt that does not show it. It is never read from a file of the repository, never printed and never written to the
 evidence, and the run does not start without it. For the steps made by hand the browser that holds MetaMask opens the
-application on localhost or, in a Codespace, at the address to which the Codespace forwards its port,
-https://<CODESPACE_NAME>-<port>.<GITHUB_CODESPACES_PORT_FORWARDING_DOMAIN>, the one address that the tool adds to the
-origins the application accepts (decision Q7). The tool prints that address; the port stays private to the owner of the
-Codespace, and --port keeps the same port at every start. In a rehearsal (--rehearsal, on a local test chain only) test
-wallets of the tool stand in for the MetaMask accounts and for the Refusals account, and README.md of the evidence says
-so on its first lines.
+application on localhost or, on a cloud machine, at the address to which the machine forwards its port, which the tool
+reads from the environment of the machine. It is the one address that the tool adds to the origins the application
+accepts (decision Q7). The tool prints that address; the port stays private to the owner of the machine, and --port
+keeps the same port at every start. In a rehearsal (--rehearsal, on a local test chain only) test wallets of the tool
+stand in for the MetaMask accounts and for the Refusals account, and README.md of the evidence says so on its first
+lines.
 
 The application holds the owner key and sends every transaction of the issuance, the revocations and the
 verifications. The tool sends the refused transactions of the Refusals account and nothing else (decision D20): the
@@ -216,15 +216,15 @@ LOCAL_HOSTS = ("127.0.0.1", "localhost", "::1")
 HAND_WAIT = 3600            # seconds the tool waits for a step made by hand
 REVOKE_WAIT = 600           # seconds the tool then waits for the confirmed on-chain revoke of a revocation by hand
 # How the browser that holds MetaMask reaches the application for the steps made by hand, printed at every start of the
-# run (hand_reach): on localhost, or in a Codespace at the address to which the Codespace forwards the port (decision Q7).
+# run (hand_reach): on localhost, or on a cloud machine at the address to which it forwards the port (decision Q7).
 HAND_REACH = ("For the steps made by hand, the browser that holds MetaMask must open the application at this address on "
               "localhost (http://127.0.0.1:<port> or http://localhost:<port>). Start the tool with --port <port> to keep "
               "the same port at every start.")
 HAND_REACH_CODESPACE = ("For the steps made by hand, the browser that holds MetaMask must open the application at {address}, "
-                        "the address at which this Codespace forwards the port of the application (the tab Ports). The tool "
+                        "the address at which this cloud machine forwards the port of the application (the tab Ports). The tool "
                         "adds that one address to the origins that the application accepts; the checks of the origin and of "
-                        "the XSRF token stay on. Leave the port private, as a Codespace forwards it by default: only the "
-                        "owner of the Codespace, signed in to GitHub, can then open the address. Start the tool with --port "
+                        "the XSRF token stay on. Leave the port private, as the machine forwards it by default: only the "
+                        "owner of the machine, signed in to their account, can then open the address. Start the tool with --port "
                         "{port} to keep the same address at every start.")
 FIELD_FORMAT = "%Y-%m-%d %H:%M:%S"
 START_MARGIN = 60          # a consent starts this many seconds before the time of the chain at its creation
@@ -839,11 +839,11 @@ def end_of_run(run, counts, total, closing=False, say=print):
 
 
 def codespace_origin(port):
-    """The address at which the Codespace that the tool runs in forwards `port` (decision Q7),
-    https://<CODESPACE_NAME>-<port>.<GITHUB_CODESPACES_PORT_FORWARDING_DOMAIN>, from the variables that every Codespace
-    sets (CODESPACES, CODESPACE_NAME, GITHUB_CODESPACES_PORT_FORWARDING_DOMAIN), or None outside a Codespace. A name or a
-    domain that is not a host name also gives None: Streamlit compares the host name of an origin alone, so the address
-    must be that one host and nothing else."""
+    """The address at which the cloud machine that the tool runs on forwards `port` (decision Q7),
+    https://<name of the machine>-<port>.<domain of its forwarded ports>, from the three variables of the environment
+    that are read below, or None on a machine that does not set them. A name or a domain that is not a host name also
+    gives None: Streamlit compares the host name of an origin alone, so the address must be that one host and nothing
+    else."""
     name = os.environ.get("CODESPACE_NAME", "")
     domain = os.environ.get("GITHUB_CODESPACES_PORT_FORWARDING_DOMAIN", "")
     if (os.environ.get("CODESPACES") != "true" or not re.fullmatch(r"[A-Za-z0-9-]+", name)
@@ -854,7 +854,7 @@ def codespace_origin(port):
 
 def hand_reach(port):
     """What the tool prints at every start of the run for the steps made by hand, when the application of the run answers
-    at `port` of 127.0.0.1: in a Codespace the address that it forwards the port to, else localhost (HAND_REACH)."""
+    at `port` of 127.0.0.1: on a cloud machine the address that it forwards the port to, else localhost (HAND_REACH)."""
     address = codespace_origin(port)
     return HAND_REACH_CODESPACE.format(address=address, port=int(port)) if address else HAND_REACH
 
@@ -862,7 +862,7 @@ def hand_reach(port):
 def application_command(port):
     """The command that starts the application of the run. The file watcher of Streamlit is switched off: with it, a
     file written under the folders of the application while the run goes on (a compiled cache is enough) leaves a
-    notice on the page, and a step would wait for that notice to go. In a Codespace the address at which the Codespace
+    notice on the page, and a step would wait for that notice to go. On a cloud machine the address at which it
     forwards the port (codespace_origin) is the one origin added to server.corsAllowedOrigins, so that the browser that
     holds MetaMask can open the application there (decision Q7); the application still listens on 127.0.0.1 only, and
     the checks of the origin of a WebSocket (enableCORS) and of the XSRF token keep their settings, which are on."""
@@ -1594,7 +1594,7 @@ class Run:
         return entry
 
     def refused(self, label, function, gas=REFUSAL_GAS, expect=None, **more):
-        """One transaction of the Refusals account that the contract must refuse (decision D20, Tables 5.7 and 7.4). The
+        """One transaction of the Refusals account that the contract must refuse (decision D20, Tables 5.9 and 7.4). The
         same call is made first: it gives the revert reason, and the transaction is sent only when the contract reverted
         the call, so a call that the contract would accept is never sent, and a call that failed for another cause (a node
         that did not answer, a connection error) stops the scenario with nothing sent. With `expect`, the reason the
@@ -4193,7 +4193,7 @@ class Run:
         return result
 
     def local_timing_words(self):
-        """What the evidence holds of the timings of Table 5.8, which tools/measure_local_timing.py makes on the machine
+        """What the evidence holds of the timings of Table 5.10, which tools/measure_local_timing.py makes on the machine
         of the measurement and not this tool: not measured yet, or the build line of the file. A build with tracked files
         changed from its commit (git_tracked_files_changed) is named, since the measurement must run on a clean tree at
         the tagged commit of the run. The line ends, as that of proof_timing_words, with whether the proving key of the
@@ -4263,14 +4263,14 @@ class Run:
         evidence = os.path.relpath(self.out, REPO)
         with open(self.path("timings", "README.md"), "w", encoding="utf-8") as f:
             f.write("# Timings\n\n"
-                    "Table 5.8, the local operations (decision D27). The final run does not measure them: they are measured "
+                    "Table 5.10, the local operations (decision D27). The final run does not measure them: they are measured "
                     "on the machine of the measurement, from the repository root, on a clean tree at the tagged commit of "
                     "the run (git status shows nothing), so that the build line of the file reads 'build <commit>' without "
                     "'with N tracked files changed':\n\n"
                     f"    python3 tools/measure_local_timing.py --out {out_local}\n\n"
                     "It makes 1,000 trials of each operation and reports the median, the mean, the minimum and the maximum, "
                     "with the machine (processor, cores, memory, operating system, Python and Node). When the consent of "
-                    "the store has no approval signature or a row of Table 5.8 is missing, it stops with exit code 1 and the "
+                    "the store has no approval signature or a row of Table 5.10 is missing, it stops with exit code 1 and the "
                     "line 'The measurement stopped: ...' on its standard error, and writes no file: that is a failed step, "
                     "to be made again.\n"
                     f"State of this folder: {self.local_timing_words()}.\n\n"
@@ -4465,7 +4465,7 @@ class Run:
                   "| verification/tokens/ | each token checked right after its mint (text and JSON of tools/verify_poc.verify_token) |",
                   "| verification/verify_poc.txt, verify_poc.json | the output of the independent verification tool over the database of the run, closing run |",
                   "| tests/ | the output of the automated test suite of the same build |",
-                  "| timings/ | README.md (the commands of Table 5.8 and Table 7.5), submit_confirmation.json, gas_sequence.json, gas_depth.json, gas_of_the_run.json |",
+                  "| timings/ | README.md (the commands of Table 5.10 and Table 7.5), submit_confirmation.json, gas_sequence.json, gas_depth.json, gas_of_the_run.json |",
                   "| timings/proof_timing.json | Table 7.5, once tools/measure_proof_timing.py has made it on the keys of setup/zkey.sha256 (timings/README.md) |",
                   "| linkage_rate.json | the linkage scenario of Section 7.6.4, measured at the closing by tools/linkage_rate.py on "
                   "chain/events.json and ledger/audit_ledger.json (decisions D2 and D33): task 1, each accepted proof matched to "
@@ -4653,7 +4653,7 @@ def refusals_key(typed, rehearsal, interactive=None):
         typed = getpass.getpass("Key of the Refusals account (not shown): ")
     if not (typed or "").strip():
         raise Stop(f"The run does not start without the key of the Refusals account (decision D20): set {REFUSALS_ENV} in the "
-                   "shell of the Codespace, or start the tool in a terminal, where it asks for the key without showing it. "
+                   "shell of the machine, or start the tool in a terminal, where it asks for the key without showing it. "
                    "The key is never read from a file of the repository.")
     try:
         return Account.from_key(typed.strip())
@@ -4765,7 +4765,7 @@ def main(argv=None, ask=input):
     try:
         url = run.start_application(application, args.port)
         port = int(url.rsplit(":", 1)[1])
-        # the address that the steps made by hand name: in a Codespace, the address that it forwards the port to (decision Q7)
+        # the address that the steps made by hand name: on a cloud machine, the address that it forwards the port to (decision Q7)
         run.url = codespace_origin(port) or url
         run.start_browser(url)
         print(f"The application of the run answers at {url} (database {database})")

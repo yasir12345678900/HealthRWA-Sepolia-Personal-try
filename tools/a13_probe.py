@@ -1,4 +1,5 @@
-"""A13 probe: does the decision accept a requester that holds no valid doctor credential?
+"""Probe of attack A12 of Table 5.4: does the decision accept a requester that holds no valid doctor credential?
+The file keeps its first name, because evidence/vc_check_2026-10-11 names it (the attack was A13 then).
 Run on the code before and after the credential check:  python3 tools/a13_probe.py
 Uses a temporary database; nothing is written to data/halah.db."""
 import os, sys, tempfile

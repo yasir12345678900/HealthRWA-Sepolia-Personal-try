@@ -2,8 +2,8 @@
 `streamlit run` from the repository, so that the repository's own settings apply, headless, in demo mode (no chain
 setting) and with stores of its own in a temporary folder. The server listens on 127.0.0.1 only, a WebSocket opened by
 a page of another site (its Origin header) is refused before any message is exchanged, and the application's own page
-loads and runs over its own WebSocket. Started with the command of the final-run tool in a Codespace (decision Q7), it
-also accepts the WebSocket of the address at which the Codespace forwards its port, and still refuses another site. The
+loads and runs over its own WebSocket. Started with the command of the final-run tool on a cloud machine (decision Q7), it
+also accepts the WebSocket of the address at which the machine forwards its port, and still refuses another site. The
 server is kept offline: every lookup it would make of an outside address goes to a closed local port. The test is
 skipped when Streamlit cannot start here."""
 import asyncio, base64, contextlib, inspect, os, socket, subprocess, sys, time, urllib.request
@@ -148,23 +148,23 @@ def test_the_application_page_loads_and_runs_over_its_own_websocket(served):
 
 
 def test_websocket_from_the_address_that_the_codespace_forwards_is_accepted_and_from_another_refused(tmp_path, monkeypatch):
-    """Decision Q7: the application started with the command of tools/final_run.py in a Codespace, which adds the address
-    at which the Codespace forwards its port to server.corsAllowedOrigins. A WebSocket opened with that address as its
-    Origin, as the browser of the owner of the Codespace opens it, is accepted; one opened from another site, or from the
-    forwarded address of another Codespace, is refused, since the check of the origin stays on."""
+    """Decision Q7: the application started with the command of tools/final_run.py on a cloud machine, which adds the address
+    at which the machine forwards its port to server.corsAllowedOrigins. A WebSocket opened with that address as its
+    Origin, as the browser of the owner of the machine opens it, is accepted; one opened from another site, or from the
+    forwarded address of another cloud machine, is refused, since the check of the origin stays on."""
     pytest.importorskip("streamlit")
     client = pytest.importorskip("websockets.sync.client")
     if "proxy" not in inspect.signature(client.connect).parameters:
         pytest.skip("this release of websockets cannot be told to connect without a proxy")
     from websockets.exceptions import InvalidStatus
     from tools import final_run
-    for name, value in (("CODESPACES", "true"), ("CODESPACE_NAME", "fuzzy-space-waddle-7v6x"),
+    for name, value in (("CODESPACES", "true"), ("CODESPACE_NAME", "sample-machine-0000"),
                         ("GITHUB_CODESPACES_PORT_FORWARDING_DOMAIN", "app.github.dev")):
         monkeypatch.setenv(name, value)
     port = _free_port()
     origin = final_run.codespace_origin(port)
     command = final_run.application_command(port)
-    assert origin == f"https://fuzzy-space-waddle-7v6x-{port}.app.github.dev"
+    assert origin == f"https://sample-machine-0000-{port}.app.github.dev"
     assert command[command.index("--server.corsAllowedOrigins") + 1] == origin
 
     def opening(origin):

@@ -209,7 +209,7 @@ COUNT_REASONS = (COUNT_COMMITMENT_NOT_CURRENT, COUNT_APPROVAL_NOT_VERIFIED)
 
 
 def threshold_check(consent, chain_id=None, allow_demo_key=None, verify=None):
-    """The count of Algorithm 5.2 (lines 22 to 31). Before THRESHOLD-MET, every approval recorded in the consent is
+    """The count of Algorithm 5.2 (lines 18 to 28). Before THRESHOLD-MET, every approval recorded in the consent is
     verified again over the current commitment c of the record (decision D10). The count decides VA and the lifecycle
     state (decision D11): a consent whose recorded approvals no longer verify is not issued, whatever its record says.
     An approval is the guardian's signature over c (Section 5.2.4), and c is the only consent data the token carries.

@@ -101,7 +101,7 @@ def test_scenario_list_is_complete_and_every_deny_code_is_one_of_the_table(tool,
     s512 = listed.by_id["S5-12"]
     assert (s512["deny_code"], s512["expected_check"]) == ("TOKEN-PENDING", {"outcome": "DENIED", "failed_checks": ["VL"],
                                                                             "state": "PENDING_TOKEN", "in_the_interval": True})
-    # S5-01 to S5-12 are tabulated for Section 5.5, and S5-08 to S5-10 run as transactions of the Refusals account (D20)
+    # S5-01 to S5-12 are tabulated for Table 5.5, and S5-08 to S5-10 run as transactions of the Refusals account (D20)
     table = listed.about["section_5_5"]
     assert [row["id"] for row in table["rows"]] == [f"S5-{n:02d}" for n in range(1, 13)]
     assert all(r["runs_as"].startswith("transaction from the Refusals account") for r in table["rows"] if r["id"] in ("S5-08", "S5-09", "S5-10"))
@@ -681,14 +681,14 @@ def test_application_of_the_run_is_started_without_the_file_watcher(tool, listed
             _run(tool, listed, tmp_path / "taken").start_application({}, taken.getsockname()[1])
 
 
-CODESPACE = {"CODESPACES": "true", "CODESPACE_NAME": "fuzzy-space-waddle-7v6x",
+CODESPACE = {"CODESPACES": "true", "CODESPACE_NAME": "sample-machine-0000",
              "GITHUB_CODESPACES_PORT_FORWARDING_DOMAIN": "app.github.dev"}
 
 
 def test_in_a_codespace_the_application_accepts_its_forwarded_address_and_the_tool_prints_it(tool, monkeypatch):
-    """Decision Q7: in a Codespace the command of the application adds exactly the address at which the Codespace forwards
+    """Decision Q7: on a cloud machine the command of the application adds exactly the address at which it forwards
     its port to server.corsAllowedOrigins, and nothing else (it still listens on 127.0.0.1, and the checks of the origin
-    and of the XSRF token are not touched), and the text printed at every start names that address. Outside a Codespace
+    and of the XSRF token are not touched), and the text printed at every start names that address. On another machine
     neither appears, and the text is the one of localhost."""
     for name in CODESPACE:
         monkeypatch.delenv(name, raising=False)
@@ -699,7 +699,7 @@ def test_in_a_codespace_the_application_accepts_its_forwarded_address_and_the_to
 
     for name, value in CODESPACE.items():
         monkeypatch.setenv(name, value)
-    origin = "https://fuzzy-space-waddle-7v6x-18999.app.github.dev"
+    origin = "https://sample-machine-0000-18999.app.github.dev"
     command = tool.application_command(18999)
     assert tool.codespace_origin(18999) == origin
     assert command == outside + ["--server.corsAllowedOrigins", origin]
@@ -1523,7 +1523,7 @@ def test_the_timings_readme_names_the_commands_of_table_7_5_and_of_the_request_p
 
 def test_the_state_line_of_table_5_8_says_whether_the_request_path_with_the_proof_was_measured_on_the_key_of_the_run(tool, listed, tmp_path):
     """Decision D27: tools/measure_local_timing.py records the sha256 of the proving key with which the row
-    request_path_with_decision_proof_s was proved (decision_zkey_sha256), and the state line of Table 5.8 in
+    request_path_with_decision_proof_s was proved (decision_zkey_sha256), and the state line of Table 5.10 in
     timings/README.md ends, as that of Table 7.5, with whether it is the key of the run (setup/zkey.sha256). A file that
     does not record its key says so."""
     run = _run(tool, listed, tmp_path)

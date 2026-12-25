@@ -18,8 +18,9 @@ D17, D18, D19, D29 and Q6). Every command is run from the root of the repository
 - `blockchain/abi/`: the artefacts of the contracts (ABI, creation code and runtime code), built by `tools/compile_v4.js`.
 
 ### Toolchain
-- The devcontainer (`.devcontainer/devcontainer.json`): the image `mcr.microsoft.com/devcontainers/python:3.11` and
-  Node 20. It runs `pip install -r requirements.txt`, where every package is pinned with `==`.
+- The development container (`.devcontainer/devcontainer.json`): the image
+  `mcr.microsoft.com/devcontainers/python:3.11` and Node 20. It runs `pip install -r requirements.txt`, where every
+  package is pinned with `==`.
 - `zk/node_modules`, which `zk/build_decision.sh` installs: snarkjs 0.7.4, circomlib 2.0.5, circomlibjs 0.1.7,
   circom2 0.2.23 and solc 0.8.24.
 - For `tools/compile_v4.js`: solc 0.8.24, @openzeppelin/contracts 4.9.6 and circomlibjs 0.1.7, in `tools/node_modules`
@@ -32,7 +33,7 @@ D17, D18, D19, D29 and Q6). Every command is run from the root of the repository
       PTAU=zk/build/ceremony/powersOfTau28_hez_final_14.ptau ZKEY=zk/build/ceremony/halah_decision_final.zkey bash zk/build_decision.sh
 
   It checks the key again, installs it in `zk/build` and exports `contracts/HalahDecisionVerifier.sol`. Another machine
-  that proves (the Codespace of the archive) installs the key with the same command, once the Hermez file is downloaded
+  that proves (the cloud machine of the run) installs the key with the same command, once the Hermez file is downloaded
   and checked as in step 1 of `zk/ceremony/commands.txt` and the final key is put at that path.
 - Two other circuits keep development keys and serve the timing tools only (Table 7.5 times them beside the key of the
   run): `bash zk/build_zk.sh` (the one-predicate circuit) and `DEPTH=8 bash zk/build_decision.sh` (the decision circuit
@@ -47,9 +48,9 @@ D17, D18, D19, D29 and Q6). Every command is run from the root of the repository
 A test whose build, tool or file is missing on the machine is skipped with its reason (`-rs` lists the reasons).
 
 ### Deployment and its checks (decision D18)
-In the Codespace of the archive, with `PRIVATE_KEY` (a secret of the Codespace) and `RPC_URL` (set by the
-devcontainer), once the key of the run is installed in `zk/build`: the deployment and the check read the Groth16
-verifier back and compare it with the verification key there.
+On the cloud machine of the run, opened from the archive repository, with `PRIVATE_KEY` (a secret of that machine) and
+`RPC_URL` (set by the development container), once the key of the run is installed in `zk/build`: the deployment and the
+check read the Groth16 verifier back and compare it with the verification key there.
 
     python3 -m blockchain.deploy_v4 --dry-run     the deployer, the chain, the balance and the estimated cost; nothing is sent
     python3 -m blockchain.deploy_v4               the four contracts deployed, read back, their addresses written into .env
@@ -80,17 +81,17 @@ and its file; the optimizer (enabled, 200 runs) and the other settings are in th
 
 The constructor arguments are ABI-encoded at the end of the input of the deployment transaction of the contract.
 
-### Smoke check in the browser Codespace (decision Q7)
-Before the run, in the Codespace of the archive:
+### Smoke check in the browser (decision Q7)
+Before the run, on the cloud machine of the run:
 
     python3 -c "import subprocess; from tools.final_run import application_command; subprocess.run(application_command(8501))"
 
 starts the application with the command of the run (`application_command` of `tools/final_run.py`), on
-127.0.0.1:8501, with the one address at which the Codespace forwards port 8501,
-`https://<CODESPACE_NAME>-8501.<GITHUB_CODESPACES_PORT_FORWARDING_DOMAIN>`, added to the origins it accepts. Open that
-address (the tab Ports) in the browser that holds MetaMask, open 'Wallet identifier (did:key)' in the sidebar and sign
-its statement in MetaMask: the sidebar shows the did:key of the account. The signature sends nothing to the chain. The
-port stays private, as the Codespace forwards it by default. Stop the application (Ctrl+C) before the run.
+127.0.0.1:8501, with the one address at which the machine forwards port 8501, read from the environment of the machine,
+added to the origins it accepts. Open that address (the tab Ports) in the browser that holds MetaMask, open 'Wallet
+identifier (did:key)' in the sidebar and sign its statement in MetaMask: the sidebar shows the did:key of the account.
+The signature sends nothing to the chain. The port stays private, as the machine forwards it by default. Stop the
+application (Ctrl+C) before the run.
 
 ### The run
 
@@ -103,10 +104,10 @@ never written), prints the address at which the browser that holds MetaMask open
 evidence folder `evidence/final_run_<date>_sepolia`. The repository is not pulled or edited until the run is closed.
 
 ### Measurements (decision D27)
-After the run, in its Codespace, on a clean tree at the tagged commit (`git status` shows nothing), with the key of the
-run and the two development builds in `zk/build`:
+After the run, on the cloud machine of the run, on a clean tree at the tagged commit (`git status` shows nothing), with
+the key of the run and the two development builds in `zk/build`:
 
-    python3 tools/measure_local_timing.py --out <evidence>/timings/metrics_local.json     Table 5.8, and the request path with the decision proof verified locally
+    python3 tools/measure_local_timing.py --out <evidence>/timings/metrics_local.json     Table 5.10, and the request path with the decision proof verified locally
     python3 tools/measure_proof_timing.py --out <evidence>/timings/proof_timing.json     Table 7.5
 
 The closing of the run makes the others; the same commands make them again from the evidence folder:
@@ -134,7 +135,7 @@ The closing of the run makes the others; the same commands make them again from 
    `node tools/compile_v4.js`; `contracts/HalahDecisionVerifier.sol`, `blockchain/abi/HalahDecisionVerifier.json` and
    the record and verification key of `zk/ceremony/` are committed.
 4. The archive commit and its tag: the final tree as one commit of the public archive repository, with a tag on it. The
-   Codespace of the run is opened from that repository.
+   cloud machine of the run is opened from that repository.
 5. The deployment and its checks.
 6. Etherscan.
 7. The run, after the smoke check.

@@ -1,7 +1,7 @@
 """Adversarial evaluation of the HALAH authorisation decision.
-Thirteen attack scenarios A1-A13, each aimed at one component of C = (I, A, P, T, L, E) or at the contract.
-Every scenario except A11 must end in a refusal; A11 shows that a rewritten audit event no longer matches its
-digest, which no component compares yet (neutral). No Sepolia transaction is sent: A12 runs the real ConsentSBTv3
+The twelve attack scenarios A1-A12 of Table 5.4, each aimed at one component of C = (I, A, P, T, L, E) or at the
+contract. Every one of them must end in a refusal. One further test has no number: it shows that a rewritten audit event
+no longer matches its digest, which no component compares yet. No Sepolia transaction is sent: A11 runs the real ConsentSBTv3
 bytecode on an in-memory EVM (eth-tester), and A7/A8 are additionally evidenced on-chain by tools/verify_poc."""
 import json, os, pytest
 from datetime import datetime, timedelta
@@ -100,8 +100,8 @@ def test_A10_honest_prover_cannot_prove_expired_consent():
     with pytest.raises(RuntimeError, match=r"(?i)assert"):            # the circuit constraint now <= expiry fails, not the tooling
         zk.generate_proof(consent(expiry_date=(datetime.now() - timedelta(days=1)).isoformat()))
 
-# A11 - rewriting a digested field of an audit event changes its digest (detectable only against a separately held copy)
-def test_A11_rewritten_event_changes_its_digest():
+# No number in Table 5.4 - rewriting a digested field of an audit event changes its digest (detectable only against a separately held copy)
+def test_rewritten_event_changes_its_digest():
     e = {"actor_did": "did:hospital:001", "action": "DATA_ACCESS", "patient_did": "did:patient:x", "consent_id": "adv-1",
          "result": "DENIED", "timestamp": datetime.now().isoformat()}
     e["event_digest"] = audit_db.event_digest(e)
@@ -109,8 +109,8 @@ def test_A11_rewritten_event_changes_its_digest():
     e["result"] = "GRANTED"                                           # the attacker rewrites the outcome
     assert audit_db.event_digest(e) != e["event_digest"]
 
-# A12 - mint and revoke from an account that is not the contract owner (real bytecode on an in-memory EVM)
-def test_A12_non_owner_cannot_mint_or_revoke():
+# A11 - mint and revoke from an account that is not the contract owner (real bytecode on an in-memory EVM)
+def test_A11_non_owner_cannot_mint_or_revoke():
     try:
         from web3 import Web3, EthereumTesterProvider
     except Exception:
@@ -134,10 +134,10 @@ def test_A12_non_owner_cannot_mint_or_revoke():
     c.functions.revoke(tid).transact({"from": owner})
     assert c.functions.checkValid(tid).call() is False
 
-# A13 - invalid or forged credentials (original report, 6.6 Step 4): a request or an approval backed by a credential that
+# A12 - invalid or forged credentials (original report, 6.6 Step 4): a request or an approval backed by a credential that
 # fails VC_valid = Sig_VC AND Issuer_valid AND Subject_match AND Time_valid, or by the wrong role, is refused.
 # The forger here does not hold the issuer key; in the demo that key, like the guardian keys, can be reproduced from the source.
-def test_A13_invalid_or_forged_credential_is_rejected():
+def test_A12_invalid_or_forged_credential_is_rejected():
     from eth_account import Account
     from web3 import Web3
     doctor = "did:hospital:001"
