@@ -69,7 +69,7 @@ VERIFICATION_KEY = os.path.join(ROOT, "zk", "build", "halah_decision_verificatio
 NO_CIRCUIT_BUILD = ("zk/build holds no circuit build: bring zk/build/halah_decision.zkey, "
                     "zk/build/halah_decision_js/halah_decision.wasm and zk/build/halah_decision_verification_key.json "
                     "of the build that contracts/HalahDecisionVerifier.sol was exported from. Do not run "
-                    "zk/build_decision.sh: it makes a new key. Nothing was sent.")
+                    "zk/build_decision.sh without PTAU and ZKEY: it makes a new key. Nothing was sent.")
 NO_KEY_TO_CHECK = ("the Groth16 verifier is read back and compared with the verification key of zk/build, and zk/build "
                    "holds none: bring zk/build/halah_decision_verification_key.json of the build that "
                    "contracts/HalahDecisionVerifier.sol was exported from. --without-circuit-build lets a dry run go on, "

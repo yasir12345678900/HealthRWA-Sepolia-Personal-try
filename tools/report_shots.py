@@ -90,4 +90,4 @@ try:
     print("OK  verify_poc ->", OUT + "/verify_poc_output.txt", "| exit", r.returncode, flush=True)
 except Exception as e:
     print("FAIL verify_poc ->", redact(repr(e))[:300], flush=True)
-print("done. Now: git add docs/final_check/shots && git commit -m 'Report screenshots' && git push")
+print("done.")

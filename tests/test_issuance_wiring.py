@@ -1086,7 +1086,8 @@ def test_deploy_command_stops_when_zk_build_holds_no_circuit_build(chain, tmp_pa
         message = str(stopped.value)
         assert message.startswith("zk/build holds no circuit build: bring zk/build/halah_decision.zkey, ")
         assert "zk/build/halah_decision_js/halah_decision.wasm" in message and "zk/build/halah_decision_verification_key.json" in message
-        assert "Do not run zk/build_decision.sh: it makes a new key." in message and message.endswith("Nothing was sent.")
+        assert "Do not run zk/build_decision.sh without PTAU and ZKEY: it makes a new key." in message
+        assert message.endswith("Nothing was sent.")
     assert w3.eth.block_number == blocks and os.listdir(tmp_path) == []        # nothing was mined, no env file, no record
     assert "READY" not in capsys.readouterr().out
     # the one option that lets the command go on, for a dry run only: a check and a deployment read the Groth16 verifier

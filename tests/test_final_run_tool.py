@@ -7,7 +7,9 @@ S7-10, CS-09 and CS-12, sent as transactions of the Refusals account to ConsentD
 verifier generated from the key of zk/build (decision D20). The run itself needs the application, a chain and a
 browser, and is made outside the test suite."""
 import copy
+import csv
 import dataclasses
+import functools
 import json
 import os
 import re
@@ -681,44 +683,44 @@ def test_application_of_the_run_is_started_without_the_file_watcher(tool, listed
             _run(tool, listed, tmp_path / "taken").start_application({}, taken.getsockname()[1])
 
 
-CODESPACE = {"CODESPACES": "true", "CODESPACE_NAME": "sample-machine-0000",
+FORWARDED = {"CODESPACES": "true", "CODESPACE_NAME": "sample-machine-0000",
              "GITHUB_CODESPACES_PORT_FORWARDING_DOMAIN": "app.github.dev"}
 
 
-def test_in_a_codespace_the_application_accepts_its_forwarded_address_and_the_tool_prints_it(tool, monkeypatch):
+def test_on_a_cloud_machine_the_application_accepts_its_forwarded_address_and_the_tool_prints_it(tool, monkeypatch):
     """Decision Q7: on a cloud machine the command of the application adds exactly the address at which it forwards
     its port to server.corsAllowedOrigins, and nothing else (it still listens on 127.0.0.1, and the checks of the origin
     and of the XSRF token are not touched), and the text printed at every start names that address. On another machine
     neither appears, and the text is the one of localhost."""
-    for name in CODESPACE:
+    for name in FORWARDED:
         monkeypatch.delenv(name, raising=False)
     outside = tool.application_command(18999)
-    assert tool.codespace_origin(18999) is None and "--server.corsAllowedOrigins" not in outside
+    assert tool.forwarded_origin(18999) is None and "--server.corsAllowedOrigins" not in outside
     assert tool.hand_reach(18999) == tool.HAND_REACH and "localhost" in tool.HAND_REACH
     assert not any("app.github.dev" in part for part in outside + [tool.HAND_REACH])
 
-    for name, value in CODESPACE.items():
+    for name, value in FORWARDED.items():
         monkeypatch.setenv(name, value)
     origin = "https://sample-machine-0000-18999.app.github.dev"
     command = tool.application_command(18999)
-    assert tool.codespace_origin(18999) == origin
+    assert tool.forwarded_origin(18999) == origin
     assert command == outside + ["--server.corsAllowedOrigins", origin]
     assert command[command.index("--server.address") + 1] == "127.0.0.1"
     assert not any(part.startswith(("--server.enableCORS", "--server.enableXsrfProtection")) for part in command)
     printed = tool.hand_reach(18999)
     assert origin in printed and "private" in printed and "--port 18999" in printed and "refused" not in printed
 
-    for name in CODESPACE:                                            # one variable missing: no origin, the text of localhost
+    for name in FORWARDED:                                            # one variable missing: no origin, the text of localhost
         monkeypatch.delenv(name)
-        assert tool.codespace_origin(18999) is None and tool.application_command(18999) == outside
+        assert tool.forwarded_origin(18999) is None and tool.application_command(18999) == outside
         assert tool.hand_reach(18999) == tool.HAND_REACH
-        monkeypatch.setenv(name, CODESPACE[name])
+        monkeypatch.setenv(name, FORWARDED[name])
     # a name or a domain that is not a host name gives no origin: Streamlit compares the host name of an origin alone,
     # and in these two it would be attacker.example
     for name, value in (("CODESPACE_NAME", "attacker.example/x"), ("GITHUB_CODESPACES_PORT_FORWARDING_DOMAIN", "app.github.dev@attacker.example")):
         monkeypatch.setenv(name, value)
-        assert tool.codespace_origin(18999) is None and tool.application_command(18999) == outside
-        monkeypatch.setenv(name, CODESPACE[name])
+        assert tool.forwarded_origin(18999) is None and tool.application_command(18999) == outside
+        monkeypatch.setenv(name, FORWARDED[name])
 
 
 def test_parametrized_test_is_counted_by_its_cases_in_the_summary(tool, listed, tmp_path):
@@ -873,15 +875,34 @@ def test_screenshot_keeps_the_name_of_its_step_only_when_the_ledger_shows_that_o
     run.screens.create = lambda spec, shot_form=None, shot_done=None: "consent-1"       # a consent whose trigger does not wait
     run.run_part(1, "S6-10", "", "s6_10")
     result = run.state["results"]["S6-10"]
-    assert result["result"] == "ERROR"
-    assert result["message"] == ("RuntimeError: the request on KTRG was GRANTED and the step S6-10_02_clinician_denied_awaiting_trigger "
-                                 "expects DENIED. The screenshot is kept as screens/S6-10_02_clinician_denied_awaiting_trigger_unexpected.png.")
+    assert result["result"] == "FAIL" and "message" not in result     # a wrong answer, not a step that broke off
+    assert result["differences"] == ["the request on KTRG was GRANTED and the step S6-10_02_clinician_denied_awaiting_trigger "
+                                     "expects DENIED. The screenshot is kept as screens/S6-10_02_clinician_denied_awaiting_trigger_unexpected.png."]
     names = os.listdir(tmp_path / "screens")
     assert "S6-10_02_clinician_denied_awaiting_trigger_unexpected.png" in names
     assert "S6-10_02_clinician_denied_awaiting_trigger.png" not in names
     assert "screens/S6-10_02_clinician_denied_awaiting_trigger_unexpected.png" in result["evidence"]
     assert "screens/S6-10_02_clinician_denied_awaiting_trigger.png" not in result["evidence"]
     assert result["observed"]["outcome"] == "GRANTED" and run.screens.clicks[-1] == "request"   # the scenario went no further
+    # no later start makes the scenario again or issues another consent for it
+    again = _continued(tool, listed, tmp_path, rows)
+    again.run_part(1, "S6-10", "", "s6_10")
+    assert again.state["results"]["S6-10"] == result and again.screens.clicks == [] and "replaced" not in again.state
+
+
+def test_a_wrong_answer_that_an_attempt_left_behind_is_the_outcome_and_no_new_consent_hides_it(tool, listed, tmp_path):
+    """S6-10 was stopped right after a request that was answered otherwise than expected: the next start reads that row and
+    fails the scenario; it does not issue a new consent in its place."""
+    rows = []
+    run = _continued(tool, listed, tmp_path, rows)
+    run.screens.create = lambda spec, shot_form=None, shot_done=None: "consent-1"       # a consent whose trigger does not wait
+    run.issue("KTRG")
+    run.screens.request("consent-1", run.did("did:hospital:001"), ["Observation"], "Treatment", "AU")
+    run.screens.clicks.clear()
+    run.run_part(1, "S6-10", "", "s6_10")
+    result = run.state["results"]["S6-10"]
+    assert result["result"] == "FAIL" and "was GRANTED (None)" in result["differences"][0], result
+    assert run.screens.clicks == [] and "replaced" not in run.state and run.state["consents"]["KTRG"] == "consent-1"
 
 
 def test_request_of_an_attempt_that_broke_off_is_not_made_a_second_time(tool, listed, tmp_path):
@@ -1069,13 +1090,23 @@ def test_take_over_by_hand_waits_for_the_row_that_closes_the_transition_not_for_
     run.consent = lambda consent_id: SimpleNamespace(consent_id=consent_id,
                                                      successor_id=record["successor_id"] if consent_id == "c-L" else None)
     run.screens.my_consents = lambda patient, shot=None: run.screens.shot(shot)
-    said, looks = [], []
+    run.screens.row("c-L", "ONCHAIN_MINT", "SUCCESS", actor="Blockchain", token_id=7)
+    run.token = SimpleNamespace(check_valid=lambda number: False)     # the chain shows the old token revoked
+    said, looks, second = [], [], []
     run.say = said.append
+
+    def completed(patient, shot_before=None, shot_after=None):        # the second click, which the application offers for it
+        second.append((patient, shot_before))
+        run.screens.row("c-L", "ONCHAIN_REVOKE", "SUCCESS", actor="Blockchain")
+        run.screens.row("c-L", "CAPACITY_TRANSITION", "SUCCESS", actor="System")
+        run.screens.shot(shot_after)
+    run.screens.take_over = completed
     steps = [lambda: run.screens.row("c-L", "CAPACITY_TRANSITION", "REJECTED", actor="System", reason="PATIENT-SIGNATURE-INVALID"),
              lambda: record.update(successor_id="c-L2"),             # the successor is stored with L: not the end yet
              lambda: run.screens.row("c-L2", "SIGN_CONSENT", "SUCCESS", actor=layan),
              lambda: run.screens.row("c-L", "ONCHAIN_REVOKE", "SUCCESS" if closing == "SUCCESS" else "FAILED", actor="Blockchain"),
-             lambda: run.screens.row("c-L", "CAPACITY_TRANSITION", closing, actor="System")]
+             lambda: run.screens.row("c-L", "CAPACITY_TRANSITION", closing, actor="System",
+                                     **({} if closing == "SUCCESS" else {"reason": "REVOKE-FAILED", "error": "nonce too low"}))]
 
     def wait(what, read, seconds):                                    # the application takes one step between two looks
         for step in steps:
@@ -1087,7 +1118,16 @@ def test_take_over_by_hand_waits_for_the_row_that_closes_the_transition_not_for_
     run.wait = wait
     old, new, mint, revoke, transition = run.take_over("L", "CS-07_01_patient_majority_reached", "CS-07_02_patient_reissued_on_chain")
     assert looks == [False, False, False, False, True]               # the successor alone did not end the wait
-    assert old.successor_id == "c-L2" and transition["result"] == closing and run.state["consents"]["L2"] == "c-L2"
+    assert old.successor_id == "c-L2" and transition["result"] == "SUCCESS" and run.state["consents"]["L2"] == "c-L2"
+    # a transition left at REVOKE-PENDING is completed by one more click without a signature, its row stays, and a remark says so
+    assert second == ([] if closing == "SUCCESS" else [(layan, None)])
+    assert [e["result"] for e in rows if e["action"] == "CAPACITY_TRANSITION"] == (
+        ["REJECTED", "SUCCESS"] if closing == "SUCCESS" else ["REJECTED", "REVOKE-PENDING", "SUCCESS"])
+    notes = run.state["results"]["CS-07"]["notes"]
+    assert any("was refused or failed before it was recorded" in n and "CAPACITY_TRANSITION REJECTED PATIENT-SIGNATURE-INVALID (row e2)" in n
+               for n in notes)                                        # the first click, which was refused, is named as well
+    assert not run.state["observed"].get("CS-07")                     # a click before the signature is no wrong answer
+    assert len([n for n in notes if "the take-over of L was left at REVOKE-PENDING (REVOKE-FAILED: nonce too low)" in n]) == len(second)
     assert run.state["hand_steps"][-1]["party"] == layan and run.state["hand_steps"][-1]["recorded_at"]
     assert any("recorded the end of the transition (its CAPACITY_TRANSITION row SUCCESS, or REVOKE-PENDING" in line
                for line in said)
@@ -1816,6 +1856,16 @@ def test_preflight_refuses_a_refusals_account_that_is_missing_another_unfunded_o
         tool.preflight(run, signer, 1)
     lines, facts = tool.preflight(run, signer, 2)                     # a later stage sends no refused transaction
     assert facts["Refusals account"].startswith(typed.address)
+    # the balances are asked for a whole run at the first start only: a stage 1 that is continued has paid for a part of it
+    poor = {typed.address: need - 1, signer: tool.ESTIMATED_GAS * 10 ** 9 - 1}
+    for folder, held in (("h2", poor), ("h3", dict(poor, **{typed.address: need}))):
+        run = _preflight_run(tool, listed, tmp_path / folder, monkeypatch, owner, refusals=typed, balances=held)
+        run.parties.refusals_address = typed.address
+        with pytest.raises(tool.Stop, match="refused transactions may need|below the estimated cost of the run"):
+            tool.preflight(run, signer, 1)
+        run.state["stages"]["1"] = {"started": "2026-11-17T10:00:00"}
+        lines, facts = tool.preflight(run, signer, 1)
+        assert facts["Refusals account"].startswith(typed.address) and "ETH" in facts["Balance of the signer"]     # still named
     run = _preflight_run(tool, listed, tmp_path / "i", monkeypatch, owner, refusals=typed, balances={typed.address: need})
     run.parties.refusals_address = typed.address
     lines, facts = tool.preflight(run, signer, 1)
@@ -2482,7 +2532,8 @@ def test_mint_done_keeps_the_times_of_the_client_and_names_a_mint_found_on_chain
 
 class _Requests:
     """Stands for the Clinician screen in the request of the run: each request adds the DATA_ACCESS row of the next
-    outcome of `outcomes` to the ledger `rows`."""
+    outcome of `outcomes` to the ledger `rows`: its result, its deny code and the reason text of the verifier contract, or
+    in place of the reason text the fields that its metadata holds."""
 
     def __init__(self, rows, folder, outcomes):
         self.rows, self.folder, self.outcomes, self.clicks = rows, folder, list(outcomes), []
@@ -2497,14 +2548,15 @@ class _Requests:
         reference = {"digest": "0x01", "reference": {"times": _path_times(T0)}}
         if result == "GRANTED":
             reference.update(tx_hash="0x" + f"{len(self.rows):064x}", block_number=20)
-        else:
+        elif not isinstance(reason_text, dict):
             reference["reference"]["reason_text"] = reason_text
         self.rows.append({"event_id": f"e{len(self.rows) + 1}", "consent_id": consent_id, "action": "DATA_ACCESS", "result": result,
                           "actor_did": requester, "scope": list(scope), "purpose": purpose, "timestamp": "2026-11-18T22:07:00",
                           "metadata": {"deny_code": deny_code, "deny_codes": [deny_code] if deny_code else [],
                                        "failed_checks": ["proof"] if deny_code == "PROOF-FAILED" else [],
                                        "modules_released": list(scope) if result == "GRANTED" else [],
-                                       "time_source": "block-timestamp", "proof_reference": reference}})
+                                       "time_source": "block-timestamp", "proof_reference": reference,
+                                       **(reason_text if isinstance(reason_text, dict) else {})}})
 
     def request(self, consent_id, requester, scope, purpose, context, shot_before=None, shot_after=None):
         self.clicks.append("request")
@@ -3364,3 +3416,650 @@ def test_a_scenario_of_refused_verifications_is_rejected_only_when_each_was_mine
     result, differences = tool.compare(listed.by_id["S7-08"], {"outcome": "SENT, ITS RECEIPT NOT READ",
                                                                "reason_text": "tag already seen", "transactions_refused": 0})
     assert result == tool.FAIL and differences
+
+
+# ---- the days of the run: what a missed step, an outage of the node or a tool that stops leaves to the next start ----------
+
+# two refusals that are no answer of the decision rule, as the request path records them (services/request_service.py)
+UNSIGNED = ("DENIED", "IDENTITY-INVALID", {"deny_reasons": {"IDENTITY-INVALID": "the request is not signed"}, "failed_checks": ["VI"],
+                                           "request_signature": {"signature": None, "signer": None, "verified": False}})
+
+
+def _chain_error(detail):
+    return ("DENIED", "PROOF-FAILED", {"proof_reference": {"reference": {"error": "the chain could not be read", "detail": detail}}})
+
+
+NO_NODE = _chain_error("HTTPSConnectionPool(host='node.example', port=443): Read timed out. (read timeout=10)")
+
+
+def _clock(tool, monkeypatch, happens=None):
+    """A clock of the test in place of the time of the tool. `happens` (second -> action) is what comes while it waits."""
+    clock = {"now": 0}
+
+    def sleep(seconds):
+        for _ in range(int(seconds)):
+            clock["now"] += 1
+            (happens or {}).get(clock["now"], lambda: None)()
+    monkeypatch.setattr(tool, "time", SimpleNamespace(time=lambda: clock["now"], sleep=sleep))
+    return clock
+
+
+def _start(tool, listed, folder, rows, stages, **functions):
+    """A start of the tool on the folder of a run whose stages are `stages`, with stand-ins for some of its functions."""
+    run = _continued(tool, listed, folder, rows)
+    run.STAGES = {1: [], 2: [], 3: [], "close": [], **stages}
+    run.prepare_stage = lambda stage, same_day=False: None
+    run.issue_credentials = lambda: None
+    run.did = lambda label: label if str(label).startswith("did:") else f"did:key:z{label}"
+    run.url = "http://127.0.0.1:8501"
+    run.screens.view_guardian = lambda consent_id, guardian=None, shot=None: run.screens.shot(shot)
+    good = {"s6_03": "OUT-OF-SCOPE", "s6_04": "OUT-OF-SCOPE", "s6_05": "PURPOSE-MISMATCH"}
+    for name, code in good.items():
+        setattr(run, name, lambda code=code: run.note(outcome="DENIED", failed_checks=["VP"], state="ACTIVE", deny_code=code))
+    for name, function in functions.items():
+        setattr(run, name, functools.partial(function, run))
+    return run
+
+
+def _faisal_approves(run):
+    """CS-02 as far as the step by hand, which the present code of approve asks for, and the note of the scenario."""
+    run.approve("L", "Faisal", "CS-02_01_guardian_faisal_1of2")
+    run.note(outcome="PENDING", approvals="1/2", state="PENDING_SIGNATURE")
+
+
+BY_HAND = {1: [("CS-02", "", "cs_02"), ("S6-03", "", "s6_03"), ("S6-05", "", "s6_05")]}
+
+
+def test_a_step_by_hand_not_made_in_time_stops_the_start_and_the_next_start_goes_on_at_it(tool, listed, tmp_path, monkeypatch):
+    rows = []
+    first = _start(tool, listed, tmp_path, rows, BY_HAND, cs_02=_faisal_approves)
+    first.state["consents"]["L"] = "c-L"
+    clock = _clock(tool, monkeypatch)
+    with pytest.raises(tool.Stop) as stopped:
+        first.run_stage(1)
+    assert clock["now"] >= tool.HAND_WAIT
+    assert str(stopped.value) == (
+        "The step of Faisal by hand in CS-02 was not recorded as made within 60 minutes (approve the consent L (c-L) as Faisal). Start the tool again "
+        "with the same folder and the same options: it goes on at this step. If the step can never be made, go on without it: "
+        "--stage 1 --only S6-03,S6-05 for the scenarios after it, then --stage 2.")
+    # no scenario after the step was run, the step has no result, and the summary says why
+    assert set(first.state["results"]) == {"CS-02"} and "result" not in first.state["results"]["CS-02"] and first.state["done"] == []
+    with open(tmp_path / "summary" / "summary.json") as f:
+        row = [r for r in json.load(f)["rows"] if r["scenario"] == "CS-02"][0]
+    assert row["result"] == "NOT RUN" and row["remark"].startswith("the step of Faisal by hand in CS-02 was not recorded as made within 60 minutes")
+    # the next start goes on at the step, which is made now, and the remark says that an earlier attempt exists and why
+    again = _start(tool, listed, tmp_path, rows, BY_HAND, cs_02=_faisal_approves)
+    assert again.due_stage() == 1
+    _clock(tool, monkeypatch, {5: lambda: again.screens.row("c-L", "SIGN_CONSENT", "SUCCESS", actor="did:key:zFaisal")})
+    again.run_stage(1)
+    assert {sid: r["result"] for sid, r in again.state["results"].items()} == {"CS-02": "PASS", "S6-03": "PASS", "S6-05": "PASS"}
+    assert again.state["results"]["CS-02"]["notes"][0].startswith(
+        "the scenario was run again after an attempt that broke off (the step of Faisal by hand in CS-02 was not recorded as made within 60 minutes")
+    assert again.due_stage() == 2
+
+
+def test_a_run_goes_on_without_a_step_by_hand_that_can_never_be_made(tool, listed, tmp_path, monkeypatch):
+    """The way that the sentence of the tool names, with the options it has: --stage 1 --only <the rest>, then --stage 2."""
+    run = _start(tool, listed, tmp_path, [], {**BY_HAND, 2: [("S6-04", "", "s6_04")]}, cs_02=_faisal_approves)
+    run.state["consents"]["L"] = "c-L"
+    _clock(tool, monkeypatch)
+    with pytest.raises(tool.Stop):
+        run.run_stage(1)
+    run.run_stage(1, ["S6-03", "S6-05"])
+    assert run.due_stage() == 1                                       # scenarios asked for alone end no stage
+    run.run_stage(2)
+    assert run.due_stage() == 3 and [run.state["results"][sid].get("result") for sid in ("CS-02", "S6-03", "S6-05", "S6-04")] == [
+        None, "PASS", "PASS", "PASS"]
+    said = []
+    tool.end_of_run(run, {"PASS": 3, "FAIL": 0, "ERROR": 0, "NOT RUN": 65}, 68, say=said.append)
+    assert any(line.startswith("Not finished: CS-02 (left at a step that is not finished). ") for line in said)
+
+
+def test_a_step_by_hand_that_the_application_refused_is_no_missed_step(tool, listed, tmp_path, monkeypatch):
+    """An approval that is not signed leaves no row, so a refused one was refused for its credential or for the window. A step
+    that was only refused is the outcome of the scenario. One that was refused and then recorded is FAIL as well, with a
+    remark: the application answered one complete step in two ways. The step stands for the scenarios after it."""
+    refuse = lambda run: run.screens.row("c-L", "SIGN_CONSENT", "REJECTED", actor="did:key:zFaisal", reason="CREDENTIAL-INVALID")
+    rows = []
+    run = _start(tool, listed, tmp_path / "refused", rows, BY_HAND, cs_02=_faisal_approves)
+    run.state["consents"]["L"] = "c-L"
+    _clock(tool, monkeypatch, {5: lambda: refuse(run)})
+    run.run_stage(1)
+    result = run.state["results"]["CS-02"]
+    assert result["result"] == "FAIL" and result["differences"] == [
+        "the application refused the step of Faisal by hand and did not record it as made: SIGN_CONSENT REJECTED CREDENTIAL-INVALID (row e1)"]
+    asked = len(run.state["hand_steps"])
+    run.run_stage(1)                                                  # it is never asked for again
+    assert len(run.state["hand_steps"]) == asked == 1 and run.state["results"]["CS-02"] == result and len(rows) == 1
+    run = _start(tool, listed, tmp_path / "then_made", [], BY_HAND, cs_02=_faisal_approves)
+    run.state["consents"]["L"] = "c-L"
+    _clock(tool, monkeypatch, {5: lambda: refuse(run), 9: lambda: run.screens.row("c-L", "SIGN_CONSENT", "SUCCESS", actor="did:key:zFaisal")})
+    run.run_stage(1)
+    result = run.state["results"]["CS-02"]
+    assert result["result"] == "FAIL" and result["differences"] == [
+        "check failed: the application did not refuse the step of Faisal by hand for a reason that a missing signature does not explain "
+        "(SIGN_CONSENT REJECTED CREDENTIAL-INVALID (row e1))"]
+    assert ("the step of Faisal by hand was refused or failed before it was recorded, and it was made again; those rows stay in the ledger: "
+            "SIGN_CONSENT REJECTED CREDENTIAL-INVALID (row e1)") in result["notes"]
+    assert [run.state["results"][sid]["result"] for sid in ("S6-03", "S6-05")] == ["PASS", "PASS"] and run.due_stage() == 2
+
+
+def test_a_stage_is_due_until_none_of_its_scenarios_is_in_error_and_its_not_run_ones_are_tried_again(tool, listed, tmp_path):
+    def no_page(run):
+        raise RuntimeError("the page did not answer")
+
+    def no_consent(run):
+        raise tool.NotRun("the consent K22 was not created in this run")
+    stages = {1: [("S6-03", "", "s6_03"), ("S6-04", "", "s6_04"), ("S6-05", "", "s6_05")], 2: [("S6-06", "", "s6_05")]}
+    results = lambda run: [run.state["results"][sid].get("result") for sid in ("S6-03", "S6-04", "S6-05")]
+    first = _start(tool, listed, tmp_path, [], stages, s6_03=no_page, s6_04=no_consent)
+    first.run_stage(1)
+    assert results(first) == ["ERROR", "NOT RUN", "PASS"]
+    assert first.due_stage() == 1 and "ended" not in first.state["stages"]["1"]
+    said = []
+    tool.end_of_run(first, {"PASS": 1, "FAIL": 0, "ERROR": 1, "NOT RUN": 66}, 68, say=said.append)
+    assert "Not finished: S6-03 (ERROR). The next start of their stage tries them again. When one cannot be repaired, go on without " \
+           "it, and it stays so: --stage 2 after stage 1, --stage 3 after stage 2, --stage close after stage 3." in said
+    assert any(line.startswith("The run is not closed. Next: stage 1: start the tool again") for line in said)
+    # asked for with --only, a scenario that was not run stays as it is
+    _start(tool, listed, tmp_path, [], stages).run_stage(1, ["S6-04"])
+    again = _start(tool, listed, tmp_path, [], stages, s6_05=no_page)
+    assert results(again) == ["ERROR", "NOT RUN", "PASS"]
+    again.run_stage(1)                                                # both are made now, and what passed is not made again
+    assert results(again) == ["PASS", "PASS", "PASS"] and again.due_stage() == 2
+    assert again.state["results"]["S6-04"]["notes"] == [
+        "the scenario was run again after an attempt that was not run (the consent K22 was not created in this run)"]
+
+
+def test_a_scenario_that_cannot_be_repaired_does_not_keep_the_run_from_its_closing(tool, listed, tmp_path):
+    def no_page(run):
+        raise RuntimeError("the page did not answer")
+    stages = {1: [("S6-03", "", "s6_03")], 2: [("S6-04", "", "s6_04")], 3: [("S6-05", "", "s6_05")]}
+    run = _start(tool, listed, tmp_path, [], stages, s6_03=no_page)
+    run.run_stage(1)
+    run.run_stage(1)
+    assert run.due_stage() == 1                                       # it is tried again as long as nothing else is asked for
+    run.run_stage(2)                                                  # --stage 2
+    assert run.due_stage() == 3
+    run.run_stage(3)
+    assert run.due_stage() == "close" and run.state["results"]["S6-03"]["result"] == "ERROR"
+    run.state["closed"] = True
+    said = []
+    tool.end_of_run(run, {"PASS": 2, "FAIL": 0, "ERROR": 1, "NOT RUN": 65}, 68, say=said.append)
+    assert "Not finished: S6-03 (ERROR). The run is closed, and they stay so." in said and not any("Next:" in line for line in said)
+
+
+def test_scenarios_whose_steps_were_not_made_are_not_run_and_stage_three_waits_for_the_take_over(tool, listed, tmp_path):
+    """Without Mr Faisal's approval CS-04 and CS-03 are not run, a consent without a confirmed mint is not taken over, and
+    stage 3 does not start without the transition of CS-07."""
+    run = _continued(tool, listed, tmp_path, [])
+    run.did = lambda label: f"did:key:z{label}"
+    run.state["consents"].update({"L": "c-L", "KTR": "c-T"})
+    run.consent = lambda consent_id: SimpleNamespace(consent_id=consent_id, patient_did="did:patient:layan", successor_id=None)
+    for stage, sid in ((1, "CS-04"), (1, "CS-03"), (2, "S6-13"), (2, "CS-07")):
+        run.run_part(stage, sid, "", sid.lower().replace("-", "_"))
+    results = run.state["results"]
+    assert {sid: (r["result"], r["message"]) for sid, r in results.items()} == {
+        "CS-04": ("NOT RUN", "Mr Faisal has not approved Layan's consent yet (CS-02)"),
+        "CS-03": ("NOT RUN", "Mr Faisal has not approved Layan's consent yet (CS-02)"),
+        "S6-13": ("NOT RUN", "the consent KTR has no confirmed mint"), "CS-07": ("NOT RUN", "the consent L has no confirmed mint")}
+    with pytest.raises(tool.Stop, match="CS-07, Layan's take-over of her consent, was not made.*--stage 2 first, or with --stage close"):
+        run.prepare_stage(3)
+
+
+@pytest.mark.parametrize("refusal, why", [
+    (UNSIGNED, "the button was clicked before the request was signed"),
+    (NO_NODE, "the node did not answer or answered with an error (HTTPSConnectionPool(host='node.example', port=443): Read timed out")])
+def test_a_request_refused_without_a_decision_is_made_again_and_its_row_and_a_remark_stay(tool, listed, tmp_path, refusal, why):
+    run, rows = _requesting(tool, listed, tmp_path / "once", [refusal, GRANTED])
+    got = run.request("K22", after="S6-01_02_clinician_granted_records")
+    assert (got["outcome"], got["event_id"]) == ("GRANTED", "e2") and [e["result"] for e in rows] == ["DENIED", "GRANTED"]
+    (remark,) = run.state["results"]["S6-01"]["notes"]
+    assert remark.startswith(f"a request on K22 was refused because {why}")
+    assert remark.endswith("which is no answer of the decision rule, and it was made again; the refused record e1 stays in the ledger")
+    # refused so twice, the start stops, and the next one makes the request again: every row stays with the scenario
+    ask = lambda run: run.request("K22", after="S6-01_02_clinician_granted_records")
+    run, rows = _requesting(tool, listed, tmp_path / "twice", [refusal, refusal])
+    run.s6_01 = lambda: ask(run)
+    with pytest.raises(tool.Stop, match="in S6-01 was refused twice without a decision: "):
+        run.run_part(1, "S6-01", "", "s6_01")
+    assert run.screens.clicks == ["request", "request"] and "result" not in run.state["results"]["S6-01"]
+    again = _continued(tool, listed, tmp_path / "twice", rows)
+    again.screens = _Requests(rows, str(tmp_path / "twice" / "screens"), [GRANTED])
+    again.s6_01 = lambda: again.note(event=ask(again)["event_id"])
+    again.run_part(1, "S6-01", "", "s6_01")
+    assert again.screens.clicks == ["request"] and again.state["observed"]["S6-01"]["event"] == "e3"
+    assert again.state["added"]["S6-01"] == ["e1", "e2", "e3"] and [e["result"] for e in rows] == ["DENIED", "DENIED", "GRANTED"]
+    notes = again.state["results"]["S6-01"]["notes"]
+    assert [sum(f"the refused record {row} stays in the ledger" in n for n in notes) for row in ("e1", "e2")] == [1, 1]
+    # after such a refusal a request may still be too old once (decision D19)
+    run, rows = _requesting(tool, listed, tmp_path / "both", [refusal, TOO_OLD, GRANTED])
+    assert ask(run)["outcome"] == "GRANTED" and len(rows) == 3 and len(run.state["results"]["S6-01"]["notes"]) == 2
+
+
+@pytest.mark.parametrize("refusal, after", [
+    # a signature that does not verify, and a credential that is not valid: the request was signed, and the system refused it
+    (("DENIED", "IDENTITY-INVALID", dict(UNSIGNED[2], request_signature={"signature": "0x" + "11" * 65})), "S6-01_02_clinician_granted_records"),
+    (("DENIED", "IDENTITY-INVALID", dict(UNSIGNED[2], deny_reasons={"IDENTITY-INVALID": "EXPIRED"})), "S6-01_02_clinician_granted_records"),
+    (("DENIED", "IDENTITY-INVALID", dict(UNSIGNED[2], deny_codes=["IDENTITY-INVALID", "OUT-OF-SCOPE"])), "S6-01_02_clinician_granted_records"),
+    # a revert of a contract, and an error that is not the node's: the row does not name an outage
+    (_chain_error("{'code': -32000, 'message': 'execution reverted: root is not known'}"), "S6-01_02_clinician_granted_records"),
+    (_chain_error("the trees built from the events of the contract do not give its roots"), "S6-01_02_clinician_granted_records"),
+    # the code -32000 alone names no outage: a node gives it for a call that the contract failed as well
+    (_chain_error("{'code': -32000, 'message': 'out of gas'}"), "S6-01_02_clinician_granted_records"),
+    (_chain_error("{'code': -32000, 'message': 'invalid opcode: INVALID'}"), "S6-01_02_clinician_granted_records"),
+    (_chain_error("{'code': -32000, 'message': 'gas required exceeds allowance (600000)'}"), "S6-01_02_clinician_granted_records"),
+    (_chain_error("{'code': -32000, 'message': 'insufficient funds for gas * price + value'}"), "S6-01_02_clinician_granted_records"),
+    # a step that expects a refusal keeps the one it got
+    (UNSIGNED, "S6-03_01_clinician_denied_out_of_scope"), (NO_NODE, "S6-03_01_clinician_denied_out_of_scope")])
+def test_any_other_refusal_is_the_outcome_and_no_later_start_makes_the_request_again(tool, listed, tmp_path, refusal, after):
+    run, rows = _requesting(tool, listed, tmp_path, [refusal, GRANTED])
+    if "_granted" not in after:
+        assert run.request("K22", after=after)["outcome"] == "DENIED"
+        assert run.screens.clicks == ["request"] and not run.state["results"]["S6-01"].get("notes")
+        return
+    run.s6_01 = lambda: run.request("K22", after=after)
+    for _ in range(2):                                                # this start, and one after it
+        run.run_part(1, "S6-01", "", "s6_01")
+        result = run.state["results"]["S6-01"]
+        assert result["result"] == "FAIL" and result["differences"][0].startswith("the request on K22 was DENIED")
+        assert run.screens.clicks == ["request"] and len(rows) == 1 and not result.get("notes")
+
+
+def test_a_party_who_clicked_before_signing_is_told_so_and_asked_for_the_request_again(tool, listed, tmp_path, monkeypatch):
+    run, rows = _requesting(tool, listed, tmp_path, [UNSIGNED, GRANTED])
+    monkeypatch.setattr(run, "did", lambda label: f"did:key:z{label}")
+    monkeypatch.setattr(run.parties, "by_hand", lambda label: label == "Mitchell")
+    told = []
+
+    def hand_step(label, lines, done, shots=()):
+        told.append(lines)
+        run.screens.add("c-2", "did:key:zMitchell", ["Observation"], "Treatment")
+        return done()
+    run.hand_step = hand_step
+    run.request("L", requester="Mitchell", after="CS-05_02_clinician_granted")
+    # the first instruction says it as well: CS-06 and CS-11 expect a refusal, and no second asking follows an early click there
+    assert any("'Request Data Access', only after the screen has taken the signature" in line for line in told[0])
+    assert told[1][0].startswith("make the same request once more: Observation for Treatment on the consent L")
+    assert told[1][1] == ("It was refused because the button was clicked before the request was signed. Prepare it again and sign it, and "
+                          "click 'Request Data Access' only after the screen has taken the signature.")
+
+
+def test_a_request_made_late_is_not_run_when_a_later_step_has_ended_its_consent(tool, listed, tmp_path):
+    """A scenario that broke off is tried again at a later start, when a later scenario may have revoked its consent: the
+    refusal of such a request would say nothing of the scenario, so no request is made."""
+    run, rows = _requesting(tool, listed, tmp_path, [GRANTED])
+    run.record = lambda consent_id: {"consent_id": consent_id, "revoked": True}
+    run.s6_01 = lambda: run.request("K22", after="S6-01_02_clinician_granted_records")
+    run.run_part(1, "S6-01", "", "s6_01")
+    assert rows == [] and run.state["results"]["S6-01"]["result"] == "NOT RUN"
+    assert run.state["results"]["S6-01"]["message"] == "the consent K22 was revoked by a later step before this request could be made"
+    run.screens.outcomes = [("DENIED", "REVOKED", None)]              # S6-19 asks on the revoked consent
+    assert run.request("K22", after="S6-19_02_clinician_denied_revoked", revoked=True)["deny_code"] == "REVOKED"
+
+
+def test_a_mint_that_was_under_way_when_the_tool_stopped_is_submitted_again_by_the_next_start(tool, listed, tmp_path, monkeypatch):
+    """The threshold was met and the mint submitted (MINT_SBT), and the tool stopped, and the application with it, before the
+    receipt: the ledger never gets an ONCHAIN_MINT row. The anchoring is submitted again once, after MINT_WAIT seconds."""
+    rows = []
+    run = _continued(tool, listed, tmp_path, rows)
+    run.current, run.state["consents"]["K22"], asked = "S5-01", "c-1", []
+    run.screens.row("c-1", "MINT_SBT", "SUCCESS", actor="Blockchain")
+
+    def anchor_again(consent_id):
+        asked.append((consent_id, clock["now"]))
+        run.screens.row(consent_id, "ONCHAIN_LOOKUP", "NOT_FOUND", before="resubmission")
+        run.screens.row(consent_id, "ONCHAIN_MINT", "SUCCESS", actor="Blockchain", token_id=3, tx="0x" + "cd" * 32, block=7)
+    run.screens.anchor_again = anchor_again
+    clock = _clock(tool, monkeypatch)
+    assert run.anchored("K22")["metadata"]["token_id"] == 3
+    assert [consent_id for consent_id, _ in asked] == ["c-1"] and tool.MINT_WAIT <= asked[0][1] < 600
+    (note,) = run.state["results"]["S5-01"]["notes"]
+    assert note.startswith("the ledger held no ONCHAIN_MINT row of K22 300 seconds after the tool began to wait for its mint")
+    # a mint whose row comes in time is not submitted again, and a consent that never met its threshold is not either
+    slow = _continued(tool, listed, tmp_path / "slow", [])
+    slow.current, slow.state["consents"]["K22"], slow.screens.anchor_again = "S5-01", "c-1", lambda consent_id: pytest.fail("asked again")
+    slow.screens.row("c-1", "MINT_SBT", "SUCCESS", actor="Blockchain")
+    _clock(tool, monkeypatch, {250: lambda: slow.screens.row("c-1", "ONCHAIN_MINT", "SUCCESS", actor="Blockchain", token_id=3)})
+    assert slow.anchored("K22")["metadata"]["token_id"] == 3 and not slow.state["results"].get("S5-01", {}).get("notes")
+    slow.state["consents"]["K23"] = "c-2"
+    with pytest.raises(RuntimeError, match="waited 600 seconds for the mint of K23"):
+        slow.anchored("K23")
+
+
+def test_a_revoke_that_the_node_refuses_again_breaks_the_take_over_off_and_the_next_start_completes_it(tool, listed, tmp_path):
+    """The second click of a take-over left at REVOKE-PENDING can meet the node's error again: the scenario is then ERROR, not
+    FAIL, and the next start makes the click again."""
+    rows = []
+
+    def pending(run, reason="REVOKE-FAILED", error="{'code': -32000, 'message': 'nonce too low'}"):
+        run.screens.row("c-T", "CAPACITY_TRANSITION", "REVOKE-PENDING", actor="System", reason=reason, error=error)
+
+    def start(second):
+        run = _continued(tool, listed, tmp_path, rows)
+        run.state["consents"]["KTR"], run.current, clicks = "c-T", "S6-13", []
+        run.consent = lambda consent_id: SimpleNamespace(consent_id=consent_id, successor_id="c-T2" if consent_id == "c-T" else None)
+        run.screens.take_over = lambda patient, before, after: clicks.append(patient) or second(run)
+        run.token = SimpleNamespace(check_valid=lambda number: False)
+        return run, clicks
+    run, clicks = start(pending)
+    run.screens.row("c-T", "ONCHAIN_MINT", "SUCCESS", actor="Blockchain", token_id=7)
+    pending(run)                                                      # the first click was made: the re-issue is minted
+    with pytest.raises(RuntimeError, match="the revoke of the old token of KTR is still outstanding: .*nonce too low") as broke:
+        run.take_over("KTR", None, "S6-13_01_patient_took_over")
+    assert len(clicks) == 1 and not isinstance(broke.value, tool.WrongAnswer)
+    (note,) = run.state["results"]["S6-13"]["notes"]                  # the remark says what the click did, not what was hoped for
+    assert "did not complete it ({'code': -32000, 'message': 'nonce too low'})" in note and "it was completed by" not in note
+    run, clicks = start(lambda run: run.screens.row("c-T", "CAPACITY_TRANSITION", "SUCCESS", actor="System"))
+    transition = run.take_over("KTR", None, "S6-13_01_patient_took_over")[-1]
+    assert len(clicks) == 1 and transition["result"] == "SUCCESS"
+    assert [e["result"] for e in rows][1:] == ["REVOKE-PENDING", "REVOKE-PENDING", "SUCCESS"]      # no row is lost
+    assert run.take_over("KTR", None, "S6-13_01_patient_took_over") and len(clicks) == 1            # a completed one is not clicked again
+    assert not run.state["observed"].get("S6-13")                     # nothing but the node left it open
+
+
+DAY_ONE = {1: [("S6-03", "", "s6_03"), ("CS-01", "", "cs_01"), ("CS-02", "", "cs_02")]}
+
+
+@pytest.mark.parametrize("created", [False, True])
+def test_stage_one_stops_when_the_day_before_the_majority_is_over(tool, listed, tmp_path, created):
+    """From midnight on Layan is eighteen and her consent waits for its transition: whether it was created before midnight
+    or not, the parts of stage 1 that need it cannot give their expected answer any more, and none of them is made."""
+    made = []
+
+    def start(folder, now):
+        run = _start(tool, listed, folder, [], DAY_ONE, cs_01=lambda run: made.append("CS-01"), cs_02=lambda run: made.append("CS-02"))
+        run.state["credentials"] = {"birth_date_of_layan_and_the_transition_patient": "2008-11-18"}
+        run.trusted = lambda: {"time": now["time"]}
+        if created:
+            run.state["consents"]["L"] = "c-L"
+            run.state["done"].append("CS-01:")
+            run.state["results"]["CS-01"] = {"result": "PASS"}
+        return run
+    lost = "CS-02" if created else "CS-01, CS-02"
+    after = {"time": datetime(2026, 11, 18, 0, 10, 0)}
+    run = start(tmp_path / "after", after)
+    with pytest.raises(tool.Stop) as stopped:
+        run.run_stage(1)
+    assert str(stopped.value).startswith(f"{lost} had to be made before 2026-11-18 00:00 (time zone of this machine), and the time of the "
+                                         "chain has passed it")
+    assert "they need a new deployment and a new folder" in str(stopped.value)
+    assert str(stopped.value).endswith("To go on without them, start with --stage 1 --only S6-03 for the other scenarios of stage 1, then "
+                                       "start with --stage 2.")
+    assert made == [] and "S6-03" not in run.state["results"]
+    run.run_stage(1, ["S6-03"])                                       # the way that the sentence names
+    assert run.state["results"]["S6-03"]["result"] == "PASS" and made == []
+    # a start that was made before midnight and passes it stops before the first of these parts
+    now = {"time": datetime(2026, 11, 17, 23, 50, 0)}
+    run = start(tmp_path / "across", now)
+    run.s6_03 = lambda: now.update(after)
+    with pytest.raises(tool.Stop, match=f"^{lost} had to be made before 2026-11-18 00:00"):
+        run.run_stage(1)
+    assert made == [] and "S6-03:" in run.state["done"]
+    # on the day before, nothing stops
+    start(tmp_path / "before", {"time": datetime(2026, 11, 17, 23, 50, 0)}).run_stage(1)
+    assert made == (["CS-02"] if created else ["CS-01", "CS-02"])
+    assert {f"{sid}:{part}" for sid, part, _ in tool.Run.STAGES[1]} >= set(tool.Run.DAY_BEFORE)
+
+
+def test_state_of_the_run_is_whole_when_the_tool_stops_while_it_writes_it(tool, listed, tmp_path):
+    run = _run(tool, listed, tmp_path)
+    run.state["consents"]["K22"] = "c-1"
+    run.save()
+    kept = open(tmp_path / "run_state.json", encoding="utf-8").read()
+
+    class Stopped:
+        def __str__(self):
+            raise KeyboardInterrupt
+    run.state["consents"]["K23"] = "c-2"
+    run.state["kept"]["half"] = Stopped()                             # the tool is stopped in the middle of the file
+    with pytest.raises(KeyboardInterrupt):
+        run.save()
+    assert open(tmp_path / "run_state.json", encoding="utf-8").read() == kept
+    assert _run(tool, listed, tmp_path).state["consents"] == {"K22": "c-1"}
+    run.state["kept"].pop("half")
+    run.save()
+    assert _run(tool, listed, tmp_path).state["consents"] == {"K22": "c-1", "K23": "c-2"}
+    assert not [name for name in os.listdir(tmp_path) if name.endswith(".tmp")]
+
+
+def test_exported_ledger_numbers_its_rows_from_zero_in_the_csv_file_only(tool, listed, tmp_path):
+    rows = []
+    run = _continued(tool, listed, tmp_path, rows)
+    for action in ("CREATE_CONSENT", "SIGN_CONSENT", "SIGN_CONSENT"):
+        run.screens.row("c-1", action, "SUCCESS")
+    run.state["added"]["S5-01"] = ["e2"]
+    run.export_ledger()
+    with open(tmp_path / "ledger" / "audit_ledger.csv", encoding="utf-8", newline="") as f:
+        table = list(csv.DictReader(f))
+    assert list(table[0])[:2] == ["row", "timestamp"]
+    assert [(r["row"], r["event_id"]) for r in table] == [("0", "e1"), ("1", "e2"), ("2", "e3")]
+    with open(tmp_path / "ledger" / "audit_ledger.json", encoding="utf-8") as f:
+        exported = json.load(f)
+    assert [r["event_id"] for r in table] == [e["event_id"] for e in exported] and not any("row" in e for e in exported)
+    with open(tmp_path / "ledger" / "by_scenario" / "S5-01.json", encoding="utf-8") as f:
+        assert "row" not in json.load(f)[0]
+
+
+# ---- what is no wrong answer, and what is one ------------------------------------------------------------------------------
+
+def _layan_takes_over(tool, listed, folder, rows, second=None):
+    """A start of CS-07 on the folder of a run in which Layan (consent L, token 7) takes her consent over by hand: the
+    record of L gets its successor when `record` does, and `second` stands for the second click of the application."""
+    run, record = _continued(tool, listed, folder, rows), {"successor_id": None}
+    run.current, run.url, run.state["consents"]["L"] = "CS-07", "http://127.0.0.1:8501", "c-L"
+    if not rows:
+        run.screens.row("c-L", "ONCHAIN_MINT", "SUCCESS", actor="Blockchain", token_id=7)
+    run.consent = lambda consent_id: SimpleNamespace(consent_id=consent_id,
+                                                     successor_id=record["successor_id"] if consent_id == "c-L" else None)
+    run.screens.my_consents = lambda patient, shot=None: run.screens.shot(shot)
+    run.screens.take_over = lambda patient, before, after: (second or _closes)(run)
+    run.token = SimpleNamespace(check_valid=lambda number: False, consent_count=lambda: 1)
+    return run, record
+
+
+def _closes(run, result="SUCCESS", **metadata):
+    run.screens.row("c-L", "CAPACITY_TRANSITION", result, actor="System", **metadata)
+
+
+@pytest.mark.parametrize("reason, explained", [("PATIENT-SIGNATURE-INVALID", True), ("SUCCESSOR-MISMATCH", False),
+                                                ("COMMITMENT-NOT-CURRENT", False)])
+def test_a_take_over_by_hand_refused_for_another_reason_than_its_signature_is_a_wrong_answer(tool, listed, tmp_path, monkeypatch,
+                                                                                            reason, explained):
+    run, record = _layan_takes_over(tool, listed, tmp_path, [])
+    _clock(tool, monkeypatch, {5: lambda: _closes(run, "REJECTED", reason=reason), 9: lambda: (record.update(successor_id="c-L2"), _closes(run))})
+    assert run.take_over("L", None, "CS-07_02_patient_reissued_on_chain")[-1]["result"] == "SUCCESS"       # the step stands
+    checks = run.state["observed"].get("CS-07", {}).get("checks", {})
+    assert checks == ({} if explained else {"the application did not refuse the step of did:patient:fe621c76-a591-b7be-5668-b77f00240d82 by "
+                                            "hand for a reason that a missing signature does not explain (CAPACITY_TRANSITION REJECTED "
+                                            f"{reason} (row e2))": False})
+    assert any(f"CAPACITY_TRANSITION REJECTED {reason} (row e2)" in n for n in run.state["results"]["CS-07"]["notes"])
+
+
+def test_a_step_by_hand_that_an_error_of_the_node_stopped_is_named_with_its_row(tool, listed, tmp_path, monkeypatch):
+    """Layan signed and the mint of the re-issue met an error of the node. The tool does not say that the step was not made: the
+    sentence of the stop and the remark name the row, also beside the row of an early click."""
+    stopped = lambda run: _closes(run, "FAILED", reason="MINT-FAILED", error="HTTPSConnectionPool: Read timed out.")
+    row = "CAPACITY_TRANSITION FAILED MINT-FAILED (row e2, an error of the node)"
+    run, record = _layan_takes_over(tool, listed, tmp_path / "hour", [])
+    _clock(tool, monkeypatch, {5: lambda: stopped(run)})
+    with pytest.raises(tool.Stop) as over:
+        run.take_over("L", None, "CS-07_02_patient_reissued_on_chain")
+    assert "was not recorded as made within 60 minutes" in str(over.value)
+    assert str(over.value).endswith(f"; it was tried, and the ledger holds {row}") and "was not made" not in str(over.value)
+    run, record = _layan_takes_over(tool, listed, tmp_path / "again", [])
+    _clock(tool, monkeypatch, {5: lambda: stopped(run), 7: lambda: _closes(run, "REJECTED", reason="PATIENT-SIGNATURE-INVALID"),
+                               9: lambda: (record.update(successor_id="c-L2"), _closes(run))})
+    run.take_over("L", None, "CS-07_02_patient_reissued_on_chain")
+    notes = run.state["results"]["CS-07"]["notes"]
+    assert any(f"those rows stay in the ledger: {row}, CAPACITY_TRANSITION REJECTED PATIENT-SIGNATURE-INVALID (row e3)" in n for n in notes)
+    assert not run.state["observed"].get("CS-07")                     # neither is a wrong answer
+
+
+OPEN = "nothing but an error of the node or the end of the tool left the take-over of L open"
+
+
+@pytest.mark.parametrize("reason, error, by_node", [
+    ("REVOKE-FAILED", "Read timed out.", True), ("SHRED-FAILED", "the vault does not answer", False),
+    ("REVOKE-FAILED", "the revoke transaction failed", False), ("REVOKE-FAILED", "execution reverted: not the owner", False)])
+def test_a_take_over_left_open_by_a_fault_of_the_system_is_completed_and_fails(tool, listed, tmp_path, reason, error, by_node):
+    """The second click serves the scenarios after CS-07 whatever left the transition open. CS-07 itself passes only when
+    that was an error of the node, and an earlier row of another cause is not hidden by a later one."""
+    for later in (False, True):
+        run, record = _layan_takes_over(tool, listed, tmp_path / str(later), [])
+        record.update(successor_id="c-L2")
+        _closes(run, "REVOKE-PENDING", reason=reason, error=error)
+        if later:
+            _closes(run, "REVOKE-PENDING", reason="REVOKE-FAILED", error="Read timed out.")
+        assert run.take_over("L", None, "CS-07_02_patient_reissued_on_chain")[-1]["result"] == "SUCCESS"
+        assert run.state["consents"]["L2"] == "c-L2"                  # the scenarios after it have their consent
+        assert run.state["observed"].get("CS-07", {}).get("checks", {}) == ({} if by_node else {OPEN: False})
+        (note,) = run.state["results"]["CS-07"]["notes"]
+        assert "was left at REVOKE-PENDING (" in note and "it was completed by the second click" in note
+
+
+def test_a_take_over_without_a_row_is_an_interruption_only_when_the_tool_was_stopped(tool, listed, tmp_path):
+    """The re-issue is stored and no CAPACITY_TRANSITION row exists. When the tool was stopped while the part ran, that is the
+    cause; else the application left the row out by itself. The remark names no REVOKE-PENDING, which no row says."""
+    def start(folder, state=None):
+        rows = []
+        run, record = _layan_takes_over(tool, listed, folder, rows)
+        run.state.update(state or {})
+        record.update(successor_id="c-L2")
+        run.cs_07 = lambda: run.take_over("L", None, "CS-07_02_patient_reissued_on_chain")
+        run.run_part(2, "CS-07", "", "cs_07")
+        return run.state["observed"].get("CS-07", {}).get("checks", {}), run.state["results"]["CS-07"]["notes"]
+    checks, notes = start(tmp_path / "stopped", {"running": {"part": "CS-07:", "rows": 1}})
+    assert checks == {} and notes[0] == "the scenario was run again after an attempt that broke off (the tool was stopped while it ran)"
+    assert notes[1] == ("the re-issue of L was stored and the ledger held no CAPACITY_TRANSITION row of the call that made it; it was completed "
+                        "by the second click that the Patient screen offers for it; what was recorded before stays in the ledger")
+    checks, notes = start(tmp_path / "alone")
+    assert checks == {OPEN: False} and len(notes) == 1 and "REVOKE-PENDING" not in notes[0]
+
+
+@pytest.mark.parametrize("shown_at, clicked_at", [(40, 40), (None, 300)])
+def test_the_second_click_waits_for_a_revoke_that_may_still_be_with_the_node(tool, listed, tmp_path, monkeypatch, shown_at, clicked_at):
+    """The receipt of the first revoke did not come. A second one sent at once would be mined after it and revert: the click is
+    made once the chain shows the token revoked, or after MINT_WAIT seconds."""
+    clicks = []
+    run, record = _layan_takes_over(tool, listed, tmp_path, [], second=lambda run: clicks.append(clock["now"]) or _closes(run))
+    record.update(successor_id="c-L2")
+    _closes(run, "REVOKE-PENDING", reason="REVOKE-FAILED", error="Transaction HexBytes('0xaa') is not in the chain after 240 seconds")
+    clock = _clock(tool, monkeypatch)
+    run.token.check_valid = lambda number: number == 7 and (shown_at is None or clock["now"] < shown_at)
+    assert run.take_over("L", None, "CS-07_02_patient_reissued_on_chain")[-1]["result"] == "SUCCESS" and clicks == [clicked_at]
+
+
+def test_a_take_over_minted_twice_names_the_token_without_a_row_and_is_not_one_mint(tool, listed, tmp_path, monkeypatch):
+    """The mint of the first take-over was mined and its receipt was lost (MINT-FAILED), and the re-issue was minted again: the
+    chain holds a token that no row names. The remark says so, and "one mint" of CS-07 is not true. Its steps stand."""
+    from services import state_service
+    monkeypatch.setattr(state_service, "lifecycle_state", lambda consent, now: "ACTIVE")
+    for on_chain, expected in ((9, "PASS"), (10, "FAIL")):
+        case = _CaseStudy(listed.by_id["CS-07"]["expected_check"]["successor_guardians"][0])
+        run = case.start(tool, listed, tmp_path / expected)
+        for number in range(1, 9):                                    # the tokens before the take-over, L is 7
+            if number != 7:
+                run.screens.row(f"c-{number}", "ONCHAIN_MINT", "SUCCESS", actor="Blockchain", token_id=number)
+        run.screens.row("c-L", "CAPACITY_TRANSITION", "FAILED", actor="System", reason="MINT-FAILED", error="Read timed out.")
+        run.token.consent_count = lambda: on_chain
+        run.run_part(2, "CS-07", "", "cs_07")
+        result = run.state["results"]["CS-07"]
+        assert result["result"] == expected, result
+        assert result["differences"] == ([] if expected == "PASS" else ["check failed: one mint and one revocation on chain"])
+        assert run.state["consents"]["L2"] == "c-L2" and run.stage_done(2) is False and "CS-07:" in run.state["done"]
+    run, record = _layan_takes_over(tool, listed, tmp_path / "remark", [])
+    _closes(run, "FAILED", reason="MINT-FAILED", error="Read timed out.")
+    record.update(successor_id="c-L2")
+    run.screens.row("c-L2", "ONCHAIN_MINT", "SUCCESS", actor="Blockchain", token_id="SBT-9")
+    _closes(run)
+    run.token.consent_count = lambda: 9
+    run.take_over("L", None, "CS-07_02_patient_reissued_on_chain")
+    note = [n for n in run.state["results"]["CS-07"]["notes"] if n.startswith("the chain holds token 1, token 2")][0]
+    assert "token 7" not in note and "token 9" not in note and "That token stays valid on chain without a record" in note
+
+
+@pytest.mark.parametrize("meanwhile, says", [(("DENIED", "OUT-OF-SCOPE", None), "FAIL"),
+                                             (("DENIED", "PROOF-FAILED", "proof is not valid"), "FAIL"), (UNSIGNED, "stop")])
+def test_a_request_clicked_again_while_the_tool_draws_its_picture_is_judged_too(tool, listed, tmp_path, monkeypatch, meanwhile, says):
+    """Dr Mitchell clicked before she signed (e1), and clicked again while the tool took the picture (e2). The tool reads e2 and
+    does not wait for a third request, which would be granted."""
+    run, rows = _requesting(tool, listed, tmp_path, [UNSIGNED, meanwhile, GRANTED])
+    monkeypatch.setattr(run, "did", lambda label: f"did:key:z{label}")
+    monkeypatch.setattr(run.parties, "by_hand", lambda label: label == "Mitchell")
+    ask = lambda: run.screens.add("c-2", "did:key:zMitchell", ["Observation"], "Treatment")
+    run.screens.view_clinician = lambda *a: run.screens.shot(a[-1]) or (ask() if len(rows) == 1 else None)
+
+    def hand_step(label, lines, done, shots=()):
+        if not done():
+            ask()
+        return done()
+    run.hand_step = hand_step
+    run.cs_05 = lambda: run.request("L", requester="Mitchell", after="CS-05_02_clinician_granted_two_modules")
+    if says == "stop":
+        with pytest.raises(tool.Stop, match="in CS-05 was refused twice without a decision"):
+            run.run_part(1, "CS-05", "", "cs_05")
+        assert [sum(f"record {row} stays" in n for n in run.state["results"]["CS-05"]["notes"]) for row in ("e1",)] == [1]
+    else:
+        run.run_part(1, "CS-05", "", "cs_05")
+        result = run.state["results"]["CS-05"]
+        assert result["result"] == "FAIL" and result["differences"][0].startswith("the request on L was DENIED")
+        assert run.state["observed"]["CS-05"]["deny_code"] == meanwhile[1]
+    assert [e["event_id"] for e in rows] == ["e1", "e2"]
+
+
+@pytest.mark.parametrize("refused, says", [(True, "FAIL"), (False, "ERROR")])
+def test_a_refusal_in_the_ledger_is_no_unread_time_of_the_chain(tool, listed, tmp_path, refused, says):
+    """The Patient and Guardian screens read the time again after each click: "could not be read" can stand on the page beside a
+    refusal that the application recorded. The refusal is then its answer, and no later start asks again."""
+    rows = []
+    run = _continued(tool, listed, tmp_path, rows)
+    run.screens.row("c-0", "REVOKE_CONSENT", "DENIED", reason="GUARDIAN-AFTER-MAJORITY")       # of an earlier part
+    run.state["consents"]["KGR"] = "c-G"
+    run.record = lambda consent_id: {"consent_id": consent_id, "revoked": False}
+    run.screens.text = lambda: "The time of the chain could not be read (Read timed out.)."
+    run.screens.guardian_revoke = lambda consent_id, guardian, shot: refused and run.screens.row(
+        consent_id, "REVOKE_CONSENT", "DENIED", actor=guardian, reason="NOT-A-PARTY")
+    run.run_part(1, "S6-02", "the guardian's revocation", "s6_02_revoke")
+    assert run.state["results"]["S6-02"]["result"] == says
+    assert ("S6-02:the guardian's revocation" in run.state["done"]) is refused
+
+
+def test_without_the_revocation_the_notices_of_its_withdrawal_are_not_run(tool, listed, tmp_path):
+    """CS-10 and S6-23 read the notices of a revocation. When it was not made they are NOT RUN, not an ERROR at every start,
+    and the closing can follow."""
+    run = _continued(tool, listed, tmp_path, [])
+    run.state["consents"].update({"L": "c-L", "L2": "c-L2", "K22": "c-1"})
+    run.record = lambda consent_id: {"consent_id": consent_id, "revoked": False}
+    for stage, sid, key in ((3, "CS-10", "L2"), (1, "S6-23", "K22")):
+        run.run_part(stage, sid, "", sid.lower().replace("-", "_"))
+        assert run.state["results"][sid]["result"] == "NOT RUN"
+        assert run.state["results"][sid]["message"] == f"the consent {key} is not revoked: the step that revokes it was not made"
+
+
+@pytest.mark.parametrize("refused", [True, False])
+def test_the_mint_scenario_does_not_hide_a_refused_approval_of_its_consent(tool, listed, tmp_path, monkeypatch, refused):
+    """The second approval of K22 is a step of S5-01 that S5-12 submits. When the application refused it there, S5-01 makes it
+    again so that K22 is issued for the rest of the run, and is FAIL: its own step had two answers."""
+    from services import access_service, state_service
+    monkeypatch.setattr(state_service, "lifecycle_state", lambda consent, now: "ACTIVE")
+    monkeypatch.setattr(access_service, "guardian_approvals", lambda consent: ["A", "B"])
+    run = _continued(tool, listed, tmp_path, [])
+    run.state["consents"]["K22"] = "c-1"
+    if refused:
+        run.screens.row("c-1", "SIGN_CONSENT", "REJECTED", actor="did:parent:B", reason="CREDENTIAL_REVOKED")
+    address, commitment = "0x" + "11" * 20, "0x" + "22" * 32
+    run.approve = lambda key, guardian, shot=None: None
+    run.anchored = lambda key, shot=None: {"tx_hash": "0xaa", "result": "SUCCESS"}
+    run.consent = lambda consent_id: SimpleNamespace(token_id="SBT-1", token_address=address, commitment=commitment, threshold=2)
+    run.token_of = lambda key: 1
+    data = bytes(16) + bytes.fromhex("11" * 20) + bytes.fromhex("22" * 32)
+    run.w3 = SimpleNamespace(eth=SimpleNamespace(get_transaction=lambda tx: {"input": data}))
+    functions = SimpleNamespace(consents=lambda token: None, checkValid=lambda token: None)
+    run.token = SimpleNamespace(consent_of=lambda token: {"commitment": int(commitment, 16)}, contract=SimpleNamespace(functions=functions))
+    run.read = lambda what, call, token=None: True
+    run.trusted = lambda: {"time": datetime.now()}
+    run.current = "S5-01"
+    run.s5_01_mint()
+    failed = [name for name, ok in run.state["observed"]["S5-01"]["checks"].items() if ok is not True]
+    assert run.state["observed"]["S5-01"]["outcome"] == "ISSUED" and failed == (["no approval of K22 was refused"] if refused else [])

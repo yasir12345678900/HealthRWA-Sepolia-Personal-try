@@ -330,9 +330,15 @@ def _take_over(_c, _patient, _t, _successor=None, _signature=None):
         _new.token_id = f"SBT-LOCAL-{_new.consent_id[:8]}"
         return _new.token_id
 
+    _again = bool(getattr(_c, "successor_id", None))          # a click that completes a transition left at REVOKE-PENDING
+
     def _revoke_old(_old):
         _how = _onchain_revoke(_old)
-        return {"token_id": _old.token_id, "status": 1} if _how == revocation_service.NO_CHAIN else _how(_old)
+        if _how == revocation_service.NO_CHAIN:
+            return {"token_id": _old.token_id, "status": 1}
+        # before a retry the chain is read (decision D13): a revoke that was mined and whose receipt was lost is not sent again
+        _found = bc.revocation_on_chain(_old) if _again else None
+        return {**_found, "token_id": _old.token_id, "status": 1} if _found and _found["revoked"] else _how(_old)
 
     # The signature is always passed, so the service never signs in the patient's place: a missing one is refused.
     # Decision D15: the re-issued consent is sealed from the source record as a new snapshot, and the copy of the old

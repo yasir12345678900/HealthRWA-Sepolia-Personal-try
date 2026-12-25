@@ -35,6 +35,7 @@ from types import SimpleNamespace
 import pytest
 
 import test_final_run_chapter5 as chapter5
+from test_final_run_chapter5 import base, chain, gate, rehearsal      # the fixtures of its run, which needs no circuit
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 TEST_KEY_LABEL = "halah final run whole rehearsal owner"      # the owner key is derived from this label (not a secret)
@@ -324,3 +325,105 @@ def test_rehearsal_of_the_whole_run_on_the_in_memory_chain(whole):
     assert f"Build at the first start: {tool.build_words(build)} (the files and their checksums" in text
     assert "with changes in the working tree" not in text
     assert "The files of the build were the same at every start and at the closing." in text
+
+
+def _at_majority(rehearsal, monkeypatch):
+    """The run at S6-13: the consent KTR is issued and its patient has come of age."""
+    from database import audit_db, consent_db
+    from services import data_vault, key_store
+    from streamlit.testing.v1 import AppTest
+    r, run, w3 = rehearsal, rehearsal.run, rehearsal.chain.w3
+    for name in ("HALAH_VAULT_PATH", "HALAH_KEYSTORE_PATH"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setattr(data_vault, "_default", None)
+    monkeypatch.setattr(key_store, "_default", None)
+    monkeypatch.setattr(consent_db, "CONSENTS", {})
+    monkeypatch.setattr(audit_db, "AUDIT", [])
+    run.screens = _WholeRunScreens(AppTest, str(rehearsal.out / "screens"), run.sign_for, run.screens.gate)
+    run.state["stages"]["1"], run.current = {"started": "rehearsal"}, "S6-11"
+    run.issue_credentials()
+    run.issue("KTR")
+    majority = [t["due"] for t in run.record(run.cid("KTR"))["transitions"]][0]
+    seconds = int((r.tool.datetime.fromisoformat(majority) - run.trusted()["time"]).total_seconds()) + 300
+    r.chain.tester.time_travel(w3.eth.get_block("latest")["timestamp"] + seconds)
+    r.chain.tester.mine_block()
+    return r, run
+
+
+def test_a_take_over_whose_revoke_failed_once_is_completed_by_the_second_click_of_the_application(rehearsal, monkeypatch):
+    """S6-13 on the running application, without the circuit: the revoke of the old token meets an error of the node during
+    the take-over (REVOKE-PENDING). The tool makes the second click that the Patient screen offers, which needs no signature;
+    the old token is then revoked, both rows stay in the ledger, the scenario passes and its remark says what happened."""
+    from services import blockchain_service as bc
+    r, run = _at_majority(rehearsal, monkeypatch)
+    monkeypatch.setattr(r.tool, "MINT_WAIT", 0)                       # the revoke was not sent: the chain will not show it
+    revoke, asked = bc.revoke_onchain, []
+
+    def once(consent):
+        asked.append(consent.consent_id)
+        if len(asked) == 1:
+            raise ConnectionError("{'code': -32000, 'message': 'nonce too low: next nonce 9, tx nonce 8'}")
+        return revoke(consent)
+    monkeypatch.setattr(bc, "revoke_onchain", once)
+    run.run_part(2, "S6-13", "", "s6_13")
+    result = run.state["results"]["S6-13"]
+    assert result["result"] == r.tool.PASS, (result.get("message"), result.get("differences"))
+    old = run.cid("KTR")
+    assert asked == [old, old] and run.screens.actions.count("take over") == 2
+    assert [(e["result"], e["metadata"].get("reason")) for e in run.rows(old, "CAPACITY_TRANSITION")] == [
+        ("REVOKE-PENDING", "REVOKE-FAILED"), ("SUCCESS", None)]
+    assert [e["result"] for e in run.rows(old, "ONCHAIN_REVOKE")] == ["FAILED", "SUCCESS"]
+    assert run.token.check_valid(run.token_of("KTR")) is False and run.token.consent_count() == 2       # no second re-issue
+    assert any(note.startswith("the take-over of KTR was left at REVOKE-PENDING (REVOKE-FAILED: ") for note in result["notes"])
+
+
+def _sent_by_the_owner(r):
+    return r.chain.w3.eth.get_transaction_count(r.run.token.contract.functions.owner().call())
+
+
+def test_a_revoke_that_was_mined_and_whose_receipt_was_lost_is_not_sent_a_second_time(rehearsal, monkeypatch):
+    """S6-13 on the running application: the revoke of the old token is mined and its receipt does not come. The second click
+    reads the chain first (decision D13), finds the token revoked and completes the transition with that transaction. One
+    mint and one revoke were sent, and the scenario passes with its remark."""
+    from services import blockchain_service as bc
+    r, run = _at_majority(rehearsal, monkeypatch)
+    revoke, sent, before = bc.revoke_onchain, [], _sent_by_the_owner(r)
+
+    def lost(consent):
+        sent.append(revoke(consent))
+        raise RuntimeError(f"Transaction {sent[-1]['tx_hash']} is not in the chain after 240 seconds")
+    monkeypatch.setattr(bc, "revoke_onchain", lost)
+    run.run_part(2, "S6-13", "", "s6_13")
+    result, old = run.state["results"]["S6-13"], run.cid("KTR")
+    assert result["result"] == r.tool.PASS, (result.get("message"), result.get("differences"))
+    assert len(sent) == 1 and _sent_by_the_owner(r) == before + 2
+    assert [e["result"] for e in run.rows(old, "CAPACITY_TRANSITION")] == ["REVOKE-PENDING", "SUCCESS"]
+    failed, found = run.rows(old, "ONCHAIN_REVOKE")
+    assert (failed["result"], found["result"], found["tx_hash"]) == ("FAILED", "SUCCESS", sent[0]["tx_hash"])
+    assert any("is not in the chain after 240 seconds" in n and "it was completed by the second click" in n for n in result["notes"])
+
+
+def test_a_re_issue_minted_twice_because_a_receipt_was_lost_is_named_in_the_result(rehearsal, monkeypatch):
+    """S6-13 on the running application: the mint of the re-issue is mined and its receipt does not come, so the application
+    stores no re-issue. The next start takes the consent over again, with a second mint. The remark names the first token,
+    which stays valid on chain and of which the ledger holds no ONCHAIN_MINT row."""
+    from services import blockchain_service as bc
+    r, run = _at_majority(rehearsal, monkeypatch)
+    mint, sent = bc.mint_consent_v4, []
+
+    def lost(consent):
+        sent.append(mint(consent))
+        if len(sent) == 1:
+            raise RuntimeError("HTTPSConnectionPool: Read timed out.")
+        return sent[-1]
+    monkeypatch.setattr(bc, "mint_consent_v4", lost)
+    run.run_part(2, "S6-13", "", "s6_13")
+    assert run.state["results"]["S6-13"]["result"] == "ERROR" and len(sent) == 1
+    run.run_part(2, "S6-13", "", "s6_13")
+    result = run.state["results"]["S6-13"]
+    assert result["result"] == r.tool.PASS, (result.get("message"), result.get("differences"))
+    first, second = [s["token_id"] for s in sent]
+    assert run.token.check_valid(first) and run.token.check_valid(second) and run.token.consent_count() == 3
+    (note,) = [n for n in result["notes"] if n.startswith("the chain holds token")]
+    assert note.startswith(f"the chain holds token {first}, which no ONCHAIN_MINT row of the ledger names. ")
+    assert [e["result"] for e in run.rows(run.cid("KTR"), "CAPACITY_TRANSITION")] == ["FAILED", "SUCCESS"]

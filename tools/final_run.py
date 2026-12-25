@@ -71,10 +71,21 @@ and deny code, and its evidence. A scenario passes when what was observed equals
 that fails or cannot be carried out is recorded with its reason, and the run goes on with the next one.
 
 A run that is started again on the same folder is continued. What passed is not run again, and a scenario that broke
-off is tried again: the tool reads the ledger first, and a step that the earlier attempt made and recorded (a request,
-an approval, an attestation, a revocation, a take-over, a refused transaction) is not made a second time. The remark
-column of the summary says so. A screenshot keeps the name of its step only when the ledger shows the outcome that the
-step expects.
+off (ERROR) or that a whole stage left as NOT RUN is tried again: the tool reads the ledger first, and a step that the
+earlier attempt made and recorded (a request, an approval, an attestation, a revocation, a take-over, a refused
+transaction) is not made a second time. The remark column of the summary says so. A screenshot keeps the name of its step
+only when the ledger shows the outcome that the step expects. When it shows another outcome, the system gave a wrong
+answer: the scenario is FAIL, and no later start repeats or clears it. A step by hand that the application refused for a
+reason that a missing signature does not explain, and recorded later, leaves its scenario FAIL as well.
+
+Three things are made again, each with its remark, and every earlier row stays in the ledger: a request that should be
+granted and was refused without a decision (its button was clicked before it was signed, or the node did not answer), a
+request whose time t had grown too old (decision D19), and the click that completes a take-over left at REVOKE-PENDING.
+
+A step by hand that is not made within an hour stops the start, and the next start takes it up again. A stage is due until
+nothing of it is left in ERROR. When a scenario cannot be repaired, --stage 2 goes on after stage 1, --stage 3 after
+stage 2 and --stage close after stage 3; the scenario then stays as it is in the summary. The scenarios of Layan and of the
+transition patient in stage 1 must be made before midnight; a start that finds them unmade after it says so and stops.
 
 One run is the work of one build. At its first start the tool notes the commit and a checksum of the files that the
 application and the tool execute (run_state.json, "build"), and it compares them at every later start and at the
@@ -215,12 +226,13 @@ LOCAL_CHAINS = (1337, 31337, 131277322940537)
 LOCAL_HOSTS = ("127.0.0.1", "localhost", "::1")
 HAND_WAIT = 3600            # seconds the tool waits for a step made by hand
 REVOKE_WAIT = 600           # seconds the tool then waits for the confirmed on-chain revoke of a revocation by hand
+MINT_WAIT = 300             # seconds without an ONCHAIN_MINT row after which the anchoring of a consent is submitted again
 # How the browser that holds MetaMask reaches the application for the steps made by hand, printed at every start of the
 # run (hand_reach): on localhost, or on a cloud machine at the address to which it forwards the port (decision Q7).
 HAND_REACH = ("For the steps made by hand, the browser that holds MetaMask must open the application at this address on "
               "localhost (http://127.0.0.1:<port> or http://localhost:<port>). Start the tool with --port <port> to keep "
               "the same port at every start.")
-HAND_REACH_CODESPACE = ("For the steps made by hand, the browser that holds MetaMask must open the application at {address}, "
+HAND_REACH_FORWARDED = ("For the steps made by hand, the browser that holds MetaMask must open the application at {address}, "
                         "the address at which this cloud machine forwards the port of the application (the tab Ports). The tool "
                         "adds that one address to the origins that the application accepts; the checks of the origin and of "
                         "the XSRF token stay on. Leave the port private, as the machine forwards it by default: only the "
@@ -275,6 +287,10 @@ class Stop(Exception):
 
 class NotRun(Exception):
     """A scenario cannot be run because something it needs is missing. The message gives the reason."""
+
+
+class WrongAnswer(RuntimeError):
+    """The system answered otherwise than the step expects. The scenario is FAIL, and no later start makes the step again."""
 
 
 # ---------------------------------------------------------------------------------------------------------
@@ -585,9 +601,12 @@ def write_summary(folder, scenarios, results, tests=None):
 
 
 def write_json(path, data):
+    """A JSON file, written whole beside the old one and then put in its place: a tool that stops while it writes leaves the
+    old file as it was, so the state of the run (run_state.json) can always be read again."""
     os.makedirs(os.path.dirname(path), exist_ok=True)
-    with open(path, "w", encoding="utf-8") as f:
+    with open(path + ".tmp", "w", encoding="utf-8") as f:
         json.dump(data, f, indent=1, default=str)
+    os.replace(path + ".tmp", path)
 
 
 def write_csv(path, columns, rows):
@@ -727,6 +746,46 @@ def refused_as_too_old(row):
             and isinstance(reference, dict) and reference.get("reason_text") == TIME_TOO_OLD)
 
 
+# How the detail of a proof reference names a node that did not answer or answered with an error of its own: a connection
+# that was refused, lost or timed out, an HTTP error of the endpoint, its limit or its internal error in JSON-RPC, a nonce or a
+# block of which the node is behind, a receipt that did not come. The code -32000 alone names none: a node also gives it for
+# a call that the contract failed ("out of gas", "invalid opcode").
+NODE_ERROR = re.compile(r"connection ?pool|max retries exceeded|connection (aborted|refused|reset)|remote end closed|timed out|"
+                        r"\b(429|5\d\d) (client|server) error|'code': -32(005|603)\b|nonce too low|header not found|"
+                        r"is not in the chain after", re.IGNORECASE)
+
+
+# The reasons with which the application refuses a take-over and a revocation that are not signed. An approval that is not
+# signed leaves no row (app.py), so every refused approval was refused for its credential or for the window.
+NOT_SIGNED_REASONS = ("PATIENT-SIGNATURE-INVALID", "SIGNATURE-INVALID")
+
+
+def node_error(text):
+    """True when the text of an error names the node (NODE_ERROR) and no revert of a contract."""
+    return bool(NODE_ERROR.search(str(text or ""))) and "revert" not in str(text).lower()
+
+
+def refused_without_a_decision(row):
+    """Why a DATA_ACCESS row DENIED is no answer of the decision rule on a complete request, in plain words, or None. Two
+    refusals are none, and only when the row says so by itself: IDENTITY-INVALID alone because no signature was given (the
+    button was clicked before the request was signed), and PROOF-FAILED alone because of an error of the node (node_error of
+    the detail of the proof reference). Every other refusal is an answer of the system, also one after a signature of
+    another account and one whose row does not name the node."""
+    from services import request_service
+    m = row.get("metadata") if isinstance(row.get("metadata"), dict) else {}
+    if row.get("result") != "DENIED":
+        return None
+    if (m.get("deny_codes") == ["IDENTITY-INVALID"]
+            and (m.get("deny_reasons") or {}).get("IDENTITY-INVALID") == request_service.NOT_SIGNED
+            and not (m.get("request_signature") or {}).get("signature")):
+        return "the button was clicked before the request was signed"
+    reference = (m.get("proof_reference") or {}).get("reference")
+    if (m.get("deny_codes") == ["PROOF-FAILED"] and isinstance(reference, dict)
+            and reference.get("error") == request_service.CHAIN_NOT_READ and node_error(reference.get("detail"))):
+        return f"the node did not answer or answered with an error ({reference['detail'][:120]})"
+    return None
+
+
 # ---------------------------------------------------------------------------------------------------------
 # The request path of each granted request (decisions D19 and D22)
 # ---------------------------------------------------------------------------------------------------------
@@ -831,14 +890,21 @@ def end_of_run(run, counts, total, closing=False, say=print):
         say("This was a rehearsal on a local test chain: test wallets of the tool signed in place of the MetaMask accounts.")
     for change in run.state.get("build_changes", []):
         say(f"The build changed during the run ({change['when']}): {', '.join(change['files']) or 'the commit'}. README.md of the folder says so.")
-    due = run.due_stage()
-    if due != "close" or not run.state.get("closed"):
+    due, closed = run.due_stage(), run.state.get("closed")
+    # a scenario that broke off, or that a start left at a step (a message and no result)
+    broken = [f"{sid} ({r.get('result') or 'left at a step that is not finished'})" for sid, r in run.state["results"].items()
+              if r.get("result") == ERROR or (r.get("message") and not r.get("result"))]
+    if broken:
+        say(f"Not finished: {', '.join(broken)}. " + ("The run is closed, and they stay so." if closed else
+            "The next start of their stage tries them again. When one cannot be repaired, go on without it, and it stays so: "
+            "--stage 2 after stage 1, --stage 3 after stage 2, --stage close after stage 3."))
+    if not closed:
         say(f"The run is not closed. Next: {'stage ' + str(due) if due != 'close' else 'the closing evidence'}: start the tool again with the same folder.")
     say(f"Summary: {os.path.join(run.out, 'summary', 'summary.md')}")
     return code
 
 
-def codespace_origin(port):
+def forwarded_origin(port):
     """The address at which the cloud machine that the tool runs on forwards `port` (decision Q7),
     https://<name of the machine>-<port>.<domain of its forwarded ports>, from the three variables of the environment
     that are read below, or None on a machine that does not set them. A name or a domain that is not a host name also
@@ -855,20 +921,20 @@ def codespace_origin(port):
 def hand_reach(port):
     """What the tool prints at every start of the run for the steps made by hand, when the application of the run answers
     at `port` of 127.0.0.1: on a cloud machine the address that it forwards the port to, else localhost (HAND_REACH)."""
-    address = codespace_origin(port)
-    return HAND_REACH_CODESPACE.format(address=address, port=int(port)) if address else HAND_REACH
+    address = forwarded_origin(port)
+    return HAND_REACH_FORWARDED.format(address=address, port=int(port)) if address else HAND_REACH
 
 
 def application_command(port):
     """The command that starts the application of the run. The file watcher of Streamlit is switched off: with it, a
     file written under the folders of the application while the run goes on (a compiled cache is enough) leaves a
     notice on the page, and a step would wait for that notice to go. On a cloud machine the address at which it
-    forwards the port (codespace_origin) is the one origin added to server.corsAllowedOrigins, so that the browser that
+    forwards the port (forwarded_origin) is the one origin added to server.corsAllowedOrigins, so that the browser that
     holds MetaMask can open the application there (decision Q7); the application still listens on 127.0.0.1 only, and
     the checks of the origin of a WebSocket (enableCORS) and of the XSRF token keep their settings, which are on."""
     command = [sys.executable, "-m", "streamlit", "run", "app.py", "--server.headless", "true", "--server.address", "127.0.0.1",
                "--server.port", str(port), "--server.fileWatcherType", "none", "--browser.gatherUsageStats", "false"]
-    origin = codespace_origin(port)
+    origin = forwarded_origin(port)
     return command + (["--server.corsAllowedOrigins", origin] if origin else [])
 
 
@@ -1164,6 +1230,9 @@ class Run:
         self.current = None
         # the rows that an attempt of the running part added before it broke off, and those taken from them
         self.earlier, self.reused = set(), set()
+        self.steps = []                     # the parts of the stage that this start was asked for (run_stage)
+        self.try_again = set()              # those of them that were not run before and are tried again, once in a start
+        self.was_stopped = False            # the attempt of the running part before this one ended with the tool
 
     # ---- the parties ------------------------------------------------------------------------------------------
     def did(self, label):
@@ -1233,7 +1302,12 @@ class Run:
     def hand_step(self, label, lines, done, shots=()):
         """A step that Yasir makes by hand in MetaMask (decision D4): the tool says what to do and with which account,
         and waits until `done()` finds the step in the ledger of the application. `shots` names the screenshots he saves
-        by hand (the MetaMask request): the step notes which of them are in screens/."""
+        by hand (the MetaMask request): the step notes which of them are in screens/. A step that is not recorded within
+        HAND_WAIT stops this start (run_part), so that no scenario that depends on it is run without it. The rows in which
+        the application refused the step, or in which an error stopped it, are in the remark. When it recorded nothing but
+        refusals, that is its answer and no missed step (WrongAnswer), for the rows do not tell a mistake at the wallet from
+        a wrong refusal. When it recorded the step after a refusal that neither a missing signature nor an error of the node
+        explains, the step stands for the scenarios after it, and this scenario is FAIL."""
         account = f"the MetaMask account {self.parties.entries[label]['signs_with'].replace('MetaMask account ', '')} " \
                   f"({self.parties.address(label)})"
         self.say(f"    BY HAND, with {account}: {lines[0]}")
@@ -1244,7 +1318,28 @@ class Run:
         self.state.setdefault("hand_steps", []).append({"scenario": self.current, "party": label, "what": lines[0],
                                                         "asked_at": datetime.now().isoformat(timespec="seconds")})
         self.save()
-        found = self.wait(f"the step of {label} by hand", done, HAND_WAIT)
+        before = {e["event_id"] for e in self.ledger()} - self.earlier
+
+        def refusals(which=lambda reason, by_node: True):
+            rows = [(e, e.get("metadata") or {}) for e in self.ledger() if e["event_id"] not in before and e.get("result") in
+                    ("REJECTED", "DENIED", "FAILED") and e.get("action") in ("SIGN_CONSENT", "REVOKE_CONSENT", "CAPACITY_TRANSITION")]
+            return ", ".join(f"{e['action']} {e['result']} {m.get('reason')} (row {e['event_id']}"
+                             f"{', an error of the node' if node_error(m.get('error')) else ''})" for e, m in rows
+                             if which(m.get("reason"), node_error(m.get("error"))))
+        try:
+            found = self.wait(f"the step of {label} by hand", done, HAND_WAIT)
+        except RuntimeError:
+            if refusals(lambda reason, by_node: not by_node):
+                raise WrongAnswer(f"the application refused the step of {label} by hand and did not record it as made: {refusals()}") from None
+            raise Stop(f"the step of {label} by hand in {self.current} was not recorded as made within {HAND_WAIT // 60} minutes "
+                       f"({lines[0].rstrip('.')})" + (f"; it was tried, and the ledger holds {refusals()}" if refusals() else "")) from None
+        if refusals():
+            self.remark(f"the step of {label} by hand was refused or failed before it was recorded, and it was made again; those rows "
+                        f"stay in the ledger: {refusals()}")
+        wrong = refusals(lambda reason, by_node: not by_node and reason not in NOT_SIGNED_REASONS)
+        if wrong:
+            self.note(checks={f"the application did not refuse the step of {label} by hand for a reason that a missing signature "
+                              f"does not explain ({wrong})": False})
         self.state["hand_steps"][-1]["recorded_at"] = datetime.now().isoformat(timespec="seconds")
         for name in shots:
             if os.path.exists(os.path.join(self.out, "screens", f"{name}.png")):
@@ -1257,7 +1352,8 @@ class Run:
     def console_signature(self, label, typed_data):
         """A signature by hand of a party to whom no screen offers a signing step (the uncle, decision D21): the typed
         data is signed in the browser console of the application page with MetaMask, and the signature is typed back.
-        It must recover to the address of the account, or it is asked for again (three times at most)."""
+        It must recover to the address of the account, or it is asked for again (three times at most, then this start
+        stops, as for a step that was not made)."""
         from services import identity_service
         address = self.parties.address(label)
         script = ("ethereum.request({method: 'eth_requestAccounts'}).then(a => ethereum.request({method: "
@@ -1272,7 +1368,7 @@ class Run:
             if signer and signer.lower() == str(address).lower():
                 return signature
             self.say(f"    That is not a signature of this typed data by {address}.")
-        raise RuntimeError(f"no signature of {label} by {address} was given")
+        raise Stop(f"no signature of {label} by {address} was given in {self.current}")
 
     # ---- state and evidence files -------------------------------------------------------------------
     def save(self):
@@ -1300,9 +1396,10 @@ class Run:
         if text not in notes:
             notes.append(text)
 
-    def keep_shot(self, name, as_expected, what):
+    def keep_shot(self, name, as_expected, what, outage=False):
         """A screenshot keeps the name of its step only when the ledger shows the outcome that the step expects.
-        Otherwise the file is kept as <name>_unexpected.png and the step ends here with `what`, a plain sentence."""
+        Otherwise the file is kept as <name>_unexpected.png and the step ends here with `what`, a plain sentence: as a wrong
+        answer of the system (WrongAnswer), or, with `outage`, as a step that broke off because nothing was decided."""
         if as_expected:
             return
         kept = ""
@@ -1315,7 +1412,20 @@ class Run:
                 os.replace(source, os.path.join(self.out, "screens", f"{name}_unexpected.png"))
                 self.evidence(f"screens/{name}_unexpected.png")
                 kept = f" The screenshot is kept as screens/{name}_unexpected.png."
-        raise RuntimeError(what + "." + kept)
+        raise (RuntimeError if outage else WrongAnswer)(what + "." + kept)
+
+    def time_not_read(self):
+        """True when the screen says that the application could not read the time of the chain, and the ledger holds no refusal
+        of a step since the running part began: the application then decided nothing. The Patient screen reads the time again
+        after each click, so the sentence can stand beside a refusal that is recorded."""
+        if any(e.get("result") in ("REJECTED", "DENIED") and e.get("action") in
+               ("SIGN_CONSENT", "REVOKE_CONSENT", "CAPACITY_TRANSITION", "PRESENT_ATTESTATION")
+               for e in self.ledger()[(self.state.get("running") or {}).get("rows", 0):]):
+            return False
+        try:
+            return "The time of the chain could not be read" in self.screens.text()
+        except Exception:
+            return False
 
     def replace(self, key, why):
         """Forget the consent `key` of the run, so that the scenario issues a new one. The identifier that is given
@@ -1374,6 +1484,14 @@ class Run:
         if row is None:
             raise NotRun(f"the record of consent {consent_id} is not in the database of the run")
         return Consent(**{name: value for name, value in row.items() if name in Consent.__dataclass_fields__})
+
+    def unrevoked(self, key):
+        """The record of a consent for a scenario that is made while the consent stands (run_part tries a scenario that
+        broke off again at a later start, when a later scenario may have revoked the consent)."""
+        consent = self.consent(self.cid(key))
+        if getattr(consent, "revoked", False):
+            raise NotRun(f"the consent {key} was revoked by a later step before this scenario could be made")
+        return consent
 
     def wait(self, what, read, seconds=300):
         """Wait until `read` returns something, and return it."""
@@ -1599,7 +1717,8 @@ class Run:
         the call, so a call that the contract would accept is never sent, and a call that failed for another cause (a node
         that did not answer, a connection error) stops the scenario with nothing sent. With `expect`, the reason the
         scenario expects, a call refused for another reason is not signed and not sent either: the part fails with
-        'refused for another reason: <reason>, not sent' (a kept proof whose time t has grown too old, for one). The
+        'refused for another reason: <reason>, not sent' (a kept proof whose time t has grown too old, for one, which breaks
+        the part off; any other reason is a wrong answer). The
         transaction is signed with the fixed gas limit `gas` (REFUSAL_GAS, or VERIFY_REFUSAL_GAS for a verification) and
         the nonce of the account at "pending", and kept in the state of the run with its hash before it goes to the node
         (send_refusal), so that a crash or a receipt that does not come never makes a second one: a later attempt of the
@@ -1637,7 +1756,7 @@ class Run:
                                        f"{(redact(error).splitlines() or [''])[0][:200]}") from None
                 refused, reason = True, self.v4.revert_reason(error)
             if refused and expect is not None and reason != expect:
-                raise RuntimeError(f"refused for another reason: {reason}, not sent")
+                raise (RuntimeError if reason == TIME_TOO_OLD else WrongAnswer)(f"refused for another reason: {reason}, not sent")
             if refused:
                 entry.update(more)          # signed again after a dropped one: the values of the call that is signed now
                 self.sign_refusal(entry, function, account, reason)
@@ -1918,7 +2037,8 @@ class Run:
         spec = self.spec(key)
         consent_id = self.screens.create(spec, self.shot(shot_form), self.shot(shot_done))
         if not consent_id:
-            raise RuntimeError(f"the form did not create the consent {key}: {self.screens.text()[-300:]}")
+            raise (RuntimeError if self.time_not_read() else WrongAnswer)(
+                f"the form did not create the consent {key}: {self.screens.text()[-300:]}")
         self.state["consents"][key] = consent_id
         self.state.setdefault("specs", {})[key] = spec
         self.save()
@@ -1954,15 +2074,17 @@ class Run:
                 try:
                     self.wait(f"the approval of {guardian}", approved, 60)
                 except RuntimeError:
-                    self.keep_shot(shot, False, f"the approval of {guardian} on {key} was not recorded")
+                    self.keep_shot(shot, False, f"the approval of {guardian} on {key} was not recorded", outage=self.time_not_read())
         self.track(consent_id)
 
     def anchored(self, key, shot=None):
         """Wait until the ledger holds the confirmed mint of the consent, check the token at once (verify_at_mint) and
         return the row of the mint. A failed or missing receipt is submitted once more from the Guardian screen, where
         the application asks the chain for the token of the commitment first (ONCHAIN_LOOKUP, decision ADD2): the
-        scenario checks that this row stands between the failure and the mint that follows it."""
-        consent_id, failed = self.cid(key), []
+        scenario checks that this row stands between the failure and the mint that follows it. A mint of which the ledger
+        holds no ONCHAIN_MINT row after MINT_WAIT seconds, neither confirmed nor failed (the tool, and the application with
+        it, stopped while the mint was under way), is submitted again there in the same way, once."""
+        consent_id, failed, asked, start = self.cid(key), [], [], time.time()
 
         def confirmed():
             done = self.rows(consent_id, "ONCHAIN_MINT")
@@ -1975,6 +2097,12 @@ class Run:
                     raise RuntimeError(f"the mint of {key} failed twice: {why}")
                 # the application offers the anchoring again on the Guardian screen: it is submitted once more
                 self.say(f"    the mint of {key} failed ({why}). It is submitted once more.")
+                self.screens.anchor_again(consent_id)
+            elif not done and not asked and time.time() - start >= MINT_WAIT and self.rows(consent_id, "MINT_SBT"):
+                asked.append(consent_id)
+                self.remark(f"the ledger held no ONCHAIN_MINT row of {key} {MINT_WAIT} seconds after the tool began to wait for its "
+                            "mint, so the anchoring was submitted again on the Guardian screen, which asks the chain for the token "
+                            "of the commitment first")
                 self.screens.anchor_again(consent_id)
             return None
         row = self.wait(f"the mint of {key}", confirmed, 600)[-1]
@@ -2118,18 +2246,44 @@ class Run:
         # the row of a mint holds the number, the row of a re-issue at the transition holds it as "SBT-<number>"
         return int(str((mints[-1].get("metadata") or {})["token_id"]).replace("SBT-", ""))
 
-    def earlier_request(self, consent_id, requester, scope, purpose, context):
+    def earlier_request(self, consent_id, requester, scope, purpose, context, granted=False):
         """On a second attempt of a part: the DATA_ACCESS row that the attempt which broke off recorded for the same
         requester, scope and purpose, or None. Each row is taken once, in the order of the ledger. The context of a
-        request is the context claim of the requester's credential (decision D8), which the row records."""
+        request is the context claim of the requester's credential (decision D8), which the row records. For a step that
+        expects GRANTED (`granted`), a refusal that is no answer of the decision rule (refused_without_a_decision) is not
+        taken: the request is made again, and the remark column says so."""
         for e in self.rows(consent_id, "DATA_ACCESS"):
             if e["event_id"] in self.earlier and e["event_id"] not in self.reused and e.get("actor_did") == requester \
                     and e.get("scope") == scope and e.get("purpose") == purpose:
-                return e
+                if not (granted and refused_without_a_decision(e)):
+                    return e
+                self.reused.add(e["event_id"])
+                self.made_again(e)
         return None
 
+    def made_again(self, access):
+        """The remark on a request that was refused without a decision and is made again. Returns why it was refused."""
+        why = refused_without_a_decision(access)
+        self.remark(f"a request on {self.keys_of_consents().get(access['consent_id'], access['consent_id'])} was refused because "
+                    f"{why}, which is no answer of the decision rule, and it was made again; the refused record "
+                    f"{access['event_id']} stays in the ledger")
+        return why
+
+    def can_ask(self, key, granted, revoked):
+        """A request is made only while the steps it needs are made and no later step has ended the consent: otherwise its
+        answer would say nothing of the scenario, which is then not run. `granted`: the step expects GRANTED. `revoked`:
+        the scenario asks on a revoked consent."""
+        record = self.record(self.cid(key))
+        if record and bool(record.get("revoked")) != revoked:
+            raise NotRun(f"the consent {key} is not revoked: the step that revokes it was not made" if revoked else
+                         f"the consent {key} was revoked by a later step before this request could be made")
+        actions = {e["action"] for e in self.rows(self.cid(key))}
+        begun = "MINT_SBT" in actions or (granted and actions & {"CREATE_CONSENT", "SIGN_CONSENT"})
+        if begun and not self.rows(self.cid(key), "ONCHAIN_MINT", "SUCCESS"):
+            raise NotRun(f"the consent {key} has no confirmed mint")
+
     def request(self, key, requester=CLINICIAN, scope=("Observation",), purpose="Treatment", context="AU", before=None, after=None,
-                taken=None):
+                taken=None, revoked=False):
         """One request on the Clinician screen, signed by the requester (decision D5). Returns what the ledger recorded
         for it. A test wallet of the tool signs the request on the screen; a party of Layan's case signs it by hand in
         MetaMask, and the tool waits for its DATA_ACCESS row.
@@ -2140,22 +2294,48 @@ class Run:
         screenshot says "granted") and its row is DENIED with PROOF-FAILED because the verifier contract found the time t
         too old (refused_as_too_old), the same request is made once more, prepared again with a new t. A test wallet makes
         it at once; a party who signs by hand is told to make it, and the tool waits for the next row. The refused row
-        stays in E and the remark column says so. It is made once only, and for no other reason."""
-        consent_id = self.cid(key)
-        access = self.made(key, requester, scope, purpose, context, before, after, taken)
-        if "_granted" in (after or "") and refused_as_too_old(access):
-            self.remark(f"the request on {key} was refused with PROOF-FAILED because the verifier contract found its time t "
-                        f"too old ('{TIME_TOO_OLD}'), and the same request was made once more with a new t (decision D19); the "
-                        f"refused record {access['event_id']} stays in the ledger")
-            access = self.made(key, requester, scope, purpose, context, before, after, again=True)
+        stays in E and the remark column says so. It is made once only.
+        A request that such a step made is also made once more, in the same way, when its refusal is no answer of the
+        decision rule (refused_without_a_decision): the button was clicked before the request was signed, or the node did
+        not answer. When it is refused so a second time, this start stops and the next one makes the request again. Any
+        other DENIED is the outcome of the step. `revoked` is for can_ask."""
+        consent_id, granted, seen = self.cid(key), "_granted" in (after or ""), set()
+        access = self.made(key, requester, scope, purpose, context, before, after, taken, granted=granted, revoked=revoked)
+        while granted:
+            old = refused_as_too_old(access)
+            why = None if old else refused_without_a_decision(access)
+            cause = "too old" if old else (access["metadata"]["deny_code"] if why else None)
+            if cause is None or (old and cause in seen):
+                break
+            if cause in seen:
+                raise Stop(f"the request of {requester} on {key} in {self.current} was refused twice without a decision: {why}")
+            seen.add(cause)
+            if old:
+                self.remark(f"the request on {key} was refused with PROOF-FAILED because the verifier contract found its time t "
+                            f"too old ('{TIME_TOO_OLD}'), and the same request was made once more with a new t (decision D19); the "
+                            f"refused record {access['event_id']} stays in the ledger")
+                told = (f"It was refused because the verifier contract found its time t too old ('{TIME_TOO_OLD}', decision D19). "
+                        "Prepare it again, so that it takes a new t, and sign it at once.")
+            else:
+                self.made_again(access)
+                told = (f"It was refused because {why}. Prepare it again and sign it, and click 'Request Data Access' only after "
+                        "the screen has taken the signature.")
+            access = self.made(key, requester, scope, purpose, context, before, after, again=(access["event_id"], told),
+                               granted=granted, revoked=revoked)
         return self.access_values(key, consent_id, access, after)
 
-    def made(self, key, requester, scope, purpose, context, before, after, taken=None, again=False):
+    def made(self, key, requester, scope, purpose, context, before, after, taken=None, again=None, granted=False, revoked=False):
         """The DATA_ACCESS row of one request of `request`: the row of an earlier attempt of the same part when there is
-        one, else the request made on the screen by a test wallet, or by hand by a party of Layan's case. `again` is the
-        request made once more after a refusal for a time t too old (decision D19)."""
+        one, else the request made on the screen by a test wallet, or by hand by a party of Layan's case. `again` names the
+        refused row after which the request is made once more, and what a party who signs by hand is told of it: the row
+        taken is the first one after it, so that a second click made meanwhile is judged too. `granted` and `revoked` are for
+        earlier_request and can_ask."""
         consent_id, did = self.cid(key), self.did(requester)
-        access = taken or self.earlier_request(consent_id, did, list(scope), purpose, context)
+        ids = [e["event_id"] for e in self.rows(consent_id, "DATA_ACCESS")]
+        count = ids.index(again[0]) + 1 if again else len(ids)
+        access = taken or self.earlier_request(consent_id, did, list(scope), purpose, context, granted)
+        if access is None:
+            self.can_ask(key, granted, revoked)
         if access is not None:
             self.reused.add(access["event_id"])
             missing = [name for name in (before, after) if name and not os.path.exists(os.path.join(self.out, "screens", f"{name}.png"))]
@@ -2165,28 +2345,25 @@ class Run:
             self.remark(f"the request on {key} was not made a second time: its record of the earlier attempt was used ({access['result']})"
                         + (f", and the screenshot {', '.join(missing)} was not taken" if missing else ""))
         elif self.parties.by_hand(requester):
-            count = len(self.rows(consent_id, "DATA_ACCESS"))
             self.screens.view_clinician(consent_id, did, list(scope), purpose, self.shot(before))
             found = self.hand_step(requester, ([
                 f"make the same request once more: {', '.join(scope) or 'no module'} for {purpose} on the consent {key} "
-                f"({consent_id}) as {requester}.",
-                f"It was refused because the verifier contract found its time t too old ('{TIME_TOO_OLD}', decision D19). "
-                "Prepare it again, so that it takes a new t, and sign it at once."] if again else [
+                f"({consent_id}) as {requester}.", again[1]] if again else [
                 f"request {', '.join(scope) or 'no module'} for {purpose} on the consent {key} ({consent_id}) as {requester}."]) + [
                 f"Open {self.url} in the browser that holds MetaMask and choose the role Clinician. Enter the consent ID "
                 f"{consent_id} and {did} as 'Your Clinician DID (requester)', choose the purpose {purpose} and the scope "
                 f"{', '.join(scope) or '(none)'}, click 'Prepare the request for signing', then 'Sign the request with wallet' "
-                "and confirm in MetaMask, then click the button 'Request Data Access'.",
+                "and confirm in MetaMask, then click the button 'Request Data Access', only after the screen has taken the "
+                "signature: a click before it is a refused request, and it stays in the evidence.",
                 "The tool waits until the application has recorded the request."],
                 lambda: [e for e in self.rows(consent_id, "DATA_ACCESS")[count:] if e.get("actor_did") == did],
                 shots=[f"{after}_metamask"] if after else [])
-            access = found[-1]
+            access = found[0]
             if after:
                 self.screens.view_clinician(consent_id, did, list(scope), purpose, self.shot(after))
         else:
-            count = len(self.rows(consent_id, "DATA_ACCESS"))
             self.screens.request(consent_id, did, list(scope), purpose, context, self.shot(before), self.shot(after))
-            access = self.wait("the DATA_ACCESS record", lambda: self.rows(consent_id, "DATA_ACCESS")[count:], 120)[-1]
+            access = self.wait("the DATA_ACCESS record", lambda: self.rows(consent_id, "DATA_ACCESS")[count:], 120)[0]
         return access
 
     def access_values(self, key, consent_id, access, after=None):
@@ -2359,6 +2536,8 @@ class Run:
         # so that K22 is issued all the same (approve does nothing when the approval is already recorded)
         self.approve("K22", "did:parent:B", "S5-01_04_guardian_B_2of2_token")
         mint = self.anchored("K22", "S5-01_05_guardian_anchored")
+        if self.rows(self.cid("K22"), "SIGN_CONSENT", "REJECTED"):    # made again only so that the run goes on with K22
+            self.note(checks={"no approval of K22 was refused": False})
         record = self.consent(self.cid("K22"))
         token = self.token_of("K22")
         transaction = self.w3.eth.get_transaction(mint["tx_hash"])
@@ -2582,7 +2761,7 @@ class Run:
         if not self.record(self.cid("KGR"))["revoked"]:               # a continued run does not revoke a second time
             self.screens.guardian_revoke(self.cid("KGR"), self.did("did:parent:B"), self.shot("S6-02_03_guardian_B_revoked_alone"))
             self.keep_shot("S6-02_03_guardian_B_revoked_alone", bool(self.record(self.cid("KGR"))["revoked"]),
-                           "the guardian's revocation of KGR was not recorded")
+                           "the guardian's revocation of KGR was not recorded", outage=self.time_not_read())
         revoke, onchain = self.revocation_rows("KGR")
         m = (revoke or {}).get("metadata") or {}
         if onchain:
@@ -2649,18 +2828,40 @@ class Run:
     def trigger_steps(self, consent_id):
         """What the ledger holds of the three steps of S6-10 on a consent: its requests in order, the verified
         attestation, and whether these are a beginning of the scenario (the refused request that waits for the trigger,
-        then the attestation, then the granted request)."""
+        then the attestation, then the granted request). A request after the first that was refused for a time t too old or
+        without a decision is left out: `request` makes it again."""
         accesses = self.rows(consent_id, "DATA_ACCESS")
+        accesses = accesses[:1] + [e for e in accesses[1:] if not refused_as_too_old(e) and not refused_without_a_decision(e)]
         attested = self.rows(consent_id, "PRESENT_ATTESTATION", "SUCCESS")
         waited = bool(accesses) and accesses[0]["result"] == "DENIED" and (accesses[0].get("metadata") or {}).get("deny_code") == "AWAITING-TRIGGER"
         in_order = (not accesses and not attested) or (waited and len(accesses) == 1) or (
             waited and len(accesses) == 2 and bool(attested) and accesses[1]["result"] == "GRANTED")
         return accesses, attested, in_order
 
+    def wrong_request(self, consent_id):
+        """The first request of S6-10 that the ledger shows answered otherwise than the scenario expects (before the
+        attestation anything but AWAITING-TRIGGER, after it anything but GRANTED), or None."""
+        attested, accesses = False, self.trigger_steps(consent_id)[0]
+        for e in self.rows(consent_id):
+            if e["action"] == "PRESENT_ATTESTATION" and e["result"] == "SUCCESS":
+                attested = True
+            elif e in accesses and (e["result"] != "GRANTED" if attested else
+                                    (e.get("metadata") or {}).get("deny_code") != "AWAITING-TRIGGER"):
+                return e
+        return None
+
     def s6_10(self):
         # A run that is continued reads the ledger before each step: a step that an earlier attempt made and
         # recorded is not clicked again. A consent on which the scenario cannot be shown any more is given up.
+        # A request that was answered otherwise than the scenario expects is the outcome of the scenario: no new consent is
+        # issued in its place.
         if "KTRG" in self.state["consents"] and not self.trigger_steps(self.cid("KTRG"))[2]:
+            wrong = self.wrong_request(self.cid("KTRG"))
+            if wrong:
+                code = (wrong.get("metadata") or {}).get("deny_code")
+                self.note(outcome=wrong["result"], deny_code=code)
+                raise WrongAnswer(f"the request {wrong['event_id']} of an earlier attempt on KTRG was {wrong['result']} ({code}), "
+                                  "which the scenario does not expect at that step")
             self.replace("KTRG", "an earlier attempt left it in a state from which the scenario cannot be shown")
         self.issue("KTRG", shot_done="S6-10_01_patient_created_with_trigger")
         consent_id = self.cid("KTRG")
@@ -2673,7 +2874,7 @@ class Run:
         else:
             self.screens.attest(consent_id, self.did(CLINICIAN), self.shot("S6-10_03_clinician_attestation_recorded"))
             self.keep_shot("S6-10_03_clinician_attestation_recorded", bool(self.rows(consent_id, "PRESENT_ATTESTATION", "SUCCESS")),
-                           "the attestation of the clinician was not recorded as verified")
+                           "the attestation of the clinician was not recorded as verified", outage=self.time_not_read())
         attested = self.rows(consent_id, "PRESENT_ATTESTATION")
         second = self.request("KTRG", after="S6-10_04_clinician_granted_after_attestation", taken=accesses[1] if len(accesses) > 1 else None)
         moves = [e["result"] for e in self.rows(consent_id, "CONDITION_CHECK")]
@@ -2695,13 +2896,19 @@ class Run:
 
     def s6_12(self):
         got = self.denied("KGR", requester=SECOND_CLINICIAN, before="S6-12_01_clinician_revoked_before_request",
-                          after="S6-12_02_clinician_denied_revoked")
+                          after="S6-12_02_clinician_denied_revoked", revoked=True)
         matrix = self.rows(self.cid("KGR"), "DATA_ACCESS")[-1]["metadata"]["decision_matrix"]
         self.note(checks={"VA passes and VL fails": matrix["VA"] is True and matrix["VL"] is False, "nothing is released": got["modules_released"] == [],
                           f"the request is made by {SECOND_CLINICIAN}": got["requester"] == self.did(SECOND_CLINICIAN)})
 
     def take_over(self, key, shot_before, shot_after):
-        """The take-over on the Patient screen. Returns the record of the re-issue and the rows of the transition."""
+        """The take-over on the Patient screen. Returns the record of the re-issue and the rows of the transition. A
+        transition that stands at REVOKE-PENDING (the re-issue is minted, and the destruction of the old copy or the revoke
+        of the old token failed) is completed by the second click that the application offers for it, which needs no
+        signature: it is made once, and the row REVOKE-PENDING stays in the ledger. When an error of the node leaves the
+        revoke outstanding again, the part breaks off and the next start makes the click again. The scenario passes after
+        that click only when an error of the node, or the end of the tool, left the transition open: any other cause is a
+        fault of the system, and the click then serves the scenarios after this one."""
         consent_id = self.cid(key)
         patient = self.about["consents"][key]["patient"]
         if not self.consent(consent_id).successor_id:                 # a continued run does not take over a second time
@@ -2727,8 +2934,39 @@ class Run:
                 self.screens.take_over(patient, self.shot(shot_before), self.shot(shot_after))
         old = self.consent(consent_id)
         if not old.successor_id:
-            last = self.rows(consent_id, "CAPACITY_TRANSITION")
-            self.keep_shot(shot_after, False, f"the consent {key} was not re-issued: {(last[-1]['metadata'] if last else {}).get('reason')}")
+            last = (self.rows(consent_id, "CAPACITY_TRANSITION") or [{}])[-1].get("metadata") or {}
+            # a mint that failed for an error of the node changed nothing in E: the transition can be executed again. The mint
+            # may be on chain all the same (tokens_without_a_row)
+            self.keep_shot(shot_after, False, f"the consent {key} was not re-issued: {last.get('reason')}", outage=self.time_not_read()
+                           or (last.get("reason") == "MINT-FAILED" and node_error(last.get("error"))))
+        pending = lambda: [e.get("metadata") or {} for e in self.rows(consent_id, "CAPACITY_TRANSITION", "REVOKE-PENDING")]
+        completed = lambda: bool(self.rows(consent_id, "CAPACITY_TRANSITION", "SUCCESS"))
+        if not completed():
+            first = pending()
+            if not (all(node_error(m.get("error")) for m in first) if first else self.was_stopped):
+                self.note(checks={f"nothing but an error of the node or the end of the tool left the take-over of {key} open": False})
+            elif first:
+                # the revoke may be with the node all the same: the second click is made once the chain shows it, or after MINT_WAIT
+                self.say(f"    the revoke of the old token of {key} met an error of the node. The tool waits at most {MINT_WAIT} "
+                         "seconds for the chain to show it, and then makes the second click.")
+                number, end = self.token_of(key), time.time() + MINT_WAIT
+                while self.token.check_valid(number) and time.time() < end:
+                    time.sleep(5)
+            self.screens.take_over(patient, None, self.shot(f"{shot_after}_completed"))
+            old = self.consent(consent_id)
+            last = (pending() or [{}])[-1].get("error")
+            self.remark((f"the take-over of {key} was left at REVOKE-PENDING ({first[-1].get('reason')}: {first[-1].get('error')})" if first
+                         else f"the re-issue of {key} was stored and the ledger held no CAPACITY_TRANSITION row of the call that made it")
+                        + ("; it was completed by the second click that the Patient screen offers for it" if completed() else
+                           f"; the second click that the Patient screen offers for it did not complete it ({last})")
+                        + "; what was recorded before stays in the ledger")
+            if not completed() and node_error(last):
+                raise RuntimeError(f"the revoke of the old token of {key} is still outstanding: {last}")
+        unnamed = self.tokens_without_a_row(consent_id)
+        if unnamed:
+            self.remark(f"the chain holds {', '.join(f'token {n}' for n in unnamed)}, which no ONCHAIN_MINT row of the ledger names. An "
+                        f"earlier call of the take-over of {key} ended with MINT-FAILED, and a mint whose receipt was not read can be mined "
+                        "all the same. That token stays valid on chain without a record, and the re-issue was minted again")
         self.state["consents"][key + "2"] = old.successor_id
         self.save()
         new = self.consent(old.successor_id)
@@ -2741,14 +2979,24 @@ class Run:
             self.mint_done(key + "2", new.consent_id, mint[-1])
         return old, new, (mint[-1] if mint else None), (revoke[-1] if revoke else None), (transition[-1] if transition else None)
 
+    def tokens_without_a_row(self, consent_id):
+        """After a call of the take-over of a consent that FAILED at its mint: the tokens on chain that no ONCHAIN_MINT row of
+        the ledger names. A mint whose receipt was not read is one of them."""
+        if not self.rows(consent_id, "CAPACITY_TRANSITION", "FAILED"):
+            return []
+        named = {str((e.get("metadata") or {}).get("token_id")).replace("SBT-", "") for e in self.ledger()
+                 if e["action"] == "ONCHAIN_MINT" and e["result"] == "SUCCESS"}
+        return [n for n in range(1, self.token.consent_count() + 1) if str(n) not in named]
+
     def s6_13(self):
         from services import revocation_service, state_service
+        self.token_of("KTR")                       # a consent whose mint is not confirmed cannot be taken over: not run
         old, new, mint, revoke, transition = self.take_over("KTR", None, "S6-13_01_patient_took_over")
         refused = len(self.rows(old.consent_id, "REVOKE_CONSENT", "DENIED"))
         self.screens.guardian_revoke(old.consent_id, self.did("did:parent:A"), self.shot("S6-13_02_guardian_refused_after_majority"))
         denied = self.rows(old.consent_id, "REVOKE_CONSENT", "DENIED")
         self.keep_shot("S6-13_02_guardian_refused_after_majority", len(denied) > refused,
-                       "the revocation requested by the former guardian was not recorded as refused")
+                       "the revocation requested by the former guardian was not recorded as refused", outage=self.time_not_read())
         # on the re-issued consent the former guardian is not offered by the screen: the request is made on a copy
         now, ledger, store = self.trusted(), ToolLedger(), self.run_store()
         reissue = self.consent(new.consent_id)
@@ -2797,7 +3045,7 @@ class Run:
         self.note(deny_codes=got["deny_codes"], context=got["context"])
 
     def s6_19(self):
-        got = self.denied("K22", before="S6-19_01_clinician_revoked_before_request", after="S6-19_02_clinician_denied_revoked")
+        got = self.denied("K22", before="S6-19_01_clinician_revoked_before_request", after="S6-19_02_clinician_denied_revoked", revoked=True)
         number = self.token_of("K22")
         valid = self.read("checkValid of the token K22 had", self.token.contract.functions.checkValid(number), token=number)
         self.note(check_valid=valid, checks={"nothing is released": got["modules_released"] == [], "no proof is made": not got["tx_hash"]})
@@ -2879,7 +3127,8 @@ class Run:
                 self.screens.my_consents(patient, self.shot(shot_after))
             else:
                 self.screens.patient_revoke(patient, consent_id, self.shot(shot_before), self.shot(shot_after))
-            self.keep_shot(shot_after, bool(self.record(consent_id)["revoked"]), f"the patient's revocation of {key} was not recorded")
+            self.keep_shot(shot_after, bool(self.record(consent_id)["revoked"]), f"the patient's revocation of {key} was not recorded",
+                           outage=self.time_not_read())
         if self.parties.by_hand(patient):
             self.revoke_confirmed(key)
         revoke, onchain = self.revocation_rows(key)
@@ -2955,6 +3204,8 @@ class Run:
     def notified(self, key, shot, replaced=(), recipient=CLINICIAN):
         from services import notification_service
         consent_id = self.cid(key)
+        if not self.record(consent_id)["revoked"]:                    # without a revocation nobody is notified
+            raise NotRun(f"the consent {key} is not revoked: the step that revokes it was not made")
         check = notification_service.notification_check(consent_id, self.run_ledger(), consent_ids=[self.cid(k) for k in replaced])
         notices = self.rows(consent_id, "WITHDRAWAL_NOTIFICATION", "SENT")
         self.screens.notices(consent_id, self.did(recipient), self.shot(shot))
@@ -2992,7 +3243,7 @@ class Run:
         triggers = [t for t in (self.consent(self.cid("KTRG")).triggers or []) if isinstance(t, dict) and t.get("event")]
         if not triggers:
             raise NotRun("the record of KTRG holds no trigger")
-        copied, ledger, now = self.consent(self.cid("K22")), ToolLedger(), self.trusted()
+        copied, ledger, now = self.unrevoked("K22"), ToolLedger(), self.trusted()
         trigger = trigger_service.add_trigger(copied, triggers[0]["event"], attester_role=triggers[0].get("attester_role"),
                                               now=now["time"], audit=ledger.log, save=keep_nothing)
         return copied, trigger, ledger, now
@@ -3120,7 +3371,7 @@ class Run:
         from services import commitment_service
         got = self.request("K22", scope=["Medication"], after="S7-01_01_clinician_granted_proof_on_chain")
         if not got["tx_hash"]:
-            raise RuntimeError(f"the request was {got['outcome']} and has no verification transaction")
+            raise WrongAnswer(f"the request was {got['outcome']} and has no verification transaction")
         receipt, event, submitted = self.verification(got["tx_hash"])
         again = self.verifier.reverify(submitted["proof"], submitted["publicSignals"])
         self.calls.append({"scenario": self.current, "call": "the proof read back from the transaction, verified again",
@@ -3159,15 +3410,15 @@ class Run:
         self.note(failed_predicates_now=now["failed_predicates"], checks={"no proof from the record as it is now": not now["proof_made"]})
 
     def s7_04(self):
-        self.unprovable(self.consent(self.cid("K22")), "a copy of the record of K22, the requester claiming the role guardian",
+        self.unprovable(self.unrevoked("K22"), "a copy of the record of K22, the requester claiming the role guardian",
                         role="guardian", scope=["Observation"])
 
     def s7_05(self):
-        self.unprovable(self.consent(self.cid("K22")), "a copy of the record of K22, purpose Research", purpose="Research",
+        self.unprovable(self.unrevoked("K22"), "a copy of the record of K22, purpose Research", purpose="Research",
                         scope=["Observation"])
 
     def s7_06(self):
-        self.unprovable(self.consent(self.cid("K22")), "a copy of the record of K22, requester did:hospital:002",
+        self.unprovable(self.unrevoked("K22"), "a copy of the record of K22, requester did:hospital:002",
                         requester_did=self.did(REGISTRAR), scope=["Observation"])
 
     # ---- the refused verifications (decision D20): transactions of the Refusals account ---------------------------
@@ -3175,7 +3426,7 @@ class Run:
     # sent only when the same call is refused with the reason the scenario expects (refused_proof, refused), so that it
     # is mined with status 0 and its hash is cited in Table 7.4.
     def s7_07(self):
-        proof = self.prove(self.consent(self.cid("K22")), scope=["Observation"])
+        proof = self.prove(self.unrevoked("K22"), scope=["Observation"])
         signals = list(proof["publicSignals"])
         signals[2] = "2" if signals[2] == "1" else "1"
         first = self.refused_proof("the proof with its purpose signal changed", proof, PROOF_NOT_VALID, signals)
@@ -3209,7 +3460,7 @@ class Run:
 
     def s7_09(self):
         # the proof is back-dated by TOLERANCE + 1 seconds, the TOLERANCE read from the deployed verifier (decision D19)
-        consent, tolerance = self.consent(self.cid("K22")), self.tolerance()
+        consent, tolerance = self.unrevoked("K22"), self.tolerance()
         self.move_time(datetime.fromisoformat(consent.start_date) + timedelta(seconds=tolerance + 5),
                        f"the consent K22 has existed for {tolerance + 1} seconds")
         back = self.trusted()["unix"] - (tolerance + 1)
@@ -3225,7 +3476,7 @@ class Run:
                   checks={"the mined transaction reverts for the reason of the call": sent["reason_at_block"] == sent["reason"]})
 
     def s7_10_keep(self):
-        proof = self.prove(self.consent(self.cid("K22")), scope=["Observation"])
+        proof = self.prove(self.unrevoked("K22"), scope=["Observation"])
         self.state["kept"]["S7-10"] = proof
         self.note(checks={"a valid proof was built before the revocation": bool(proof.get("proof"))})
 
@@ -3391,6 +3642,11 @@ class Run:
                   checks={"the identity of the guardian was verified": bool(
                       [e for e in self.rows(self.cid("L"), "IDENTITY_VERIFICATION", "VALID") if e.get("actor_did") == self.did("Faisal")])})
 
+    def approved_by_faisal(self):
+        """CS-04 and CS-03 need Mr Faisal's approval of Layan's consent (CS-02): without it they are not run."""
+        if not [e for e in self.rows(self.cid("L"), "SIGN_CONSENT", "SUCCESS") if e["actor_did"] == self.did("Faisal")]:
+            raise NotRun("Mr Faisal has not approved Layan's consent yet (CS-02)")
+
     def cs_04(self):
         """Stage 3 on Layan's consent at 1 of 2 (decision D21), between Mr Faisal's approval and Mrs Huda's. The uncle
         signs the approval of Layan's consent over its c with his own wallet, under his own did:key: the screen offers no
@@ -3402,6 +3658,7 @@ class Run:
         from services import access_service, identity_service
         consent_id = self.cid("L")
         layan, faisal, huda, uncle = self.consent(consent_id).patient_did, self.did("Faisal"), self.did("Huda"), self.did("Uncle")
+        self.approved_by_faisal()
         if [e for e in self.rows(consent_id, "SIGN_CONSENT", "SUCCESS") if e["actor_did"] == huda]:
             raise NotRun("Mrs Huda has approved Layan's consent already: the count no longer stands at 1 of 2")
         offered = self.screens.guardian_options(consent_id, self.shot("CS-04_01_guardian_selector_without_uncle"))
@@ -3471,6 +3728,7 @@ class Run:
 
     def cs_03(self):
         from web3.logs import DISCARD
+        self.approved_by_faisal()
         self.approve("L", "Huda", "CS-03_01_guardian_huda_2of2_token", shot_request="CS-03_00_guardian_huda_signing_request")
         mint = self.anchored("L", "CS-03_02_guardian_anchored")
         record = self.issued("L")
@@ -3507,6 +3765,7 @@ class Run:
         # while L has no successor and nothing of it is kept yet, so a continued run never writes over the copy kept
         # before the transition.
         consent_id = self.cid("L")
+        self.token_of("L")                         # a consent whose mint is not confirmed cannot be taken over: not run
         kept = os.path.exists(self.path("app", "retained", "L.json")) and self.retained("L")
         if not self.consent(consent_id).successor_id and not kept:
             self.retain("L")
@@ -3528,7 +3787,7 @@ class Run:
                   new_token_valid=new_valid, successor_state=state_service.lifecycle_state(new, self.trusted()["time"]),
                   checks={"the re-issue is signed by the patient over its commitment":
                               (new.signature_data.get(new.patient_did) or {}).get("version") == 2 and bool(new.commitment),
-                          "one mint and one revocation on chain": bool(mint) and bool(revoke),
+                          "one mint and one revocation on chain": bool(mint) and bool(revoke) and not self.tokens_without_a_row(consent_id),
                           "the old consent names its successor": old.successor_id == new.consent_id and old.revoked,
                           "the transition records the destruction of the copy of L and its keys": bool(destroyed) and shredded,
                           "no copy and no key of L remain right after": copy_of_l == {} and keys_of_l == {},
@@ -3631,7 +3890,8 @@ class Run:
                           "the notice says that delivered data is not recalled": "not recalled" in (m.get("message") or "")})
 
     def cs_11(self):
-        got = self.denied("L2", requester="Mitchell", before="CS-11_01_clinician_revoked_before_request", after="CS-11_02_clinician_denied_revoked")
+        got = self.denied("L2", requester="Mitchell", before="CS-11_01_clinician_revoked_before_request", after="CS-11_02_clinician_denied_revoked",
+                          revoked=True)
         self.note(checks={"nothing is released": got["modules_released"] == []})
 
     def cs_12(self):
@@ -3705,15 +3965,54 @@ class Run:
         parts = [(stage, part) for stage, steps in self.STAGES.items() for sid, part, _ in steps if sid == scenario_id]
         return parts[-1] if parts else None
 
+    # The parts of stage 1 that need the day before the majority of Layan and of the transition patient: from midnight on
+    # the two consents wait for their transition, and no step of these parts can give its expected answer any more.
+    DAY_BEFORE = ("S6-11:creation and the request the day before", "CS-01:", "CS-02:", "CS-04:", "CS-03:", "CS-05:", "CS-06:",
+                  "S6-29:")
+
+    def day_is_over(self):
+        """The midnight on which Layan and the transition patient turned eighteen, once the time of the chain has passed it,
+        else None. The credentials of the run fix it at the first start of stage 1."""
+        from services import capacity_service
+        born = (self.state.get("credentials") or {}).get("birth_date_of_layan_and_the_transition_patient")
+        try:
+            majority = capacity_service.majority_date(born) if born else None
+            return majority if born and self.trusted()["time"] >= majority else None
+        except Exception:                       # the time of the chain could not be read: the part that needs it says so
+            return None
+
+    def day_before_has_passed(self, keys):
+        """Stop when one of the parts `keys` needs the day before the majority (DAY_BEFORE) and has no result yet, and that
+        day is over."""
+        ended = lambda sid: self.state["results"].get(sid, {}).get("result") in (FAIL, NOT_RUN)
+        late = [k for k in keys if k in self.DAY_BEFORE and k not in self.state["done"] and not ended(k.split(":")[0])]
+        majority = self.day_is_over() if late else None
+        if majority is None:
+            return
+        other = list(dict.fromkeys(k.split(":")[0] for k in keys if k not in self.DAY_BEFORE and k not in self.state["done"]
+                                   and not ended(k.split(":")[0])))
+        raise Stop(f"{', '.join(k.split(':')[0] for k in late)} had to be made before {majority:%Y-%m-%d %H:%M} (time zone of "
+                   "this machine), and the time of the chain has passed it: since then Layan and the transition patient are eighteen, "
+                   "and a consent of theirs waits for its transition and grants nothing. These scenarios cannot be made in this folder "
+                   "any more: they need a new deployment and a new folder. To go on without them, "
+                   + (f"start with --stage 1 --only {','.join(other)} for the other scenarios of stage 1, then " if other else "")
+                   + "start with --stage 2.")
+
     def run_part(self, stage, scenario_id, part, function):
-        """One part of one scenario. Whatever happens in it is recorded with the scenario, and the run goes on."""
+        """One part of one scenario. Whatever happens in it is recorded with the scenario, and the run goes on. A part that
+        broke off is tried again at a later start, a part that was not run when run_stage says so (try_again). A wrong
+        answer of the system (WrongAnswer) is a FAIL: the part is done and is never made again. A step by hand that was not
+        made (Stop) ends this start, and the part is taken up by the next one."""
         key = f"{scenario_id}:{part}"
         result = self.state["results"].setdefault(scenario_id, {})
-        if key in self.state["done"] or result.get("result") == NOT_RUN:
+        if key in self.state["done"] or result.get("result") == FAIL or (
+                result.get("result") == NOT_RUN and key not in self.try_again):
             return
         if result.get("result") == ERROR and result.get("failed_part") != key:
             return                                 # an earlier part of this scenario failed in this run
-        again = result.get("message") if result.get("result") == ERROR else None
+        # why the part is made again: the message of an attempt that broke off, was not run, or was left at a step by hand
+        again, was = result.pop("message", None), "was not run" if result.get("result") == NOT_RUN else "broke off"
+        self.try_again.discard(key)
         result.pop("result", None)
         self.current = scenario_id
         self.say(f"  {scenario_id}{' (' + part + ')' if part else ''}: {self.scenarios[scenario_id]['what']}")
@@ -3729,13 +4028,14 @@ class Run:
             for known in (kept.setdefault(cut["part"], []), self.state["added"].setdefault(cut["part"].split(":", 1)[0], [])):
                 known.extend(i for i in rows if i not in known)
             self.state.setdefault("cut_off", []).append(cut["part"])
+        self.was_stopped = False
         if key in self.state.get("cut_off", []):
             self.state["cut_off"].remove(key)
-            again = again or "the tool was stopped while it ran"
+            self.was_stopped, again = not again, again or "the tool was stopped while it ran"
         attempts = kept.setdefault(key, [])
         self.earlier, self.reused = set(attempts), set()
         if again:
-            self.remark(f"{'the part ' + repr(part) if part else 'the scenario'} was run again after an attempt that broke off ({again})")
+            self.remark(f"{'the part ' + repr(part) if part else 'the scenario'} was run again after an attempt that {was} ({again})")
         self.state["running"] = {"part": key, "rows": len(ledger)}
         self.save()
         try:
@@ -3747,7 +4047,19 @@ class Run:
                 result["observed"] = self.state["observed"].get(scenario_id, {})
                 result["result"], result["differences"] = compare(self.scenarios[scenario_id], result["observed"])
         except NotRun as reason:
-            result.update(result=NOT_RUN, message=str(reason))
+            result.update(result=NOT_RUN, failed_part=key, message=str(reason))
+        except Stop as stop:
+            # the mark "running" stays, so that the next start finds the rows of this attempt in the ledger
+            result["message"] = str(stop)
+            self.save()
+            write_summary(os.path.join(self.out, "summary"), [self.scenarios[i] for i in self.order], self.state["results"])
+            raise Stop(self.next_start(stage, key, str(stop))) from None
+        except WrongAnswer as wrong:
+            self.state["done"].append(key)
+            for name in ("failed_part", "message"):
+                result.pop(name, None)
+            result.update(result=FAIL, differences=[redact(wrong)], observed=self.state["observed"].get(scenario_id, {}))
+            self.error_shot(scenario_id)
         except Exception as error:
             # the text of an error, and its traceback, go into the evidence without the RPC endpoint (safe_text.redact)
             result.update(result=ERROR, failed_part=key,
@@ -3755,14 +4067,10 @@ class Run:
                           observed=self.state["observed"].get(scenario_id, {}))
             with open(self.path("errors.log"), "a", encoding="utf-8") as f:
                 f.write(f"\n{datetime.now().isoformat(timespec='seconds')} {key}\n{redact(traceback.format_exc())}")
-            try:
-                self.screens.p.screenshot(path=self.path("screens", f"{scenario_id}_error.png"), full_page=True)
-                self.evidence(f"screens/{scenario_id}_error.png")
-            except Exception:
-                pass
+            self.error_shot(scenario_id)
         added = [e["event_id"] for e in self.ledger() if e["event_id"] not in before]
         self.state["added"].setdefault(scenario_id, []).extend(added)
-        if result.get("result") == ERROR:
+        if result.get("result") in (ERROR, NOT_RUN):
             attempts.extend(added)
         self.state.pop("running", None)
         self.say(f"    -> {result.get('result') or 'part done'}" + (f": {result.get('message') or '; '.join(result.get('differences') or [])}"
@@ -3770,14 +4078,41 @@ class Run:
         self.save()
         write_summary(os.path.join(self.out, "summary"), [self.scenarios[i] for i in self.order], self.state["results"])
 
+    def error_shot(self, scenario_id):
+        try:
+            self.screens.p.screenshot(path=self.path("screens", f"{scenario_id}_error.png"), full_page=True)
+            self.evidence(f"screens/{scenario_id}_error.png")
+        except Exception:
+            pass
+
+    def next_start(self, stage, key, why):
+        """What to do after a step by hand that was not made: the next start takes the part up again, or the run goes on
+        without it, with the options that the tool has."""
+        keys = [f"{sid}:{part}" for sid, part, _ in self.steps]
+        after = keys[keys.index(key) + 1:] if key in keys else []
+        rest = list(dict.fromkeys(k.split(":")[0] for k in after if k not in self.state["done"] and k.split(":")[0] != key.split(":")[0]))
+        return (f"{why[0].upper()}{why[1:]}. Start the tool again with the same folder and the same options: it goes on at this "
+                "step. If the step can never be made, go on without it: " + (
+                    f"--stage {stage} --only {','.join(rest)} for the scenarios after it, then " if rest else "")
+                + f"--stage {stage + 1 if stage in (1, 2) else 'close'}.")
+
     def stage_done(self, stage):
-        return all(f"{sid}:{part}" in self.state["done"] or self.state["results"].get(sid, {}).get("result") in (NOT_RUN, ERROR)
-                   for sid, part, _ in self.STAGES[stage])
+        """True when nothing of the stage is left to make. A scenario that broke off (ERROR) in this stage is left: the
+        next start tries it again."""
+        keys = [f"{sid}:{part}" for sid, part, _ in self.STAGES[stage]]
+
+        def ended(sid, key):
+            result = self.state["results"].get(sid, {})
+            return key in self.state["done"] or result.get("result") in (NOT_RUN, FAIL) or (
+                result.get("result") == ERROR and result.get("failed_part") not in keys)
+        return all(ended(key.split(":", 1)[0], key) for key in keys)
 
     def due_stage(self):
-        """The first stage that has not ended, or "close" when the three stages have."""
+        """The first stage that has not ended, or "close" when the three stages have. A stage that was begun and left with
+        --stage <a later one> (the way on when a scenario cannot be repaired) is not due any more."""
         for stage in (1, 2, 3):
-            if not self.state["stages"].get(str(stage), {}).get("ended"):
+            mark = self.state["stages"].get(str(stage), {})
+            if not mark.get("ended") and not (mark.get("started") and stage < self.state.get("reached", 1)):
                 return stage
         return "close"
 
@@ -3802,6 +4137,10 @@ class Run:
                                f"consents of the transition pass to the patients. The time of the chain is {now:%Y-%m-%d %H:%M}. "
                                "Start the tool again after it.")
                 self.move_time(max(due) + timedelta(minutes=5), "the day of majority begins")
+        if stage == 3 and "L" in self.state["consents"] and not self.state["kept"].get("transition_day") \
+                and self.state["results"].get("CS-07", {}).get("result") != FAIL:
+            raise Stop("CS-07, Layan's take-over of her consent, was not made, so stage 3 has nothing to stand on: start with "
+                       "--stage 2 first, or with --stage close to close the run without stage 3.")
         if stage == 3 and not same_day:
             day = self.state["kept"].get("transition_day")
             if day and now.date().isoformat() <= day:
@@ -3880,10 +4219,19 @@ class Run:
             self.issue_credentials()
         mark = self.state["stages"].setdefault(str(stage), {})
         mark.setdefault("started", datetime.now().isoformat(timespec="seconds"))
+        self.steps = [step for step in self.STAGES[stage] if not only or step[0] in only]
+        keys = [f"{sid}:{part}" for sid, part, _ in self.steps]
+        if stage == 1:
+            self.day_before_has_passed(keys)
+        if not only:
+            self.state["reached"] = max(self.state.get("reached", 1), stage)
+            # what was not run at an earlier start is tried again, but for a part whose day is over
+            not_run = {r.get("failed_part") for r in self.state["results"].values() if r.get("result") == NOT_RUN}
+            self.try_again = {k for k in keys if k in not_run and not (k in self.DAY_BEFORE and self.day_is_over())}
         self.say(f"Stage {stage}")
-        for scenario_id, part, function in self.STAGES[stage]:
-            if only and scenario_id not in only:
-                continue
+        for scenario_id, part, function in self.steps:
+            if stage == 1 and f"{scenario_id}:{part}" in self.DAY_BEFORE:      # a start that began before midnight
+                self.day_before_has_passed(keys)
             self.run_part(stage, scenario_id, part, function)
         if not only and self.stage_done(stage):
             mark["ended"] = datetime.now().isoformat(timespec="seconds")
@@ -3919,10 +4267,12 @@ class Run:
     def export_ledger(self):
         ledger = self.ledger()
         write_json(self.path("ledger", "audit_ledger.json"), ledger)
-        columns = ["timestamp", "action", "actor_role", "onchain", "tx_hash", "block_number", "consent_id", "result", "event_id",
+        # "row" is the position of the row in audit_ledger.json, from 0: other files of the evidence name a row by it
+        columns = ["row", "timestamp", "action", "actor_role", "onchain", "tx_hash", "block_number", "consent_id", "result", "event_id",
                    "actor_did", "patient_did", "scope", "purpose", "metadata", "event_digest"]
         write_csv(self.path("ledger", "audit_ledger.csv"), columns,
-                  [dict(e, scope=json.dumps(e.get("scope")), metadata=json.dumps(e.get("metadata"), default=str)) for e in ledger])
+                  [dict(e, row=i, scope=json.dumps(e.get("scope")), metadata=json.dumps(e.get("metadata"), default=str))
+                   for i, e in enumerate(ledger)])
         by_id = {e["event_id"]: e for e in ledger}
         for sid, events in self.state["added"].items():
             write_json(self.path("ledger", "by_scenario", f"{sid}.json"), [by_id[i] for i in events if i in by_id])
@@ -4265,7 +4615,7 @@ class Run:
             f.write("# Timings\n\n"
                     "Table 5.10, the local operations (decision D27). The final run does not measure them: they are measured "
                     "on the machine of the measurement, from the repository root, on a clean tree at the tagged commit of "
-                    "the run (git status shows nothing), so that the build line of the file reads 'build <commit>' without "
+                    "the run (git status --short --untracked-files=no shows nothing), so that the build line of the file reads 'build <commit>' without "
                     "'with N tracked files changed':\n\n"
                     f"    python3 tools/measure_local_timing.py --out {out_local}\n\n"
                     "It makes 1,000 trials of each operation and reports the median, the mean, the minimum and the maximum, "
@@ -4558,11 +4908,12 @@ def preflight(run, signer, stage):
     if not parties.rehearsal and refusals.lower() != str(parties.refusals_address or "").lower():
         raise Stop(f"The key typed is the key of {refusals}, and the Refusals account of the scenario list is "
                    f"{parties.refusals_address}.")
-    need = sum(REFUSALS_SENT) * price_now
+    need, first_start = sum(REFUSALS_SENT) * price_now, stage == 1 and not run.state["stages"].get("1")
     held = w3.eth.get_balance(refusals)
     say("Refusals account", f"{refusals}, {w3.from_wei(held, 'ether'):.6f} ETH (the {len(REFUSALS_SENT)} refused transactions "
                             f"need at most {sum(REFUSALS_SENT):,} gas = {w3.from_wei(need, 'ether'):.6f} ETH at this price)")
-    if stage == 1 and held < need:
+    # a stage 1 that is continued has paid for a part already: the two balances then stop nothing, and the lines name them
+    if first_start and held < need:
         raise Stop(f"The Refusals account {refusals} holds {w3.from_wei(held, 'ether'):.6f} ETH, below the "
                    f"{w3.from_wei(need, 'ether'):.6f} ETH ({sum(REFUSALS_SENT):,} gas at this price) that the "
                    f"{len(REFUSALS_SENT)} refused transactions may need.")
@@ -4571,7 +4922,7 @@ def preflight(run, signer, stage):
     say("Balance of the signer", f"{w3.from_wei(balance, 'ether'):.6f} ETH")
     say("Gas price", f"{w3.from_wei(price, 'gwei'):.4f} gwei")
     say("Estimated cost of one whole run", f"about {ESTIMATED_GAS:,} gas = {w3.from_wei(cost, 'ether'):.6f} ETH at this price")
-    if stage == 1 and balance < cost:
+    if first_start and balance < cost:
         raise Stop(f"The balance of the signer ({w3.from_wei(balance, 'ether'):.6f} ETH) is below the estimated cost of the run "
                    f"({w3.from_wei(cost, 'ether'):.6f} ETH at {w3.from_wei(price, 'gwei'):.4f} gwei).")
     now = run.trusted()
@@ -4766,7 +5117,7 @@ def main(argv=None, ask=input):
         url = run.start_application(application, args.port)
         port = int(url.rsplit(":", 1)[1])
         # the address that the steps made by hand name: on a cloud machine, the address that it forwards the port to (decision Q7)
-        run.url = codespace_origin(port) or url
+        run.url = forwarded_origin(port) or url
         run.start_browser(url)
         print(f"The application of the run answers at {url} (database {database})")
         if not args.rehearsal:

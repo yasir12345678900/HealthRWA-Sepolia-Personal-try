@@ -45,7 +45,10 @@ D17, D18, D19, D29 and Q6). Every command is run from the root of the repository
     python3 -m playwright install --with-deps chromium
     python3 -m pytest -q tests/ -p no:cacheprovider
 
-A test whose build, tool or file is missing on the machine is skipped with its reason (`-rs` lists the reasons).
+A test whose build, tool or file is missing on the machine is skipped with its reason (`-rs` lists the reasons). To run
+the tests of the decision circuit on a machine that does not hold the key of the run, make a development key with
+`bash zk/build_decision.sh`, then run `node tools/compile_v4.js`. The two files that this changes,
+`contracts/HalahDecisionVerifier.sol` and `blockchain/abi/HalahDecisionVerifier.json`, are not committed.
 
 ### Deployment and its checks (decision D18)
 On the cloud machine of the run, opened from the archive repository, with `PRIVATE_KEY` (a secret of that machine) and
@@ -104,8 +107,9 @@ never written), prints the address at which the browser that holds MetaMask open
 evidence folder `evidence/final_run_<date>_sepolia`. The repository is not pulled or edited until the run is closed.
 
 ### Measurements (decision D27)
-After the run, on the cloud machine of the run, on a clean tree at the tagged commit (`git status` shows nothing), with
-the key of the run and the two development builds in `zk/build`:
+After the run, on the cloud machine of the run, on a clean tree at the tagged commit
+(`git status --short --untracked-files=no` shows nothing), with the key of the run and the two development builds in
+`zk/build`:
 
     python3 tools/measure_local_timing.py --out <evidence>/timings/metrics_local.json     Table 5.10, and the request path with the decision proof verified locally
     python3 tools/measure_proof_timing.py --out <evidence>/timings/proof_timing.json     Table 7.5

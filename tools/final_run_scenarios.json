@@ -2954,7 +2954,7 @@
     "stage 3: the second midnight has passed (with --same-day the stage runs on the day of the transition, and this scenario is then recorded as failed)",
     "the circuit build in zk/build that matches the deployed Groth16 verifier"
    ],
-   "note": "The decision decides pass or fail. Whether the request was made on the following day is written beside it: on the same day the row reads PASS with the remark 'made on the day of the transition'."
+   "note": "The request must be made on a later day than the transition. On the same day the scenario is recorded as failed."
   },
   {
    "id": "CS-09",

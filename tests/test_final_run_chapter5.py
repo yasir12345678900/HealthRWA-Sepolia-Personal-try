@@ -579,6 +579,74 @@ def test_a_failed_request_of_S5_12_without_the_mint_receipt_is_an_error(rehearsa
     assert "screens/S5-01_04_guardian_B_2of2_token.png" in run.state["results"]["S5-01"]["evidence"]
 
 
+def test_the_rows_of_the_application_tell_a_request_refused_without_a_decision_from_a_refused_one(rehearsal, monkeypatch):
+    """What refused_without_a_decision of the tool reads is what the application records: a click before the signature, and
+    a node that does not answer while the proof is made or verified, are no answer of the decision rule; a signature of
+    another account and an error that is not the node's are."""
+    r, run = rehearsal, rehearsal.run
+    from eth_account import Account
+    from services import blockchain_service as bc
+    run.state["stages"]["1"], run.current = {"started": "rehearsal"}, "S5-01"
+    run.issue_credentials()
+    run.issue("K22")
+    consent_id, clinician = run.cid("K22"), run.did("did:hospital:001")
+
+    def row():
+        return run.rows(consent_id, "DATA_ACCESS")[-1]
+
+    def click(sign=None):
+        at = run.screens.clinician(consent_id, clinician, ["Observation"])
+        if sign:
+            monkeypatch.setattr(run.screens, "sign", sign)
+            run.screens.prepare_and_sign(at, consent_id, clinician)
+        [b for b in at.button if b.label.startswith("Request Data Access")][0].click().run()
+        assert not at.exception
+        return row()
+    unsigned = click()
+    assert unsigned["result"] == "DENIED" and unsigned["metadata"]["deny_codes"] == ["IDENTITY-INVALID"]
+    assert r.tool.refused_without_a_decision(unsigned) == "the button was clicked before the request was signed"
+    other = Account.create()
+    foreign = click(lambda typed: other.sign_typed_data(full_message=typed).signature.to_0x_hex())
+    assert foreign["result"] == "DENIED" and foreign["event_id"] != unsigned["event_id"]
+    assert foreign["metadata"]["deny_codes"] == ["IDENTITY-INVALID"] and r.tool.refused_without_a_decision(foreign) is None
+
+    def request_while(error):
+        def broken(statement):
+            raise error
+        monkeypatch.setattr(bc, "prove_statement", broken)
+        run.screens.request(consent_id, clinician, ["Observation"])
+        return row()
+    monkeypatch.setattr(run.screens, "sign", run.sign_for)
+    outage = request_while(ConnectionError("HTTPSConnectionPool(host='node.example', port=443): Read timed out. (read timeout=10)"))
+    assert outage["metadata"]["deny_codes"] == ["PROOF-FAILED"]
+    assert r.tool.refused_without_a_decision(outage).startswith("the node did not answer or answered with an error (HTTPSConnectionPool")
+    wrong = request_while(RuntimeError("the trees built from the events of the contract do not give its roots"))
+    assert wrong["metadata"]["deny_codes"] == ["PROOF-FAILED"] and r.tool.refused_without_a_decision(wrong) is None
+
+
+def test_a_mint_that_ended_with_the_application_is_anchored_from_the_guardian_screen(rehearsal, monkeypatch):
+    """The application stopped after it recorded MINT_SBT and before the receipt: no ONCHAIN_MINT row ever comes. The tool
+    clicks "Anchor on <network> now" on the Guardian screen once, the chain is asked for the token first, and it is minted."""
+    r, run = rehearsal, rehearsal.run
+    from services import anchor_service
+    run.state["stages"]["1"], run.current = {"started": "rehearsal"}, "S5-01"
+    run.issue_credentials()
+    run.create("K22")
+    run.approve("K22", "did:parent:A")
+    submit = anchor_service.anchor_async
+    monkeypatch.setattr(anchor_service, "anchor_async", lambda consent, audit_db, consent_db: {"status": "running"})     # its job ends with it
+    run.approve("K22", "did:parent:B")
+    monkeypatch.setattr(anchor_service, "anchor_async", submit)
+    assert run.rows(run.cid("K22"), "MINT_SBT") and not run.rows(run.cid("K22"), "ONCHAIN_MINT")
+    monkeypatch.setattr(r.tool, "MINT_WAIT", 0, raising=False)
+    wait = run.wait
+    monkeypatch.setattr(run, "wait", lambda what, read, seconds=300: wait(what, read, min(seconds, 60)))
+    assert run.anchored("K22")["result"] == "SUCCESS"
+    actions = [e["action"] for e in run.rows(run.cid("K22")) if e["action"] in ("MINT_SBT", "ONCHAIN_LOOKUP", "ONCHAIN_MINT")]
+    assert actions == ["MINT_SBT", "ONCHAIN_LOOKUP", "ONCHAIN_MINT"] and run.token.consent_count() == 1
+    assert "the anchoring was submitted again on the Guardian screen" in run.state["results"]["S5-01"]["notes"][0]
+
+
 def test_the_run_never_lets_a_test_wallet_sign_for_a_metamask_account(rehearsal, tmp_path):
     """Decision D4: outside a rehearsal the parties of Layan's case sign by hand in MetaMask. The tool holds no wallet of
     theirs, its signing callback signs nothing for them, and an approval of Mr Faisal is a step by hand: the tool says

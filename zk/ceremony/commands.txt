@@ -19,11 +19,13 @@ Files
 The hashes snarkjs shows are four lines of four groups of eight hex digits. They are copied as they are shown.
 
 
-BEFORE THE FIRST CONTRIBUTION (coordinator)
+BEFORE THE VALUE OF THE BEACON EXISTS (coordinator)
   Fix the beacon and announce it to both contributors: its source, stated so that anyone can read the value later (for
-  example the hash of an Ethereum mainnet block whose number is announced now, a block that comes after the day set for
-  Contributor 2). The source is written down exactly as announced: it goes into the record. The value itself is read
-  only once Contributor 2 has sent back their key.
+  example the hash of an Ethereum mainnet block whose number is announced now, a block that is made after Contributor 2
+  has sent back their key). The source is written down as it was announced and when: it goes into the record. The value
+  itself is read only once Contributor 2 has sent back their key.
+  In this ceremony the beacon was announced to both contributors on 25 December 2026, after the second contribution and
+  before the block was made.
 
 
 COORDINATOR (from the root of the repository)
@@ -68,7 +70,7 @@ COORDINATOR (from the root of the repository)
          --zkey zk/build/ceremony/halah_decision_final.zkey \
          --contributor "Contributor 1" "<the hash Contributor 1 sent, as shown>" \
          --contributor "Contributor 2" "<the hash Contributor 2 sent, as shown>" \
-         --beacon <BEACON> --beacon-iterations 10 --beacon-source "<the source announced before the first contribution>"
+         --beacon <BEACON> --beacon-iterations 10 --beacon-source "<the source, worded as it was announced and when>"
      Every check must show PASS and the last line must be CEREMONY KEY ACCEPTED. The key is refused when its phase one
      is not the Hermez file, when the r1cs is not that of the decision circuit of depth 16, when snarkjs zkey verify
      refuses it, when it holds fewer than two contributions besides the beacon, when it is not closed by the beacon

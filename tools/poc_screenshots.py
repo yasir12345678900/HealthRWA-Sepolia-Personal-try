@@ -1,13 +1,12 @@
 """End-to-end browser walkthrough of HALAH (Patient -> Guardian x2 -> Clinician -> Revoke -> Auditor) with full-page
 screenshots. Start the app first (streamlit run app.py), then:  python3 tools/poc_screenshots.py
-Env: POC_URL (default http://localhost:8501), POC_OUT (default evidence/poc_2026-09-24; set a new folder for a new run),
+Env: POC_URL (default http://localhost:8501), POC_OUT (default evidence/poc_new; set a new folder for a new run),
 POC_DOCTOR (default did:hospital:001), CHROMIUM (optional browser path).
 One consent goes through the whole chain: creation, two approvals, anchoring, access, refusals, revocation, audit.
-The screenshots keep their file names (doctor_...), so that a new run can be laid beside the run of 24 September.
 Every scenario of the thesis is run by tools/final_run.py."""
 import os, re, sys, time, json
 from playwright.sync_api import sync_playwright, expect
-OUT = os.environ.get("POC_OUT", "evidence/poc_2026-09-24")
+OUT = os.environ.get("POC_OUT", "evidence/poc_new")
 os.makedirs(OUT, exist_ok=True)
 URL = os.environ.get("POC_URL", "http://localhost:8501")
 DOCTOR = os.environ.get("POC_DOCTOR", "did:hospital:001")

@@ -1,6 +1,6 @@
 // node zk/verify_ceremony.js record --r1cs <file> --ptau <file> --zkey <file>
 //        --contributor "<role>" "<contribution hash it showed>"     once for each contributor, in the order of the contributions
-//        --beacon <hex> --beacon-iterations <n> --beacon-source "<the public source fixed before the first contribution>"
+//        --beacon <hex> --beacon-iterations <n> --beacon-source "<the public source, announced before its value exists>"
 //        [--record <folder>]                                          default zk/ceremony, the tracked folder of the record
 //        [--replace]                                                  replace a record and verification key already in the folder
 // node zk/verify_ceremony.js check-key --ptau <file> --zkey <file>  the checks of the key alone, for zk/build_decision.sh

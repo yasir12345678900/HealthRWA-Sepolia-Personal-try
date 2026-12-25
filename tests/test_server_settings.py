@@ -147,7 +147,7 @@ def test_the_application_page_loads_and_runs_over_its_own_websocket(served):
     assert b"HALAH System" in blob
 
 
-def test_websocket_from_the_address_that_the_codespace_forwards_is_accepted_and_from_another_refused(tmp_path, monkeypatch):
+def test_websocket_from_the_address_that_the_cloud_machine_forwards_is_accepted_and_from_another_refused(tmp_path, monkeypatch):
     """Decision Q7: the application started with the command of tools/final_run.py on a cloud machine, which adds the address
     at which the machine forwards its port to server.corsAllowedOrigins. A WebSocket opened with that address as its
     Origin, as the browser of the owner of the machine opens it, is accepted; one opened from another site, or from the
@@ -162,7 +162,7 @@ def test_websocket_from_the_address_that_the_codespace_forwards_is_accepted_and_
                         ("GITHUB_CODESPACES_PORT_FORWARDING_DOMAIN", "app.github.dev")):
         monkeypatch.setenv(name, value)
     port = _free_port()
-    origin = final_run.codespace_origin(port)
+    origin = final_run.forwarded_origin(port)
     command = final_run.application_command(port)
     assert origin == f"https://sample-machine-0000-{port}.app.github.dev"
     assert command[command.index("--server.corsAllowedOrigins") + 1] == origin
@@ -178,4 +178,4 @@ def test_websocket_from_the_address_that_the_codespace_forwards_is_accepted_and_
     with contextlib.contextmanager(_serve)(tmp_path, command, port):
         assert opening(origin) == 101
         assert opening(FOREIGN) == 403
-        assert opening(f"https://another-codespace-x2k9-{port}.app.github.dev") == 403
+        assert opening(f"https://another-machine-0001-{port}.app.github.dev") == 403
