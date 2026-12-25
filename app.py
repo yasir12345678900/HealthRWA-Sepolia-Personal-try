@@ -150,6 +150,11 @@ role = st.sidebar.selectbox(
     "Select Access Role",
     ["Patient", "Guardian", "Clinician", "Auditor"]
 )
+# The answer to a submitted request that was not drawn (see _request) waits only for a run that a click on the button of
+# the request started. Any other run takes it out here, so no record stays in the session.
+_sent = st.session_state.setdefault("submitted_request", {})
+if not any(st.session_state.get(_k) for _k in ("request_vi_fail", "request_active", "request_inactive")):
+    _sent.pop("answer", None)
 onchain_ui.render_chain_badge()
 # Decision D3: a guardian, a clinician or an attesting clinician learns the did:key identifier of its wallet from one
 # signature over a statement that approves nothing. The credential of the party is issued to that identifier.
@@ -335,16 +340,20 @@ def _take_over(_c, _patient, _t, _successor=None, _signature=None):
     _prepared = {"signature": _signature or "", "source": repo.query_patient}
     if not getattr(_c, "successor_id", None) and _successor is not None:
         _prepared.update(successor=_successor, verify_sig=identity_service.approval_verifier(_successor))
-    if bc.v4_enabled():
-        with st.spinner(f"Re-issuing on {onchain_ui.network_label()} - waiting for block confirmation (mint, then revoke)..."):
-            _tr = capacity_service.execute_transition(_c, _mint, _revoke_old, now=_now, **_prepared)
-    else:
+
+    def _transition():
         _tr = capacity_service.execute_transition(_c, _mint, _revoke_old, now=_now, **_prepared)
-    _new = _tr.get("successor")
-    if "successor" in _prepared and _new is not None and _patient in (_new.signature_data or {}):
-        _new.signature_data[_patient]["version"] = 2          # signed over the commitment, like every approval
-        consent_db.update(_new)
-    return _tr
+        _new = _tr.get("successor")
+        if "successor" in _prepared and _new is not None and _patient in (_new.signature_data or {}):
+            _new.signature_data[_patient]["version"] = 2      # signed over the commitment, like every approval
+            consent_db.update(_new)
+        return _tr
+
+    if not bc.v4_enabled():
+        return _transition()
+    # A second click ends this run where the spinner closes, so the re-issued consent is stored complete before that.
+    with st.spinner(f"Re-issuing on {onchain_ui.network_label()} - waiting for block confirmation (mint, then revoke)..."):
+        return _transition()
 
 
 def _transition_notes(_tr):
@@ -423,7 +432,15 @@ if role == "Patient":
     guardian_list = [did_resolver.canonical_did(g.strip()) for g in guardians.split(",") if g.strip()]
 
     st.markdown("---")
-    if st.button("Initial Consent"):
+    # One form makes one consent: a second click on the same form names the consent that it made and creates none.
+    _form = (patient_did, patient_wallet.strip(), clinician.strip(), *guardian_list, tuple(scope), jurisdiction,
+             int(threshold_n), start_text, expiry_text, trigger_event.strip())
+    _made = st.session_state.setdefault("consents_of_forms", {})
+    _create, _same = st.button("Initial Consent"), consent_db.get(_made.get(_form))
+    if _create and _same is not None and not getattr(_same, "revoked", False):
+        st.success(f"This form created the consent {_same.consent_id}. This click created nothing: change the form (for "
+                   "example the start time) to create another consent.")
+    elif _create:
         if not scope:
             st.error("Select at least one EMR module for the data access scope.")
             st.stop()
@@ -494,6 +511,7 @@ if role == "Patient":
             st.error(f"Consent specification rejected: {_e}")
             st.stop()
         consent_db.save(consent)
+        _made[_form] = consent.consent_id
 
         # 触发审计日志并捕获返回值记录虚拟交易
         log_entry = audit_db.log(
@@ -826,6 +844,9 @@ if role == "Guardian":
             if not _signed:
                 st.error("EIP-712 signature verification failed - approval rejected.")
                 st.stop()
+            # From here until the mint is submitted nothing is drawn: a second click ends this run at its next use of the
+            # page, and it would leave an approval without its record, or a consent at its threshold without its mint.
+            _said = st.container()
             # Line 21 of Algorithm 5.1, now that the approval is signed by the key bound to the guardian: the evidence
             # of the verification is recorded, and an approval whose evidence cannot be recorded is refused.
             _id = identity_service.record_verification(_id, functools.partial(
@@ -838,7 +859,6 @@ if role == "Guardian":
             consent.signature_data[did] = _approval
             consent.signatures.append(did)
             consent_db.update(consent)
-            _draw_state()
 
             # 记录审计并回填链上凭证
             _meta = {
@@ -865,9 +885,6 @@ if role == "Guardian":
                 metadata=_meta
             )
 
-            _over = " over the consent commitment" if _approval.get("version") else ""
-            st.success(f"Guardian identity and credential verified; EIP-712 signature{_over} verified (signer {_addr[:10]}...). Multi-sig: {len(guardian_approvals(consent))}/{consent.threshold}")
-
             # 如果多签满足阈值，铸造SBT令牌
             # The threshold N decides issuance (Algorithm 5.2): the N-th distinct valid approval from a member of G
             # submits the mint. The local identifier and its MINT_SBT row are the record that the mint was
@@ -885,12 +902,9 @@ if role == "Guardian":
                              patient_did=consent.patient_did, consent_id=consent.consent_id, scope=consent.scope,
                              purpose=consent.purpose, result=APPROVAL_REJECTED,
                              metadata=dict(_count, algorithm="5.2", approval_by=did, time_source=_gt["source"]))
-                st.error(f"Threshold not met: {count_refusal_words(_count)}. The consent is not issued and no mint "
-                         "is submitted. The refusal is recorded in the audit ledger.")
             elif _count is not None and _count["result"] == APPROVAL_THRESHOLD_MET:
                 consent.token_id = f"SBT-LOCAL-{consent.consent_id[:8]}"
                 consent_db.update(consent)
-                _draw_state()                              # the state that the approval and the token leave
                 mint_log = audit_db.log(
                     actor_did="Blockchain",
                     actor_role="SmartContract",
@@ -908,7 +922,16 @@ if role == "Guardian":
                     data_vault.default_vault().seal_from_source(consent, repo.query_patient)
                 except Exception:
                     pass
-                if onchain_mode():
+                onchain_ui.render_onchain_anchor_async(consent, audit_db, consent_db)
+
+            _draw_state()                                  # the state that the approval and the token leave
+            with _said:
+                _over = " over the consent commitment" if _approval.get("version") else ""
+                st.success(f"Guardian identity and credential verified; EIP-712 signature{_over} verified (signer {_addr[:10]}...). Multi-sig: {len(guardian_approvals(consent))}/{consent.threshold}")
+                if _count is not None and _count["result"] == APPROVAL_REJECTED:
+                    st.error(f"Threshold not met: {count_refusal_words(_count)}. The consent is not issued and no mint "
+                             "is submitted. The refusal is recorded in the audit ledger.")
+                elif _count is not None and _count["result"] == APPROVAL_THRESHOLD_MET and onchain_mode():
                     # nothing is minted yet: the token exists once the receipt of the mint is confirmed
                     st.markdown(f"""
                     <div class="blockchain-badge" style="border-left-color: #00f5d4;">
@@ -917,7 +940,7 @@ if role == "Guardian":
                         • <b>Status:</b> {len(guardian_approvals(consent))}/{consent.threshold} guardian approval reached - the consent stays PENDING_TOKEN until the receipt of the mint on {onchain_ui.network_label()} is confirmed, and until then a request is refused.
                     </div>
                     """, unsafe_allow_html=True)
-                else:
+                elif _count is not None and _count["result"] == APPROVAL_THRESHOLD_MET:
                     st.balloons()
                     st.markdown(f"""
                     <div class="blockchain-badge" style="border-left-color: #00f5d4;">
@@ -926,9 +949,8 @@ if role == "Guardian":
                         • <b>Status:</b> {len(guardian_approvals(consent))}/{consent.threshold} guardian approval reached - on-chain anchoring result shown below.
                     </div>
                     """, unsafe_allow_html=True)
-                onchain_ui.render_onchain_anchor_async(consent, audit_db, consent_db)
-            elif len(guardian_approvals(consent)) > consent.threshold:
-                st.caption("The threshold was reached before this approval: it is recorded, and no new token is minted.")
+                elif len(guardian_approvals(consent)) > consent.threshold:
+                    st.caption("The threshold was reached before this approval: it is recorded, and no new token is minted.")
 
         # ---- Revocation by a guardian (Algorithm 6.4) ----
         # The control is offered for every consent that is found, also a revoked or a re-issued one, so that a
@@ -962,6 +984,15 @@ if role == "Guardian":
 # ==========================
 # ROLE: Clinician (SRQ3, SRQ4, SRQ5)
 # ==========================
+def _answer_words(_out):
+    """The answer to one submitted request in a few words: the outcome, the first deny code, and the transaction in
+    which the verifier contract accepted the proof."""
+    _tx = (_out.get("verification") or {}).get("tx_hash")
+    if _out["outcome"] == request_service.GRANTED:
+        return "Access Granted" + (f" (tx {_tx})" if _tx else "")
+    return "Access Denied" + (f" (deny code {_out['deny_code']})" if _out["deny_code"] else "")
+
+
 def _show_request_outcome(_out, _empty_scope=False):
     """The answer to one submitted request (Algorithm 6.5): the released modules, or one line that names the
     failed checks and the deny code, the first code of the table of Section 6.3.1 that applies (decision D11); the
@@ -1257,16 +1288,35 @@ if role == "Clinician":
                     demo_label="Sign with the demonstration key (demonstration only: no chain is configured)",
                     field_label="Signature of the request (0x...)", wallet_label="Sign the request with wallet")
 
+            # A signed request is submitted once. A second click on the button during the submission ends the run that
+            # submits, at its next use of the page or of the session, so the answer is put in _sent before that and the
+            # run of the second click draws it. After that only the words of the answer are kept.
+            _undrawn = _sent.pop("answer", None)
+
             def _request():
                 # One click: the request path runs once, from the signature of the request (line 1) and the lifecycle
                 # check (STATE_CHECK) to the release by Algorithm 6.5 (DATA_ACCESS). On ALLOW the signed statement is
-                # proved and verified before anything is decrypted. A signed request is submitted once.
-                _out = request_service.submit_request(consent, requester, scope, _req_purpose, source=repo.query_patient,
-                                                      time=_t, prepared=_prepared, signature=_signature)
-                st.session_state.pop("prepared_request", None)
+                # proved and verified before anything is decrypted. The prepared request is taken out of the session
+                # before it is submitted.
+                _out = _undrawn
+                if _prepared is not None or not request_service.is_prepared_for(_sent.get("request"), consent, requester,
+                                                                                scope, _req_purpose):
+                    with st.spinner("Submitting the request - one click is enough, wait for the answer..."):
+                        st.session_state.pop("prepared_request", None)
+                        # These words stay when the submission stops with an error, and the next click shows them.
+                        _sent.update(words="no answer was recorded", request=_prepared and {
+                            _k: _prepared[_k] for _k in ("consent_id", "requester_did", "scope", "purpose")})
+                        _out = request_service.submit_request(consent, requester, scope, _req_purpose, source=repo.query_patient,
+                                                              time=_t, prepared=_prepared, signature=_signature)
+                        _sent.update(answer=_out, words=f"answered: {_answer_words(_out)}")
+                elif _out is None:
+                    st.info(f"This request was submitted once and {_sent['words']}. This click submitted nothing. "
+                            "To make another request, prepare it and sign it again.")
+                    return
                 if _out.get("decision"):
                     _draw_matrix(_out["decision"], _out["failed_checks"], _out["deny_code"])
                 _show_request_outcome(_out, _empty_scope=not scope)
+                _sent.pop("answer", None)
 
             # A requester who fails VI is refused before any consent detail or data is shown (Algorithm 4).
             if not _m["VI"]:
@@ -1301,7 +1351,7 @@ if role == "Clinician":
                 else:
                     _label = ("Request Data Access (Groth16 ZK proof)" if zk_available()
                               else "Request Data Access (integrity proof - ZK placeholder)")
-                if st.button(_label, type="primary"):
+                if st.button(_label, type="primary", key="request_active"):
                     _request()
 
             else:

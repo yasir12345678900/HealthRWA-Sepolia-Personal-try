@@ -12,3 +12,8 @@ gatherUsageStats = false
 # An error that the application does not catch shows its type on the screen, with Streamlit's fixed notice that the
 # details are hidden; its message and its trace stay in the log of the server.
 showErrorDetails = "type"
+[runner]
+# A click while the page still runs waits for that run to reach its next use of the page or of the session. With the
+# default the page is run again at once beside it, and a second click on a button makes its step twice at the same time
+# (a request, a mint or a revoke is submitted a second time).
+fastReruns = false
