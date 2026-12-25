@@ -981,7 +981,7 @@ class _CaseStudy:
         run.kept_record = lambda key: SimpleNamespace(consent_id="c-L2")
         run.tolerance = lambda: 264
         run.prove = lambda consent, **request: {"proof": "kept before the revocation", "publicSignals": ["0"] * 7}
-        run.root_changed = lambda proof: {"waited_s": 0}
+        run.root_changed = lambda proof: {"waited_s": 0, "revocation_root_on_chain": "2"}
         run.refused_proof = lambda label, proof, expect, signals=None: {          # the refused verification of decision D20
             "sent": True, "status": 0, "tx_hash": "0x" + "c9" * 32, "reason": expect, "reason_at_block": expect}
 
@@ -1091,6 +1091,56 @@ def test_take_over_by_hand_waits_for_the_row_that_closes_the_transition_not_for_
     assert run.state["hand_steps"][-1]["party"] == layan and run.state["hand_steps"][-1]["recorded_at"]
     assert any("recorded the end of the transition (its CAPACITY_TRANSITION row SUCCESS, or REVOKE-PENDING" in line
                for line in said)
+
+
+# what the application writes for L2 after its record says revoked, by the second at which it comes
+REVOKED_ROW = ("REVOKE_CONSENT", "SUCCESS", {"revocation": "REVOKED"})
+FAILED_FIRST = [("ONCHAIN_REVOKE", "FAILED", {"error": "no receipt"}), REVOKED_ROW]
+REVOKE_ROWS = {"confirmed": {6: [("ONCHAIN_REVOKE", "SUCCESS", {}), REVOKED_ROW]},
+               "retried": {6: FAILED_FIRST, 20: [("ONCHAIN_REVOKE", "SUCCESS", {})]},
+               "no token": {2: [("REVOKE_CONSENT", "SUCCESS", {"revocation": "REVOKED", "onchain": {"status": "NOT_APPLICABLE"}})]},
+               "no row": {}, "failed": {6: FAILED_FIRST}}
+
+
+@pytest.mark.parametrize("continued", [False, True])
+@pytest.mark.parametrize("case, ends, missing", [
+    ("confirmed", 6, None), ("retried", 20, None), ("no token", 2, None),
+    ("no row", None, "the ledger holds no REVOKE_CONSENT row SUCCESS and no ONCHAIN_REVOKE row"),
+    ("failed", None, "the ledger holds no confirmed ONCHAIN_REVOKE row (the last one is FAILED: no receipt)")])
+def test_revocation_by_hand_is_read_once_its_rows_are_written_and_the_bound_names_what_is_missing(
+        tool, listed, tmp_path, monkeypatch, case, ends, missing, continued):
+    """A revocation by hand: the record says revoked before the on-chain revoke is submitted, and its rows come after the
+    receipt, or after a retry. The tool waits for them, on a continued run whose record is revoked already as well, and
+    reads the root after them. A revocation without a token has no ONCHAIN_REVOKE row, and none is waited for. After
+    REVOKE_WAIT seconds the step ends with what the ledger still misses. A clock of the test stands in for the time."""
+    rows, clock, said, record = [], {"now": 0}, [], {"revoked": continued}
+    run = _continued(tool, listed, tmp_path, rows)
+    layan = listed.about["consents"]["L"]["patient"]
+    assert run.parties.by_hand(layan)                                 # Layan signs by hand in the run
+    run.state["consents"]["L2"], run.url, run.current, run.say = "c-L2", "http://127.0.0.1:8501", "CS-09", said.append
+    run.state["kept"].update({"root_before_L2": "111"} if continued else {})
+    run.screens.row("c-L2", "ONCHAIN_MINT", "SUCCESS", actor="Blockchain", token_id="SBT-9")
+    run.screens.row("c-L2", "REVOKE_CONSENT", "DENIED", actor=layan)  # a first request that was refused does not count
+    run.screens.my_consents = lambda patient, shot=None: run.screens.shot(shot)
+    run.record = lambda consent_id: dict(record)
+    confirmed = lambda: any((e["action"], e["result"]) == ("ONCHAIN_REVOKE", "SUCCESS") for e in rows)
+    run.token = SimpleNamespace(revocation_root=lambda: 222 if confirmed() else 111)
+
+    def sleep(seconds):
+        clock["now"] += seconds
+        record.update(revoked=True)                                   # Layan has clicked Revoke
+        for action, result, metadata in REVOKE_ROWS[case].get(clock["now"], []):
+            run.screens.row("c-L2", action, result, **metadata)
+    monkeypatch.setattr(tool, "time", SimpleNamespace(time=lambda: clock["now"], sleep=sleep))
+    if missing:
+        with pytest.raises(RuntimeError, match=re.escape(missing)):
+            run.patient_revoke("L2", None, None)
+        assert clock["now"] == tool.REVOKE_WAIT + (0 if continued else 1)       # Layan's click came at the first second
+    else:
+        revoke, onchain, before, after, number = run.patient_revoke("L2", None, None)
+        assert clock["now"] == ends and (before, number) == ("111", 9) and revoke["result"] == "SUCCESS"
+        assert (onchain, after) == (None, "111") if case == "no token" else (onchain["result"], after) == ("SUCCESS", "222")
+    assert len([line for line in said if f"waits at most {tool.REVOKE_WAIT} seconds for its confirmed on-chain revoke" in line]) == 1
 
 
 @pytest.mark.parametrize("missing", ["L", "L2", None])
@@ -3189,6 +3239,84 @@ def test_refused_verifications_whose_send_broke_off_after_the_node_took_them_are
     run.run_part(3, "CS-12", "", "cs_12")
     assert results["CS-12"]["result"] == tool.PASS, (results["CS-12"].get("message"), results["CS-12"].get("differences"))
     assert run.state["observed"]["CS-12"]["new_proof"] == "NO PROOF" and w3.eth.get_transaction_count(account) == count + 2
+
+
+@pytest.mark.parametrize("attempts, lag", [(1, 0), (2, 0), (1, 3)])
+def test_revocation_by_hand_confirmed_seconds_after_the_record_says_revoked_passes_cs_09(refusals_chain, tool, monkeypatch,
+                                                                                          attempts, lag):
+    """CS-09 by hand on the in-memory chain, in the order of revocation_service.revoke: the record of L2 says revoked, the
+    revoke reaches the chain six seconds later, and its rows are written after its receipt. With two attempts the first
+    one fails, REVOKE_CONSENT is written, and the retry confirms six seconds after it. The tool reads the rows and the
+    root after the confirmation and sends the refused verification within one second of it. No proof is built while it
+    waits for the confirmation. With a lag, the node gives the old root for that many seconds after the confirmation,
+    and the tool waits for the new one. The application runs in a thread that moves only while the tool sleeps, on a
+    clock of the test."""
+    import threading
+    from services import data_vault, key_store, revocation_service
+    c, run = refusals_chain, refusals_chain.run
+    l2, blob = run.cid("L2"), {"Observation": {"ciphertext": "ab" * 16, "nonce": "cd" * 12, "key_id": "k"}}
+    c.records[l2]["token_id"] = f"SBT-{c.tokens['L2']}"
+    run.state["consents"]["L"] = "c-L"                                # L, whose copy CS-07 kept before the transition
+    tool.write_json(run.path("app", "retained", "L.json"), blob)
+    run.sealed_copy = lambda consent_id: dict(blob)
+    run.revocation_evidence = lambda key, kept=None: {"deletion": True, "unintelligibility": True, "link_deleted": True,
+                                                      "retained_blobs_tested": len(kept or {}), "retained_blobs_opened": []}
+    ledger, log = tool.ToolLedger(), tool.ToolLedger.log
+
+    def numbered(*args, **values):
+        row = log(ledger, *args, **values)
+        row["event_id"] = f"e{len(ledger.rows)}"
+        return row
+    ledger.log, run.ledger = numbered, lambda: list(ledger.rows)
+    layan, by_hand = run.consent(l2).patient_did, run.parties.by_hand
+    run.parties.by_hand = lambda label: label == layan or by_hand(label)    # Layan signs by hand, as in the run
+    run.screens = SimpleNamespace(my_consents=lambda patient, shot=None: None)
+
+    clock, at, tries = {"now": 1000.0}, {}, []
+    root, old = run.token.revocation_root, run.token.revocation_root()
+    monkeypatch.setattr(run.token, "revocation_root",
+                        lambda *block: old if not block and len(tries) == attempts and clock["now"] < tries[-1] + lag
+                        else root(*block))
+    waiting, mined = threading.Event(), threading.Event()
+
+    def on_chain(consent):                                            # the transaction is sent, and its receipt is awaited
+        waiting.set()
+        assert mined.wait(60)
+        mined.clear()
+        tries.append(clock["now"])
+        if len(tries) < attempts:
+            raise TimeoutError("no receipt")
+        return c.owner.revoke(c.tokens["L2"])
+    application = threading.Thread(daemon=True, target=lambda: revocation_service.revoke(
+        run.consent(l2), layan, authenticate=lambda *signed: True, onchain_revoke=on_chain, audit=ledger,
+        wait=lambda attempt: attempt <= attempts, vault=data_vault.DataVault(key_store.KeyStore()),
+        consent_store=SimpleNamespace(update=lambda consent: c.records.update({l2: dataclasses.asdict(consent)}))))
+
+    def sleep(seconds):
+        clock["now"] += seconds
+        if clock["now"] == 1003:                                      # Layan clicks Revoke: the record says revoked
+            application.start()
+            assert waiting.wait(60) and c.records[l2]["revoked"] is True
+        elif clock["now"] in (1009, 1015) and application.is_alive():
+            waiting.clear()
+            mined.set()
+            while application.is_alive() and not waiting.is_set():
+                application.join(0.01)
+    monkeypatch.setattr(tool, "time", SimpleNamespace(time=lambda: clock["now"], sleep=sleep))
+    monkeypatch.setattr(tool, "REBUILD_EVERY", 1)
+    built, prove, refused = [], run.prove, run.refused_proof
+    run.prove = lambda consent, **request: built.append(clock["now"]) or prove(consent, **request)
+    run.refused_proof = lambda *args: at.update(sent=clock["now"]) or refused(*args)
+    try:
+        run.run_part(3, "CS-09", "", "cs_09")
+    finally:
+        mined.set()                                                   # no thread of this test is left waiting
+    result = run.state["results"]["CS-09"]
+    assert result["result"] == tool.PASS, (result.get("message"), result.get("differences"))
+    assert [e["action"] for e in ledger.rows] == ["ONCHAIN_REVOKE", "REVOKE_CONSENT"] + \
+        ["ONCHAIN_REVOKE", "REVOCATION_COMPLETION"] * (attempts - 1)
+    assert tries == [1009.0, 1015.0][:attempts] and lag <= at["sent"] - tries[-1] <= lag + 1
+    assert len(built) == run.state["kept"]["CS-09"]["built"] and built[-1] <= 1003     # none during the wait for the receipt
 
 
 def test_the_wait_for_the_revocation_root_reads_until_it_changes_and_sends_nothing_past_its_bound(tool, listed, tmp_path,

@@ -214,6 +214,7 @@ ZERO_ADDRESS = "0x" + "00" * 20
 LOCAL_CHAINS = (1337, 31337, 131277322940537)
 LOCAL_HOSTS = ("127.0.0.1", "localhost", "::1")
 HAND_WAIT = 3600            # seconds the tool waits for a step made by hand
+REVOKE_WAIT = 600           # seconds the tool then waits for the confirmed on-chain revoke of a revocation by hand
 # How the browser that holds MetaMask reaches the application for the steps made by hand, printed at every start of the
 # run (hand_reach): on localhost, or in a Codespace at the address to which the Codespace forwards the port (decision Q7).
 HAND_REACH = ("For the steps made by hand, the browser that holds MetaMask must open the application at this address on "
@@ -2828,15 +2829,40 @@ class Run:
             row = json.load(f)
         return Consent(**{name: value for name, value in row.items() if name in Consent.__dataclass_fields__})
 
+    def revoke_confirmed(self, key):
+        """After a revocation by hand: wait, at most REVOKE_WAIT seconds, until the ledger holds its rows. The record says
+        revoked before the on-chain revoke is submitted. The REVOKE_CONSENT row and the confirmed ONCHAIN_REVOKE row are
+        written after its receipt, or after a retry when the first attempt fails. A revocation without a token
+        (NOT_APPLICABLE) has no ONCHAIN_REVOKE row. When the time is over, the step ends with what the ledger still misses."""
+        def missing():
+            revoke, onchain = self.revocation_rows(key)
+            status = (((revoke or {}).get("metadata") or {}).get("onchain") or {}).get("status")
+            rows = [] if revoke and revoke["result"] == "SUCCESS" else ["no REVOKE_CONSENT row SUCCESS"]
+            if onchain and onchain["result"] != "SUCCESS":
+                rows.append(f"no confirmed ONCHAIN_REVOKE row (the last one is {onchain['result']}: "
+                            f"{(onchain.get('metadata') or {}).get('error')})")
+            elif not onchain and status != "NOT_APPLICABLE":
+                rows.append("no ONCHAIN_REVOKE row")
+            return " and ".join(rows)
+        if missing():
+            self.say(f"    The record of {key} says revoked. The tool waits at most {REVOKE_WAIT} seconds for its confirmed "
+                     "on-chain revoke in the ledger.")
+            try:
+                self.wait(f"the confirmed on-chain revoke of {key}", lambda: not missing(), REVOKE_WAIT)
+            except RuntimeError as late:
+                if missing():
+                    raise RuntimeError(f"{late}: for {key} the ledger holds {missing()}") from None
+
     def patient_revoke(self, key, shot_before, shot_after, while_waiting=None, limit=None):
         """The patient's Revoke on the screen. Returns the REVOKE_CONSENT and ONCHAIN_REVOKE rows and the two roots.
         For a revocation by hand, `while_waiting` is called each time the tool looks for the revocation in the ledger
-        (CS-09 builds its proof again there), and `limit` is a line of the hand step that says how soon it must be made."""
+        (CS-09 builds its proof again there), and `limit` is a line of the hand step that says how soon it must be made.
+        The rows and the root are read once the on-chain revoke is confirmed (revoke_confirmed)."""
         consent_id, number = self.cid(key), self.token_of(key)
+        patient = self.about["consents"]["L" if key == "L2" else key]["patient"]
         if not self.record(consent_id)["revoked"]:                    # a continued run does not revoke a second time
             self.state["kept"][f"root_before_{key}"] = str(self.token.revocation_root())
             self.save()
-            patient = self.about["consents"]["L" if key == "L2" else key]["patient"]
             if self.parties.by_hand(patient):
                 def revoked():
                     if while_waiting:
@@ -2854,6 +2880,8 @@ class Run:
             else:
                 self.screens.patient_revoke(patient, consent_id, self.shot(shot_before), self.shot(shot_after))
             self.keep_shot(shot_after, bool(self.record(consent_id)["revoked"]), f"the patient's revocation of {key} was not recorded")
+        if self.parties.by_hand(patient):
+            self.revoke_confirmed(key)
         revoke, onchain = self.revocation_rows(key)
         if onchain and onchain.get("tx_hash"):
             self.track(consent_id, onchain["tx_hash"], onchain["block_number"])
@@ -3564,9 +3592,11 @@ class Run:
         limit = (f"While it waits, the tool builds a proof for Layan's consent again every {REBUILD_EVERY} seconds, and it "
                  f"must send the last one within {tolerance} seconds of the time t of that proof (the TOLERANCE of the "
                  "deployed ConsentDecisionVerifier), after the revocation is confirmed on chain.")
-        revoke, onchain, root_before, root_after, number = self.patient_revoke(
+        revoke, onchain, root_before, _, number = self.patient_revoke(
             "L2", "CS-09_01_patient_my_consents_before", "CS-09_02_patient_revoked_keys_destroyed", while_waiting=build_again,
             limit=limit)
+        # The new root is the one that root_changed() waited for: a node that answers from an earlier block can still give
+        # the old root to the single read of patient_revoke().
         waited = self.root_changed(kept["proof"])
         sent = self.refused_proof("the proof built before Layan's revocation, sent at once after it", kept["proof"], ROOT_NOT_CURRENT)
         evidence = self.revocation_evidence("L2", retained)
@@ -3586,7 +3616,7 @@ class Run:
                               all(blobs.values()) and evidence["retained_blobs_tested"] == len(retained),
                           "no kept blob opens": evidence["retained_blobs_opened"] == [],
                           "the token is not valid any more": self.token.check_valid(number) is False,
-                          "the revocation root has changed": root_before != root_after,
+                          "the revocation root has changed": root_before != waited["revocation_root_on_chain"],
                           "the proof built before the revocation is refused on the revocation root":
                               outcome == "REJECTED" and sent["reason"] == ROOT_NOT_CURRENT,
                           "the mined transaction reverts for the reason of the call": sent["reason_at_block"] == sent["reason"]})
