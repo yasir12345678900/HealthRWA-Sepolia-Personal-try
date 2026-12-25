@@ -1,6 +1,7 @@
 """tools/measure_gas_depth.py (decision D28): the gas of the mint and the revoke at tree depths 16 and 8 on the in-memory
 chain, with its breakdown. The test runs the tool on a short sequence and checks that the file holds the fields the
-thesis tables are filled from. No gas value is asserted: the figures are what the tool measures."""
+thesis tables are filled from. No gas value of the in-memory chain is asserted: the figures are what the tool measures.
+The last test sets the parts at the prices of Sepolia against receipts."""
 import importlib.util
 import json
 import os
@@ -12,6 +13,10 @@ import pytest
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 TOOL = os.path.join(ROOT, "tools", "measure_gas_depth.py")
 ABI_DIR = os.path.join(ROOT, "blockchain", "abi")
+NOVEMBER = os.path.join(ROOT, "tests", "fixtures", "linkage_november_run", "chain", "events.json")
+# Receipts: the gas used that Sepolia gave for these transactions of the November run (operation, token)
+RECEIPTS = {("mint", 1): 1_283_238, ("mint", 2): 1_187_361, ("mint", 3): 1_089_417, ("mint", 9): 991_451,
+            ("revoke", 6): 2_314_701, ("revoke", 1): 1_041_605, ("revoke", 11): 943_593}
 DEPTHS = [16, 8]                  # the depth-8 artefact is committed (tools/compile_v4.js), so both depths are measured
 
 
@@ -105,3 +110,50 @@ def test_gas_depth_tool_refuses_or_names_what_it_cannot_measure(tmp_path, monkey
     assert code == 0 and written["depths"] == [16] and set(written["not_measured"]) == {"8"}
     assert "node tools/compile_v4.js" in written["not_measured"]["8"]
     assert "difference_16_minus_8" not in written["operations"][0] and "difference_16_minus_8" not in written["summary"]
+
+
+def test_the_parts_at_the_prices_of_sepolia_add_up_to_the_receipts_of_november():
+    """RECEIPTS are receipts of Sepolia, and every other gas figure here is computed by the tool in memory. The order of
+    the mints and the revokes is that of the November run. The address and the commitment of its mints are not in the
+    repository, so the test makes them up, without a zero byte except in the address of token 4. Each zero byte in the real
+    ones would lower a receipt by 12 gas, and these four agree without one. The input data of a revoke is its token only,
+    so nothing is made up there."""
+    pytest.importorskip("eth_tester", reason="eth-tester not installed")
+    spec = importlib.util.spec_from_file_location("measure_gas_depth", TOOL)
+    tool = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(tool)
+    with open(NOVEMBER) as f:
+        events = [(e["event"], int(e["arguments"]["tokenId"])) for e in json.load(f) if e["event"] != "ConsentVerified"]
+    steps = [{"op": "mint", "holder": "0x" + f"{token:02x}" * 20, "commitment": str(int(f"{token:02x}" * 32, 16))}
+             if event == "ConsentIssued" else {"op": "revoke", "tokenId": token} for event, token in events]
+    for step, (_, token) in zip(steps, events):
+        if (step["op"], token) in RECEIPTS:
+            step["gas_used"] = RECEIPTS[step["op"], token]
+    steps[3]["holder"] = "0x" + "04" * 19 + "00"                      # token 4, which has no receipt here
+    r = tool.measure(steps, [16], "the November run")
+
+    compared = {}
+    for o in r["operations"]:
+        s, b = o["16"]["at_sepolia_prices"], o["16"]["breakdown"]
+        parts = ("intrinsic", "poseidon_execution", "poseidon_call_cost", "storage_writes", "storage_reads", "events", "memory", "other")
+        assert sum(s[part] for part in parts) == s["total"] and sum(s["storage_writes_by_variable"].values()) == s["storage_writes"]
+        assert sum(b[part] for part in parts) == o["16"]["gas"] < s["total"]          # the in-memory parts, at the earlier prices
+        if "difference" in s:
+            compared[o["op"], o["tokenId"]] = s["receipt_of_the_run"]
+            assert (s["total"], s["difference"]) == (s["receipt_of_the_run"], 0)
+    assert compared == RECEIPTS
+    words = r["sepolia_prices"]["against_the_receipts"]
+    assert "add up to the receipt at 7 of 16 steps" in words and "step 4 (mint of token 4) no receipt" in words
+    # the address of the step is the one used: the zero byte in that of token 4 costs 12 gas less
+    third, fourth = (r["operations"][n]["16"]["at_sepolia_prices"]["intrinsic"] for n in (2, 3))
+    assert third - fourth == 12
+    # the first mint: 16 hashes with their calls, two new slots of the tree and one slot written with the value it holds
+    first = r["operations"][0]
+    assert first["16"]["at_sepolia_prices"]["tree_update"]["gas"] == 464_080 + 4_500 + 2 * 110_020 + 100
+    # a difference is written as it is
+    first["16"]["at_sepolia_prices"] = tool.at_sepolia_prices(first["16"]["breakdown"], RECEIPTS["mint", 1] - 12)
+    assert first["16"]["at_sepolia_prices"]["difference"] == 12
+    assert tool.against_receipts([first]).endswith("at 0 of 1 steps. Total less receipt: step 1 (mint of token 1) +12")
+    first["holder"] = "not given"
+    assert tool.against_receipts([first]).endswith("step 1 (mint of token 1) +12 (address not given)")
+    assert tool.against_receipts([{"step": 1, "op": "mint", "tokenId": 1, "8": {}}]).startswith("Depth 16 was not measured")

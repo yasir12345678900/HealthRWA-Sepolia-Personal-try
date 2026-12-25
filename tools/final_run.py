@@ -3966,6 +3966,12 @@ class Run:
                              event=", ".join(names), **{"from": receipt["from"]})
             except Exception as error:
                 entry.update(status="NOT FOUND", error=redact(error)[:200])
+            else:
+                if action == "mint":                                   # the address the token goes to, for measure_gas
+                    try:
+                        entry["holder"] = self.token.contract.decode_function_input(sent["input"])[1]["to"]
+                    except Exception:                                  # the receipt stands, and measure_gas names the step
+                        pass
             receipts.append(entry)
             links.append({"kind": "transaction", "scenario": entry["scenario"], "action": f"{action} {entry['consent']}".strip(),
                           "hash_or_address": tx_hash, "block": entry.get("block_number", ""), "link": entry["explorer_link"]})
@@ -4107,7 +4113,9 @@ class Run:
         """Decision D28: the gas of the run's own mints and revokes in their order, at depths 16 and 8 on the in-memory
         chain (tools/measure_gas_depth.py --sequence timings/gas_sequence.json --out timings/gas_depth.json), checked: no
         depth not measured, and in every breakdown charges_captured, reconciled and call_cost_check.holds. Beside it the
-        receipt gas of every mint and revoke of this chain, in the same order (timings/gas_of_the_run.json)."""
+        receipt gas of every mint and revoke of this chain, in the same order (timings/gas_of_the_run.json). Each step has
+        the receipt gas of its transaction, and a mint its holder address, so that the tool sets the parts at the prices of
+        Sepolia against the receipt. The check names every difference. A difference does not fail it."""
         by_hash = {r["tx_hash"]: r for r in receipts}
         try:
             steps = self.gas_sequence()
@@ -4119,8 +4127,11 @@ class Run:
                      "block_number": (by_hash.get(s["tx_hash"]) or {}).get("block_number"),
                      "gas_used": (by_hash.get(s["tx_hash"]) or {}).get("gas_used")} for s in steps])
         sequence, out = self.path("timings", "gas_sequence.json"), self.path("timings", "gas_depth.json")
-        write_json(sequence, [{k: v for k, v in s.items() if k in ("op", "commitment", "tokenId") and not (s["op"] == "mint" and k == "tokenId")}
-                              for s in steps])
+        for s in steps:
+            receipt = by_hash.get(s["tx_hash"]) or {}
+            s.update({k: receipt[k] for k in ("holder", "gas_used") if receipt.get(k)})
+        write_json(sequence, [{k: v for k, v in s.items() if k in ("op", "commitment", "tokenId", "holder", "gas_used")
+                               and not (s["op"] == "mint" and k == "tokenId")} for s in steps])
         if not steps:
             self.closing_check("gas of the mints and revokes at depths 16 and 8", False, "the run made no mint")
             return None
@@ -4147,7 +4158,8 @@ class Run:
             if (measured.get("mints"), measured.get("revokes")) != (sum(s["op"] == "mint" for s in steps), sum(s["op"] == "revoke" for s in steps)):
                 problems.append("the sequence measured is not the sequence of the run")
         self.closing_check("gas of the mints and revokes at depths 16 and 8", not problems,
-                           f"{len(steps)} steps of the run, timings/gas_depth.json" + (f"; {'; '.join(problems)}" if problems else ""))
+                           f"{len(steps)} steps of the run, timings/gas_depth.json" + (f"; {'; '.join(problems)}" if problems else "")
+                           + (f". {result['sepolia_prices']['against_the_receipts']}" if result else ""))
         return result
 
     def local_timing_words(self):
@@ -4253,7 +4265,9 @@ class Run:
                     f"    python3 tools/submit_confirmation.py {evidence} --out {os.path.join(evidence, 'timings', 'submit_confirmation.json')}\n\n"
                     "The gas of the mints and revokes of this run in their order, at tree depths 16 and 8 on the in-memory "
                     "chain (decision D28): the closing made it into gas_depth.json from gas_sequence.json; the receipt gas "
-                    "of the same transactions on this chain is gas_of_the_run.json. The same command again:\n\n"
+                    "of the same transactions on this chain is gas_of_the_run.json. In gas_depth.json the parts of breakdown have "
+                    "the prices from before the network upgrade of 6 October 2026, and those of at_sepolia_prices the prices of "
+                    "Sepolia since it, with the difference from the receipt. The same command again:\n\n"
                     f"    python3 tools/measure_gas_depth.py --sequence {os.path.join(evidence, 'timings', 'gas_sequence.json')} "
                     f"--out {os.path.join(evidence, 'timings', 'gas_depth.json')}\n\n"
                     "The gas, the fee and the latency of every transaction of this run are in ../chain/receipts.csv, and the "

@@ -429,8 +429,17 @@ def test_rehearsal_of_the_chapter_5_stages_on_the_in_memory_chain(rehearsal):
         for x in receipts if x["action"] == "mint"] == [(m["submitted_at"], m["confirmed_at"], m["seconds"]) for m in mints]
     assert _json(out / "timings" / "submit_confirmation.json")["summary"]["mint"]["n"] == 4
     sequence = _json(out / "timings" / "gas_sequence.json")
-    assert sequence == [{"op": "mint", "commitment": str(int(run.consent(run.cid(k)).commitment, 16))} for k in ("K22", "K23", "K35", "L")]
+    minted = [run.consent(run.cid(k)) for k in ("K22", "K23", "K35", "L")]
+    assert sequence == [{"op": "mint", "commitment": str(int(c.commitment, 16)), "holder": c.token_address, "gas_used": m["gas_used"]}
+                        for c, m in zip(minted, mints)]
     assert gas["not_measured"] == {} and gas["sequence"]["mints"] == 4
+    # the same input data on two local chains gives the same gas. Their prices are not those of Sepolia, and the closing
+    # names the difference of every step
+    assert [o["16"]["gas"] for o in gas["operations"]] == [m["gas_used"] for m in mints]
+    differences = ", ".join(f"step {n} (mint of token {n}) {o['16']['at_sepolia_prices']['total'] - m['gas_used']:+,}"
+                            for n, (o, m) in enumerate(zip(gas["operations"], mints), 1))
+    detail = run.state["closing_checks"]["gas of the mints and revokes at depths 16 and 8"]["detail"]
+    assert detail.endswith("add up to the receipt at 0 of 4 steps. Total less receipt: " + differences)
     assert [g["gas_used"] for g in _json(out / "timings" / "gas_of_the_run.json")] == [m["gas_used"] for m in mints]
     readme = (out / "timings" / "README.md").read_text()
     assert "python3 tools/measure_local_timing.py --out " in readme and "python3 tools/submit_confirmation.py " in readme

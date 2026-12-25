@@ -23,7 +23,8 @@ A mint without one takes sha256("halah consent <i>") modulo the field order for 
 tools/compile_v4.js does for ConsentTreeVectors.json, so the default sequence gives the roots of those vectors at depth
 16. After every step the consent root and the revocation root of each contract are compared with ConsentTree and
 RevocationTree of services/merkle_service.py at the same depth; a difference stops the measurement, because the figures
-would then not be those of the trees.
+would then not be those of the trees. A mint may also give its "holder", the address it goes to, and any step its
+"gas_used", the gas of its receipt on the chain of a run. tools/final_run.py gives both from the mined transaction.
 
 WHAT IS MEASURED, for each step at each depth:
   gas          the gasUsed of the receipt;
@@ -53,6 +54,7 @@ which links every charge to its call frame. The receipt gas is then, exactly:
                          update     the slot held a value (2,900)
                          again      the slot was already written in the same transaction (100)
                          unchanged  the value written is the value the slot holds (100)
+                       first_access counts the writes that paid the 2,100
   storage_reads        SLOAD (2,100 at the first access to a slot in the transaction, 100 after it);
   events               the topics and data of the LOG instructions;
   memory               the expansion of memory;
@@ -74,6 +76,19 @@ _rootPos, _revocationNodes and revocationRoot. It is a LOWER BOUND of the cost o
 cost cannot be separated here: the reads of the tree slots stay in storage_reads (py-evm gives no slot for a read), and
 the instructions of the tree loops (the ABI encoding of each call, the _zero lookups and the loop arithmetic) stay in
 other and memory.
+THE PRICES. The in-memory chain runs the rules of Prague. The gas, the breakdown, the difference between the depths and
+every price named above are those from before the network upgrade of 6 October 2026, so the parts do not add up to a receipt
+of Sepolia after that date. at_sepolia_prices gives the same parts beside them at the prices of Sepolia since the upgrade,
+with their total:
+  intrinsic            15,000 in place of 21,000, and the calldata as before (EIP-2780)
+  poseidon_call_cost   3,000 in place of 2,600 for the first call (EIP-8038)
+  storage_writes       2,100 for the first access to a slot in the transaction and 100 for a later one, 10,000 more for a
+                       new slot or an update (EIP-8038), and 97,920 more for a new slot, 1,530 for each of its 64 bytes of
+                       new state (EIP-8037)
+The other parts have the same price under both. These amounts are computed from the in-memory trace, for a transaction
+without a refund. They are not a trace of Sepolia. A step with "gas_used" also gets difference, the total less that
+receipt, as it is. A zero byte of calldata costs 12 gas less than another byte, so the total is that of the mined mint
+only with its own holder and commitment.
 The difference method needs no trace: depth 16 and depth 8 make the same ERC-721 mint, the same record and the same
 events, so their difference on the same step is the whole cost of 8 levels of the tree (calls, writes, reads and loop
 instructions), and the difference divided by 8 is the whole cost of one level.
@@ -100,6 +115,8 @@ CALL_OPCODES = ("STATICCALL", "CALL")        # the first word of py-evm's reason
 ACCOUNT_LOAD = "charges implicit account load for reading code"
 TREE_VARIABLES = ("_frontier", "_roots", "_rootPos", "_revocationNodes", "revocationRoot")
 TOKEN_VARIABLES = ("_owners", "_balances", "consents.commitment", "consents.revoked", "tokenOfCommitment", "_count")
+SEPOLIA_PRICES = {"base": 15_000, "first_account_access": 3_000, "first_slot_access": 2_100, "later_slot_access": 100,
+                  "storage_write": 10_000, "new_slot": 64 * 1_530}      # since 6 October 2026 (THE PRICES, above)
 
 
 class Stop(Exception):
@@ -249,12 +266,13 @@ def breakdown(record, receipt_gas, hasher, labels, packed_slot):
             # the cases of py-evm's SSTORE (EIP-2200 with EIP-2929), in its order
             kind_of = ("unchanged" if current == value else "again" if current != original
                        else "new" if original == 0 else "update")
-            entry = writes.setdefault(name, {"gas": 0, "new": 0, "update": 0, "again": 0, "unchanged": 0})
+            entry = writes.setdefault(name, {"gas": 0, "new": 0, "update": 0, "again": 0, "unchanged": 0, "first_access": 0})
             entry["gas"] += amount
             entry[kind_of] += 1
             last = name
         elif reason == "Implicit SLOAD during SSTORE":
             writes[last]["gas"] += amount                  # the first access to the slot just written
+            writes[last]["first_access"] += 1
         elif reason.split(" ", 1)[0] in CALL_OPCODES:
             # the call instruction itself: "STATICCALL" (its base cost and the gas forwarded) and "STATICCALL charges
             # implicit account load for reading code"; CALLVALUE, CALLDATASIZE, CALLDATALOAD and CALLER are not calls
@@ -318,6 +336,39 @@ def breakdown(record, receipt_gas, hasher, labels, packed_slot):
     if unknown:
         result["unlabelled_writes"] = unknown
     return result, len(poseidon)
+
+
+def at_sepolia_prices(b, receipt=None):
+    """The parts of breakdown `b` at the prices of Sepolia since 6 October 2026 (see the module docstring), with their total
+    and, when the gas of the receipt of the run is given, the total less that receipt."""
+    p, writes = SEPOLIA_PRICES, {}
+    for name, w in b["storage_writes_by_variable"].items():
+        later = w["new"] + w["update"] + w["again"] + w["unchanged"] - w["first_access"]
+        writes[name] = (p["first_slot_access"] * w["first_access"] + p["later_slot_access"] * later
+                        + p["storage_write"] * (w["new"] + w["update"]) + p["new_slot"] * w["new"])
+    parts = {"intrinsic": b["intrinsic"] - 21_000 + p["base"], "poseidon_execution": b["poseidon_execution"],
+             "poseidon_call_cost": b["poseidon_call_cost"] - 2_600 + p["first_account_access"],
+             "storage_writes": sum(writes.values()), **{k: b[k] for k in ("storage_reads", "events", "memory", "other")}}
+    result = {**parts, "total": sum(parts.values()), "storage_writes_by_variable": writes,
+              "tree_update": {"gas": parts["poseidon_execution"] + parts["poseidon_call_cost"]
+                              + sum(gas for name, gas in writes.items() if name in TREE_VARIABLES)}}
+    if receipt is not None:
+        result.update(receipt_of_the_run=receipt, difference=result["total"] - receipt)
+    return result
+
+
+def against_receipts(operations):
+    """In words, at how many steps the total at the prices of Sepolia is the receipt of the run, and every other step with
+    its difference or without a receipt."""
+    found = [(o, o["16"]["at_sepolia_prices"].get("difference")) for o in operations if "16" in o]
+    if not found:
+        return "Depth 16 was not measured, so no step is compared with a receipt"
+    if all(difference is None for _, difference in found):
+        return "No receipt of the run to compare with"
+    other = [f"step {o['step']} ({o['op']} of token {o['tokenId']}) " + ("no receipt" if d is None else f"{d:+,}")
+             + (" (address not given)" if "holder" in o else "") for o, d in found if d != 0]
+    return (f"The parts at the prices of Sepolia since 6 October 2026 add up to the receipt at {len(found) - len(other)} of "
+            f"{len(found)} steps" + (f". Total less receipt: {', '.join(other)}" if other else ""))
 
 
 # ---------------------------------------------------------------------------------------------------------
@@ -384,11 +435,14 @@ def measure(steps, depths, sequence_source):
         if step["op"] == "mint":
             token_id = mint_no + 1
             commitments[token_id] = commitment_of(step, mint_no)
-            holders[token_id] = Web3.to_checksum_address("0x" + Web3.keccak(text=f"gas depth consent address {mint_no}")[-20:].hex())
+            holders[token_id] = Web3.to_checksum_address(
+                step.get("holder") or "0x" + Web3.keccak(text=f"gas depth consent address {mint_no}")[-20:].hex())
             mint_no += 1
         else:
             token_id = step["tokenId"]
         entry = {"step": n, "op": step["op"], "tokenId": token_id}
+        if step["op"] == "mint" and step.get("gas_used") and not step.get("holder"):
+            entry["holder"] = "not given, so an address made up by this tool stands for it"
         for depth, token in tokens.items():
             fn = (token.functions.mintConsent(holders[token_id], commitments[token_id]) if step["op"] == "mint"
                   else token.functions.revoke(token_id))
@@ -411,7 +465,9 @@ def measure(steps, depths, sequence_source):
             parts, hash_calls = breakdown(record, rc.gasUsed, hasher, labels, packed)
             entry[str(depth)] = {"gas": rc.gasUsed, "block": rc.blockNumber, "hash_calls": hash_calls,
                                  "consent_root": str(consent_root), "revocation_root": str(revocation_root),
-                                 "roots_match_offchain": True, "breakdown": parts}
+                                 "roots_match_offchain": True, "breakdown": parts,
+                                 # the receipt of the run is that of the deployed contract, whose depth is 16
+                                 "at_sepolia_prices": at_sepolia_prices(parts, step.get("gas_used") if depth == 16 else None)}
         if 16 in tokens and 8 in tokens:
             difference = entry["16"]["gas"] - entry["8"]["gas"]
             entry["difference_16_minus_8"] = difference
@@ -454,6 +510,10 @@ def measure(steps, depths, sequence_source):
         "poseidon_call": poseidon_call,
         "hash_calls": hash_calls,
         "operations": operations,
+        "sepolia_prices": {"since": "the network upgrade of 6 October 2026 (EIP-2780, EIP-8037 and EIP-8038)", **SEPOLIA_PRICES,
+                           "note": "breakdown has the prices from before that upgrade. at_sepolia_prices is the same parts "
+                                   "computed at the prices since it, and not a trace of Sepolia",
+                           "against_the_receipts": against_receipts(operations)},
         "summary": summary,
         "method": {
             "gas": "gasUsed of the receipt of each transaction on the in-memory chain (py-evm through eth-tester)",
@@ -516,6 +576,7 @@ def main(argv=None):
         s = result["summary"][str(depth)]
         print(f"depth {depth}: mint median {s['mint'].get('median')} (n={s['mint']['n']}), "
               f"revoke median {s['revoke'].get('median')} (n={s['revoke']['n']}), hash calls {result['hash_calls'][str(depth)]}")
+    print(result["sepolia_prices"]["against_the_receipts"])
     for depth, reason in result["not_measured"].items():
         print(f"depth {depth} NOT MEASURED: {reason}")
     print("WROTE", out)

@@ -1039,6 +1039,7 @@ def test_deploy_command_stops_with_a_plain_message_before_anything_is_sent(chain
     poor = chain.Web3.keccak(text="halah issuance wiring test key without funds")
     with pytest.raises(d.DeployError, match="balance is below twice the estimated cost"):
         d.main(["--env-file", str(env)], w3=w3, private_key=poor)
+    assert d.ESTIMATED_GAS >= 36_760_859                              # the sum of the four receipts of 24 December 2026 on Sepolia
     monkeypatch.setenv("CHAIN_ID", "11155111")                        # the default: Sepolia is expected
     with pytest.raises(d.DeployError, match=f"chain {chain.chain_id} and chain 11155111 is expected"):
         d.main(["--env-file", str(env)], w3=w3, private_key=chain.key)

@@ -81,8 +81,10 @@ ORDER = (("HalahDecisionVerifier", "groth16"), ("PoseidonT3", "poseidon"),
 # Line of the env file for each address.
 ENV_NAMES = {"token": "CONTRACT_V4_ADDRESS", "verifier": "VERIFIER_ADDRESS", "poseidon": "POSEIDON_ADDRESS",
              "groth16": "GROTH16_VERIFIER_ADDRESS"}
-# Gas of the four deployments together, rounded up (about 5.8 million on a local chain). Used for the balance check only.
-ESTIMATED_GAS = 6_000_000
+# Gas of the four deployments together, rounded up: 36,760,859 in the receipts of 24 December 2026 on Sepolia. Since 6 October
+# 2026 Sepolia charges 1,530 gas for each byte of new state (EIP-8037). A local chain keeps the earlier prices (about 5.7
+# million). Used for the balance check only.
+ESTIMATED_GAS = 37_000_000
 
 
 class DeployError(RuntimeError):
