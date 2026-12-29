@@ -1,0 +1,28 @@
+{
+ "called": "KeyStore.decrypt for every blob kept from before the revocation, revocation_evidence",
+ "consent": "69431aa7-8219-4863-a874-fdbbd0b54611",
+ "blobs_kept": [
+  "Medication",
+  "Observation"
+ ],
+ "answer_of_the_key_store": {
+  "Medication": "KeyDestroyedError: the keys of consent 69431aa7-8219-4863-a874-fdbbd0b54611 were destroyed",
+  "Observation": "KeyDestroyedError: the keys of consent 69431aa7-8219-4863-a874-fdbbd0b54611 were destroyed"
+ },
+ "revocation_evidence": {
+  "consent_id": "69431aa7-8219-4863-a874-fdbbd0b54611",
+  "consent_ids": [
+   "69431aa7-8219-4863-a874-fdbbd0b54611"
+  ],
+  "deletion": true,
+  "unintelligibility": true,
+  "link_deleted": true,
+  "retained_blobs_tested": 2,
+  "retained_blobs_opened": [],
+  "notification": true,
+  "recipients": [
+   "did:key:zQ3shVirGxqBdF1ugZj8wb9V29FobF7J6oR2WUinE77aY5hbk"
+  ],
+  "missing_notifications": []
+ }
+}

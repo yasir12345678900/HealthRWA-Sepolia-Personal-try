@@ -1,0 +1,58 @@
+{
+ "mode": "token",
+ "consent_contract": "0x68804fF98F83679891aFC81155BA12616BCE3691",
+ "chain_id": 11155111,
+ "head_block": 12413363,
+ "signature_chain_id": 11155111,
+ "time_zone": "UTC, UTC+0000",
+ "token": {
+  "consent_id": "e5781273-c582-45e2-8e8d-781918de3976",
+  "token": 6,
+  "commitment_on_chain": "0x23049c2731d514e842f5d1728941d89488096b4619305a4a476a554f356345bc",
+  "event_commitment_matches": true,
+  "opening_held": true,
+  "recomputed": true,
+  "record_holds_committed_values": true,
+  "record_names_token": true,
+  "not_recomputed_because": null,
+  "approvals": {
+   "result": "THRESHOLD-MET",
+   "reason": null,
+   "threshold": 2,
+   "recorded": [
+    "did:key:zQ3shdBiT2mKUc1ciWwbtC9eeY2Vt7PMZRgZ4rV34xgYoX4zv",
+    "did:key:zQ3shrwuBgdhzfpUZUQ7sZ6xY4xMBKA3aVwEA4Ww47Wk7zVpj"
+   ],
+   "counted": [
+    "did:key:zQ3shdBiT2mKUc1ciWwbtC9eeY2Vt7PMZRgZ4rV34xgYoX4zv",
+    "did:key:zQ3shrwuBgdhzfpUZUQ7sZ6xY4xMBKA3aVwEA4Ww47Wk7zVpj"
+   ],
+   "not_counted": [],
+   "bound_to_commitment": true,
+   "checked": true,
+   "ok": true
+  },
+  "revocation": {
+   "chain_revoked": false,
+   "check_valid": true,
+   "local_revoked": false,
+   "ok": true
+  },
+  "ok": true,
+  "status": "PASSED",
+  "mint": {
+   "tx_hash": "0x93022b7973f9d23eb05f2b6bce4cb83fc5f638e582f6163ff9023da2c1b768c2",
+   "found": true,
+   "to": "0x68804fF98F83679891aFC81155BA12616BCE3691",
+   "block": 12413363,
+   "status": 1,
+   "ledger_block": 12413363,
+   "ok": true
+  }
+ },
+ "not_recomputed": [],
+ "checks": 7,
+ "failed": 0,
+ "passed": true,
+ "result": "ALL CHECKS PASSED"
+}

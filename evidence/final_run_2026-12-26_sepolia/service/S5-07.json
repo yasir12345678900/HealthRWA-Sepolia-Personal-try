@@ -1,0 +1,10 @@
+{
+ "called": "guardian_approvals, threshold_met",
+ "on": "a copy of the record of KPEND (ff31c2ae-b2d3-469d-992b-fce6137cc14e) with did:parent:A listed twice",
+ "signatures": [
+  "did:key:zQ3shdBiT2mKUc1ciWwbtC9eeY2Vt7PMZRgZ4rV34xgYoX4zv",
+  "did:key:zQ3shdBiT2mKUc1ciWwbtC9eeY2Vt7PMZRgZ4rV34xgYoX4zv"
+ ],
+ "approvals_counted": 1,
+ "threshold_met": false
+}

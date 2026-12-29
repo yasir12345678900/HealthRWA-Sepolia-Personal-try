@@ -1,0 +1,151 @@
+[
+ {
+  "scenario": "S5-01",
+  "call": "consents(token) of K22",
+  "function": "consents",
+  "from": null,
+  "block": 12413226,
+  "refused": false,
+  "reason": null,
+  "answer": [
+   14109787767287966976827806670488446226297603981410207750239337829645335782364,
+   false
+  ],
+  "token": 1
+ },
+ {
+  "scenario": "S5-01",
+  "call": "checkValid(token) of K22",
+  "function": "checkValid",
+  "from": null,
+  "block": 12413226,
+  "refused": false,
+  "reason": null,
+  "answer": true,
+  "token": 1
+ },
+ {
+  "scenario": "S5-08",
+  "call": "consentCount afterwards",
+  "function": "consentCount",
+  "from": null,
+  "block": 12413315,
+  "refused": false,
+  "reason": null,
+  "answer": 3
+ },
+ {
+  "scenario": "S5-09",
+  "call": "checkValid afterwards",
+  "function": "checkValid",
+  "from": null,
+  "block": 12413316,
+  "refused": false,
+  "reason": null,
+  "answer": true,
+  "token": 1
+ },
+ {
+  "scenario": "S5-10",
+  "call": "transferFrom by the holder of the token",
+  "function": "transferFrom",
+  "from": "0x1e530859EDe7C5B22597863f7b940Ef26A88c93F",
+  "block": 12413317,
+  "refused": true,
+  "reason": "Soulbound Token",
+  "answer": null,
+  "token": 1
+ },
+ {
+  "scenario": "S5-10",
+  "call": "ownerOf afterwards",
+  "function": "ownerOf",
+  "from": null,
+  "block": 12413317,
+  "refused": false,
+  "reason": null,
+  "answer": "0x1e530859EDe7C5B22597863f7b940Ef26A88c93F",
+  "token": 1
+ },
+ {
+  "scenario": "S7-01",
+  "call": "the proof read back from the transaction, verified again",
+  "function": "verifyProof",
+  "from": null,
+  "block": 12413342,
+  "refused": false,
+  "reason": null,
+  "answer": true,
+  "tx_hash": "0x3af00b69933baeb9ee075489782720f787ab3f10dc096d55abaebc64bcc3aa6c",
+  "event": {
+   "tag": "11277763671327741551273395678737947336135427760128958804937452823051440573630",
+   "t": "1798248888",
+   "role": "1",
+   "purpose": "1",
+   "context": "16725",
+   "consentRoot": "12153124047302230140379687218577105676907099084970450428638750625161582722122",
+   "revocationRoot": "19217088683336594659449020493828377907203207941212636669271704950158751593251",
+   "result": true
+  }
+ },
+ {
+  "scenario": "S6-20",
+  "call": "checkValid after the revocation",
+  "function": "checkValid",
+  "from": null,
+  "block": 12413398,
+  "refused": false,
+  "reason": null,
+  "answer": false,
+  "token": 1,
+  "revocation_root_before": "9565173132075562219410588258732701595370215201684555636244116472482835039903",
+  "revocation_root_after": "5091759161805411312004920478023566152504892993565270197956064021370559481034"
+ },
+ {
+  "scenario": "S6-19",
+  "call": "checkValid of the token K22 had",
+  "function": "checkValid",
+  "from": null,
+  "block": 12413401,
+  "refused": false,
+  "reason": null,
+  "answer": false,
+  "token": 1
+ },
+ {
+  "scenario": "CS-03",
+  "call": "consents(token) of Layan's consent",
+  "function": "consents",
+  "from": null,
+  "block": 12415603,
+  "refused": false,
+  "reason": null,
+  "answer": [
+   6415396218731540311615342121168363965062277892434415618317514633102044776477,
+   false
+  ],
+  "token": 9
+ },
+ {
+  "scenario": "CS-07",
+  "call": "checkValid of the old token",
+  "function": "checkValid",
+  "from": null,
+  "block": 12419935,
+  "refused": false,
+  "reason": null,
+  "answer": false,
+  "token": 9
+ },
+ {
+  "scenario": "CS-07",
+  "call": "checkValid of the new token",
+  "function": "checkValid",
+  "from": null,
+  "block": 12419935,
+  "refused": false,
+  "reason": null,
+  "answer": true,
+  "token": 11
+ }
+]

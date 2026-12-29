@@ -1,0 +1,40 @@
+{
+ "called": "revocation_authority, revoke",
+ "on": "a copy of the record of the re-issued consent KTR2 (6bc3c443-f33b-493f-b2e4-04d650100042)",
+ "revoker": "did:key:zQ3shdBiT2mKUc1ciWwbtC9eeY2Vt7PMZRgZ4rV34xgYoX4zv",
+ "authority": {
+  "authorised": false,
+  "role": null,
+  "basis": null,
+  "reason": "FORMER-GUARDIAN",
+  "after_majority": true
+ },
+ "result": "DENIED",
+ "reason": "FORMER-GUARDIAN",
+ "rows_in_the_ledger_of_the_tool": [
+  {
+   "timestamp": "2026-12-27T00:53:00.212679",
+   "actor_did": "did:key:zQ3shdBiT2mKUc1ciWwbtC9eeY2Vt7PMZRgZ4rV34xgYoX4zv",
+   "actor_role": "Unknown",
+   "action": "REVOKE_CONSENT",
+   "patient_did": "did:patient:cba958fc-9355-f095-bf77-d56a20511339",
+   "consent_id": "6bc3c443-f33b-493f-b2e4-04d650100042",
+   "scope": [
+    "Observation",
+    "Medication"
+   ],
+   "purpose": "Treatment",
+   "result": "DENIED",
+   "metadata": {
+    "reason": "FORMER-GUARDIAN",
+    "after_majority": true,
+    "successor_id": null,
+    "requested_at": "2026-12-27T00:52:36",
+    "time_source": "block-timestamp"
+   },
+   "tx_hash": null,
+   "block_number": null,
+   "ledger": "of the tool"
+  }
+ ]
+}

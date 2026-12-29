@@ -1,0 +1,11 @@
+Token of KPRE (consent 70c93158-423c-4ffa-878e-72b0d34951e3), checked right after its mint, 2026-12-26T01:33:27, chain 11155111
+  [OK] Consent 70c93158-423c-4ffa-878e-72b0d34951e3: mint 0x549596d401cbc55eeb93dcde58f75d84983f03028b73e5b76981f3eee46aed7a block 12413334 (ledger 12413334) SUCCESS
+Consent 70c93158-423c-4ffa-878e-72b0d34951e3 -> token #5 (mint in block 12413334), checked at its mint
+  [OK] commitment on chain 0x2edde2b2289ef553f129dfd3bb0770a49689fa2b5b6b2e460e6bec9a04ed16f3 == commitment of the ConsentIssued event
+  [OK] commitment recomputed from the opening held in E (canonical specification and blinding value of the consent record) == commitment on the token
+  [OK] the local record still holds the values that were committed
+  [OK] the local record names token #5 and its per-consent address 0x255053172dc72dFA4955FF009369AD03D8fAF849
+  [OK] approvals over the commitment on the token: 2 of N=2 recorded approvals verify (did:key:zQ3shdBiT2mKUc1ciWwbtC9eeY2Vt7PMZRgZ4rV34xgYoX4zv, did:key:zQ3shrwuBgdhzfpUZUQ7sZ6xY4xMBKA3aVwEA4Ww47Wk7zVpj) -> THRESHOLD-MET
+  [OK] revocation state: chain revoked=False checkValid=True | local revoked=False
+7 checks, 0 failed
+RESULT: ALL CHECKS PASSED

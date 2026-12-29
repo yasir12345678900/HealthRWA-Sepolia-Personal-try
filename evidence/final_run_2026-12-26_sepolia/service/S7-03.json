@@ -1,0 +1,29 @@
+{
+ "called": "build_statement, prove_decision",
+ "with_the_record_kept_from_before": {
+  "request": {
+   "scope": [
+    "Observation"
+   ]
+  },
+  "proof_made": false,
+  "failed_predicates": [
+   "NOT_REVOKED"
+  ],
+  "circuit_refused": true,
+  "circuit_answer": "PROVE_FAILED Error: Assert Failed. Error in template HalahDecision_158 line: 101"
+ },
+ "with_the_record_as_it_is_now": {
+  "request": {
+   "scope": [
+    "Observation"
+   ]
+  },
+  "proof_made": false,
+  "failed_predicates": [
+   "OPENING"
+  ],
+  "circuit_refused": null,
+  "circuit_answer": null
+ }
+}

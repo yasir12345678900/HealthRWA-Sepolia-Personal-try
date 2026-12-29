@@ -1,0 +1,164 @@
+{
+ "called": "verify_identity (Algorithm 5.1, role guardian, patient Layan), verify_signature_v2, threshold_check on the record of L read from E and on a copy, and the Guardian screen",
+ "consent": "9ac7ea12-e002-4543-9362-8d71c8fe84e2",
+ "selector_offers": [
+  "did:key:zQ3shuPtYQpGvdxeMkmjGvWaRw9wyvm2pp6xiHPLtqQdQ4G5e",
+  "did:key:zQ3shsscKNaGzpTYQhQJaQ7KRFfP6pFdKpLfUAMPEBZkdc73t"
+ ],
+ "rows": [
+  {
+   "row": "the uncle's approval",
+   "party": "Uncle",
+   "did": "did:key:zQ3shWjt9WSU6GDYCxzzUa23NCxofsk81ydnNUS497LCJgvBb",
+   "address": "0x5056cf2016667A78423d043866E65E51A0d42B2C",
+   "signed_by_hand": true,
+   "presented": "an approval of Layan's consent over its c, signed with his own wallet",
+   "typed_data": {
+    "types": {
+     "EIP712Domain": [
+      {
+       "name": "name",
+       "type": "string"
+      },
+      {
+       "name": "version",
+       "type": "string"
+      },
+      {
+       "name": "chainId",
+       "type": "uint256"
+      }
+     ],
+     "Approval": [
+      {
+       "name": "consentId",
+       "type": "string"
+      },
+      {
+       "name": "guardian",
+       "type": "string"
+      },
+      {
+       "name": "commitment",
+       "type": "uint256"
+      },
+      {
+       "name": "chainId",
+       "type": "uint256"
+      },
+      {
+       "name": "action",
+       "type": "string"
+      }
+     ]
+    },
+    "primaryType": "Approval",
+    "domain": {
+     "name": "HALAH Consent",
+     "version": "2",
+     "chainId": 11155111
+    },
+    "message": {
+     "consentId": "9ac7ea12-e002-4543-9362-8d71c8fe84e2",
+     "guardian": "did:key:zQ3shWjt9WSU6GDYCxzzUa23NCxofsk81ydnNUS497LCJgvBb",
+     "commitment": "6415396218731540311615342121168363965062277892434415618317514633102044776477",
+     "chainId": 11155111,
+     "action": "APPROVE"
+    }
+   },
+   "signature": "0xd9824fa6cad2c7a622e924750f3054bedaf40c3a322622f5b58c8958c40f0e953b2c8ba7a16ecb8ae4730f6b6572e77a33b7c61c11f9815729ddcf96abef2cdd1c",
+   "signature_verifies_for_his_did_key": true,
+   "algorithm_5_1": {
+    "did": "did:key:zQ3shWjt9WSU6GDYCxzzUa23NCxofsk81ydnNUS497LCJgvBb",
+    "required_role": "guardian",
+    "result": "INVALID",
+    "reason": "AUTHORITY_MISMATCH",
+    "checks": {
+     "DID_resolved": true,
+     "DID_document_valid": true,
+     "VC_found": true,
+     "Issuer_valid": true,
+     "Sig_VC": true,
+     "Subject_match": true,
+     "Time_valid": true,
+     "Status_valid": true,
+     "Role_match": true,
+     "Ward_match": false
+    },
+    "claims": {
+     "role": "guardian",
+     "organisation": "",
+     "context": null,
+     "guardianOf": [
+      "did:patient:5f01f823-c8e8-9e40-c911-54b7b1ad843a"
+     ],
+     "treatingClinicianOf": [],
+     "wardBirthDates": {
+      "did:patient:5f01f823-c8e8-9e40-c911-54b7b1ad843a": "2012-05-04"
+     }
+    },
+    "evidence": {
+     "did": "did:key:zQ3shWjt9WSU6GDYCxzzUa23NCxofsk81ydnNUS497LCJgvBb",
+     "required_role": "guardian",
+     "checked_at": "2026-12-26T09:23:36",
+     "did_method": "key",
+     "verification_method": "did:key:zQ3shWjt9WSU6GDYCxzzUa23NCxofsk81ydnNUS497LCJgvBb#zQ3shWjt9WSU6GDYCxzzUa23NCxofsk81ydnNUS497LCJgvBb",
+     "key_address": "0x5056cf2016667A78423d043866E65E51A0d42B2C",
+     "credential_id": "urn:halah:vc:guardian:did:key:zQ3shWjt9WSU6GDYCxzzUa23NCxofsk81ydnNUS497LCJgvBb",
+     "issuer": "did:halah:issuer:demo-health-authority",
+     "status_list": "urn:halah:status:did:halah:issuer:demo-health-authority:revocation",
+     "status_index": 7278,
+     "status_sequence": 1,
+     "claims": {
+      "role": "guardian",
+      "organisation": "",
+      "context": null,
+      "guardianOf": [],
+      "treatingClinicianOf": [],
+      "wardBirthDates": {}
+     },
+     "checks": {
+      "DID_resolved": true,
+      "DID_document_valid": true,
+      "VC_found": true,
+      "Issuer_valid": true,
+      "Sig_VC": true,
+      "Subject_match": true,
+      "Time_valid": true,
+      "Status_valid": true,
+      "Role_match": true,
+      "Ward_match": false
+     },
+     "result": "INVALID",
+     "reason": "AUTHORITY_MISMATCH"
+    }
+   },
+   "refused_by": "Ward_match: the guardian credential does not name the patient of this consent",
+   "count_before": "1/2",
+   "count_after": "1/2",
+   "on_a_copy_with_his_approval_added": {
+    "result": "PENDING",
+    "approvals_counted": [
+     "did:key:zQ3shuPtYQpGvdxeMkmjGvWaRw9wyvm2pp6xiHPLtqQdQ4G5e"
+    ]
+   }
+  },
+  {
+   "row": "Mrs Huda's approval of K23, replayed",
+   "party": "Huda",
+   "did": "did:key:zQ3shsscKNaGzpTYQhQJaQ7KRFfP6pFdKpLfUAMPEBZkdc73t",
+   "source_consent": "2e680bfd-7416-44bd-9255-4cbf66294619",
+   "source_commitment": "0x2f1b7d8568e7b1402213585b7f1f0d749b1a9a97f818659debefd465eea0d1e7",
+   "presented": "her signature of the SIGN_CONSENT row of K23, in the field 'Signature of the approval (0x...)' of the Guardian screen of Layan's consent",
+   "signature": "0x479e94a15f973f419d34909bcf88d1d855781e93f1f0ef0c25eb3aa0fc98a7774dc5e8fb405b1c53a5bee2cc6a0631859371405b8173d197cf14392b43d5282f1b",
+   "verifies_for_its_own_consent": true,
+   "verifies_for_layan": false,
+   "refused_by": "EIP-712 signature verification over c of Layan's consent (Algorithm 5.2): the approval is over another c",
+   "ledger_rows_of_huda_before": 0,
+   "approval_recorded": false,
+   "count_before": "1/2",
+   "count_after": "1/2"
+  }
+ ],
+ "note": "neither refusal adds a row to the audit ledger: the application has no step for an approval of a party outside G, and a signature that does not verify is refused on the screen without a record"
+}

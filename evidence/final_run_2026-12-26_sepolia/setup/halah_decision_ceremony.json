@@ -1,0 +1,58 @@
+{
+ "ceremony": "trusted setup of the decision circuit (Chapter 7, point 8; decision D17)",
+ "circuit": {
+  "r1cs": "halah_decision.r1cs",
+  "r1cs_sha256": "ff4ae9e1056f0524fb43e389adbae1143f5f39494b2204bef1737840b3d070b5",
+  "constraints": 8760,
+  "public_inputs": 7,
+  "circuit_hash": "dd4e9cdee9a068ae1cf8cda1b82209e2a61305de7502ed138e17ea5b54ae65f756873e31367e1cd3d345cddd0bbdf726f92105259113d5e7a3a324fb8b9f55b6"
+ },
+ "phase_one": {
+  "file": "powersOfTau28_hez_final_14.ptau",
+  "blake2b": "eeefbcf7c3803b523c94112023c7ff89558f9b8e0cf5d6cdcba3ade60f168af4a181c9c21774b94fbae6c90411995f7d854d02ebd93fb66043dbb06f17a831c1",
+  "power": 14
+ },
+ "phase_two": [
+  {
+   "number": 1,
+   "role": "Contributor 1",
+   "name_in_key": "Contributor 1",
+   "hash": "e121d635a0af7ef8dfb54946c8922e1adface55dad9836774abf2e2e2d2acb30d899cd4d6207ca87d1692ac66b1e89b767be935ea4f33e26fbebe0372d1fa658"
+  },
+  {
+   "number": 2,
+   "role": "Contributor 2",
+   "name_in_key": "Contributor 2",
+   "hash": "3b0aa6767bd3f9a86d11cf0d88789400b6162c73a7dbad3d702f58051b67fd76b40124b019c35edee77364a921e926cafb796de59073cfb28b5b3fc3e2e2c2f7"
+  },
+  {
+   "number": 3,
+   "role": "beacon",
+   "name_in_key": "Final Beacon phase2",
+   "hash": "a02bcbc2714c15b7a23d6ec18955f42b998c67e1d8e44a26bc12b9f357ad77fb369d6adc566c6fa4b908ef37141a6dfbb62902977a1c631b7390799fd67226a2",
+   "beacon": {
+    "value": "f7860c2d470537866bbbc2770d08747ae6fff0c4b13fae25c698d951bda66f12",
+    "iterations_exp": 10,
+    "source": "hash of Ethereum mainnet block 26710000, announced to both contributors on 25 December 2026, after the second contribution and before the block was made"
+   }
+  }
+ ],
+ "final_zkey": {
+  "file": "halah_decision_final.zkey",
+  "sha256": "978ab12dc7929324b1e9c1a388a07577e43045d9bd99eac2816aa5cdebf1f110"
+ },
+ "verification_key": {
+  "file": "halah_decision_verification_key.json",
+  "sha256": "ffd042ff1824734d51b52c112c72352c8afdf932f63865bb043d883514a96a9f"
+ },
+ "checks": [
+  "PHASE-ONE",
+  "CIRCUIT",
+  "ZKEY-VERIFY",
+  "CONTRIBUTIONS",
+  "BEACON",
+  "DELTA",
+  "REPORTED"
+ ],
+ "snarkjs": "0.7.4"
+}

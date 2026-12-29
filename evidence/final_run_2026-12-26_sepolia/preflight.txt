@@ -1,0 +1,79 @@
+--- 2026-12-26T01:07:02 stage 1
+Versions                           streamlit 1.68.0, web3 8.0.0, playwright 1.66.0, eth-tester 0.14.0b1, node v20.20.2, snarkjs 0.7.4, solc 0.8.24
+Chain                              11155111 (Sepolia), block 12413208
+HalahDecisionVerifier              0xc3ff523127e8c860fAb2e4b715A24B4A9D79227B
+PoseidonT3                         0xbdA21d50efDB34c2836989c9296c58B5Db53E49c
+ConsentSBTv4                       0x68804fF98F83679891aFC81155BA12616BCE3691
+ConsentDecisionVerifier            0x4C56a67c441aa40881f220C3c4d055c46A807F0B
+Owner of ConsentSBTv4              0xD2f6d7A4b0B242E8517bBcC746587e9b03552DCF (the configured signer)
+Verification key                   zk/build matches the deployed Groth16 verifier and the ceremony record zk/ceremony/halah_decision_ceremony.json (the sha256 of zk/build/halah_decision.zkey and of zk/build/halah_decision_verification_key.json)
+Tokens issued so far               0
+Block of the token deployment      12412954
+Parties                            13 with test wallets of the tool (private/), 6 of Layan's case by hand in MetaMask (parties.json)
+Credentials of the run             issued at the start of stage 1, to the did:key identifiers of the parties
+Refusals account                   0x1669776d64D7f43c1579BA00b37b9f1Db96809cb, 0.100000 ETH (the 11 refused transactions need at most 5,700,000 gas = 0.000000 ETH at this price)
+Balance of the signer              0.185561 ETH
+Gas price                          0.0000 gwei
+Estimated cost of one whole run    about 35,000,000 gas = 0.000000 ETH at this price
+Time of the chain                  2026-12-26 01:07:00 (block 12413209, time zone of this machine)
+Server clock                       2026-12-26 01:07:02
+Setup of the key                   setup/: halah_decision_ceremony.json, halah_decision_verification_key.json, halah_decision_setup.txt and zkey.sha256
+Deployment record                  chain/deployment.txt, a copy of deployment_sepolia_block12412952.txt (safe_text.redact)
+Machine of the run                 4 cores of AMD EPYC 7763 64-Core Processor and 15.6 GiB of memory, running Debian GNU/Linux 13 (trixie), Node.js 20.20.2, and Python 3.11.18; build 5fa33aa, measured on 2026-12-26
+--- 2026-12-26T09:15:29 stage 1
+Versions                           streamlit 1.68.0, web3 8.0.0, playwright 1.66.0, eth-tester 0.14.0b1, node v20.20.2, snarkjs 0.7.4, solc 0.8.24
+Chain                              11155111 (Sepolia), block 12415474
+HalahDecisionVerifier              0xc3ff523127e8c860fAb2e4b715A24B4A9D79227B
+PoseidonT3                         0xbdA21d50efDB34c2836989c9296c58B5Db53E49c
+ConsentSBTv4                       0x68804fF98F83679891aFC81155BA12616BCE3691
+ConsentDecisionVerifier            0x4C56a67c441aa40881f220C3c4d055c46A807F0B
+Owner of ConsentSBTv4              0xD2f6d7A4b0B242E8517bBcC746587e9b03552DCF (the configured signer)
+Verification key                   zk/build matches the deployed Groth16 verifier and the ceremony record zk/ceremony/halah_decision_ceremony.json (the sha256 of zk/build/halah_decision.zkey and of zk/build/halah_decision_verification_key.json)
+Tokens issued so far               8
+Block of the token deployment      12412954
+Parties                            13 with test wallets of the tool (private/), 6 of Layan's case by hand in MetaMask (parties.json)
+Credentials of the run             issued 2026-12-26T01:09:01 (app/credentials/run_credentials.json)
+Refusals account                   0x1669776d64D7f43c1579BA00b37b9f1Db96809cb, 0.099999 ETH (the 11 refused transactions need at most 5,700,000 gas = 0.000000 ETH at this price)
+Balance of the signer              0.185553 ETH
+Gas price                          0.0000 gwei
+Estimated cost of one whole run    about 35,000,000 gas = 0.000001 ETH at this price
+Time of the chain                  2026-12-26 09:15:24 (block 12415474, time zone of this machine)
+Server clock                       2026-12-26 09:15:29
+--- 2026-12-27T00:51:09 stage 2
+Versions                           streamlit 1.68.0, web3 8.0.0, playwright 1.66.0, eth-tester 0.14.0b1, node v20.20.2, snarkjs 0.7.4, solc 0.8.24
+Chain                              11155111 (Sepolia), block 12419895
+HalahDecisionVerifier              0xc3ff523127e8c860fAb2e4b715A24B4A9D79227B
+PoseidonT3                         0xbdA21d50efDB34c2836989c9296c58B5Db53E49c
+ConsentSBTv4                       0x68804fF98F83679891aFC81155BA12616BCE3691
+ConsentDecisionVerifier            0x4C56a67c441aa40881f220C3c4d055c46A807F0B
+Owner of ConsentSBTv4              0xD2f6d7A4b0B242E8517bBcC746587e9b03552DCF (the configured signer)
+Verification key                   zk/build matches the deployed Groth16 verifier and the ceremony record zk/ceremony/halah_decision_ceremony.json (the sha256 of zk/build/halah_decision.zkey and of zk/build/halah_decision_verification_key.json)
+Tokens issued so far               9
+Block of the token deployment      12412954
+Parties                            13 with test wallets of the tool (private/), 6 of Layan's case by hand in MetaMask (parties.json)
+Credentials of the run             issued 2026-12-26T01:09:01 (app/credentials/run_credentials.json)
+Refusals account                   0x1669776d64D7f43c1579BA00b37b9f1Db96809cb, 0.099999 ETH (the 11 refused transactions need at most 5,700,000 gas = 0.000000 ETH at this price)
+Balance of the signer              0.185553 ETH
+Gas price                          0.0000 gwei
+Estimated cost of one whole run    about 35,000,000 gas = 0.000000 ETH at this price
+Time of the chain                  2026-12-27 00:50:48 (block 12419895, time zone of this machine)
+Server clock                       2026-12-27 00:51:09
+--- 2026-12-28T00:55:09 stage 3
+Versions                           streamlit 1.68.0, web3 8.0.0, playwright 1.66.0, eth-tester 0.14.0b1, node v20.20.2, snarkjs 0.7.4, solc 0.8.24
+Chain                              11155111 (Sepolia), block 12426658
+HalahDecisionVerifier              0xc3ff523127e8c860fAb2e4b715A24B4A9D79227B
+PoseidonT3                         0xbdA21d50efDB34c2836989c9296c58B5Db53E49c
+ConsentSBTv4                       0x68804fF98F83679891aFC81155BA12616BCE3691
+ConsentDecisionVerifier            0x4C56a67c441aa40881f220C3c4d055c46A807F0B
+Owner of ConsentSBTv4              0xD2f6d7A4b0B242E8517bBcC746587e9b03552DCF (the configured signer)
+Verification key                   zk/build matches the deployed Groth16 verifier and the ceremony record zk/ceremony/halah_decision_ceremony.json (the sha256 of zk/build/halah_decision.zkey and of zk/build/halah_decision_verification_key.json)
+Tokens issued so far               11
+Block of the token deployment      12412954
+Parties                            13 with test wallets of the tool (private/), 6 of Layan's case by hand in MetaMask (parties.json)
+Credentials of the run             issued 2026-12-26T01:09:01 (app/credentials/run_credentials.json)
+Refusals account                   0x1669776d64D7f43c1579BA00b37b9f1Db96809cb, 0.099999 ETH (the 11 refused transactions need at most 5,700,000 gas = 0.000000 ETH at this price)
+Balance of the signer              0.185553 ETH
+Gas price                          0.0000 gwei
+Estimated cost of one whole run    about 35,000,000 gas = 0.000000 ETH at this price
+Time of the chain                  2026-12-28 00:55:00 (block 12426658, time zone of this machine)
+Server clock                       2026-12-28 00:55:09

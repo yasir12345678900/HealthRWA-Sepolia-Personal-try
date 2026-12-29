@@ -1,0 +1,23 @@
+{
+ "called": "build_statement and assemble_witness (the honest witness), then run_prover on the witness changed by the prover, with no check before it",
+ "on": "a copy of the record of K23 (2e680bfd-7416-44bd-9255-4cbf66294619)",
+ "predicates_that_do_not_hold": [],
+ "prover_calls": [
+  {
+   "witness": "the tag replaced by the tag of did:hospital:002 under the same nonce",
+   "proof_made": false,
+   "circuit_refused": true,
+   "circuit_answer": "PROVE_FAILED Error: Assert Failed. Error in template HalahDecision_158 line: 141",
+   "line": 141,
+   "source": "tag === opened.out;"
+  },
+  {
+   "witness": "the tag of did:hospital:002, and the requester of the opening replaced by did:hospital:002",
+   "proof_made": false,
+   "circuit_refused": true,
+   "circuit_answer": "PROVE_FAILED Error: Assert Failed. Error in template HalahDecision_158 line: 92",
+   "line": 92,
+   "source": "consentRoot === issued.root;"
+  }
+ ]
+}

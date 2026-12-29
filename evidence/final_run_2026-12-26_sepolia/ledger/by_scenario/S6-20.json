@@ -1,0 +1,206 @@
+[
+ {
+  "event_id": "a23d0346-2708-4274-b774-68a586d94675",
+  "timestamp": "2026-12-26T01:47:06.705192",
+  "actor_did": "System",
+  "actor_role": "ConsentEngine",
+  "action": "STATE_CHECK",
+  "patient_did": "did:patient:5f01f823-c8e8-9e40-c911-54b7b1ad843a",
+  "consent_id": "69431aa7-8219-4863-a874-fdbbd0b54611",
+  "scope": [
+   "Observation",
+   "Medication"
+  ],
+  "purpose": "Treatment",
+  "result": "ACTIVE",
+  "metadata": {
+   "lifecycle": {
+    "consent_id": "69431aa7-8219-4863-a874-fdbbd0b54611",
+    "time": "2026-12-26T01:47:00",
+    "operation": "TRANSITION",
+    "target": "REVOKED",
+    "recorded_state": "ACTIVE",
+    "state": "ACTIVE",
+    "window": [
+     "2026-12-26T01:08:00",
+     "2027-01-25T01:08:00"
+    ],
+    "revoked": false,
+    "VALID": true,
+    "result": "VALID",
+    "deny_code": null,
+    "reason": null
+   },
+   "requested_by": "did:patient:5f01f823-c8e8-9e40-c911-54b7b1ad843a",
+   "time": {
+    "source": "block-timestamp",
+    "unix": 1798249620,
+    "block_number": 12413397,
+    "clock_skew_seconds": -6.668465
+   }
+  },
+  "event_digest": "0xbd3f11104e6393db11397bb307c88a602b66abf59bd65d9ca8257b1058359944",
+  "onchain": false,
+  "tx_hash": null,
+  "block_number": null
+ },
+ {
+  "event_id": "1114aef6-fd34-4f14-9a0f-efeaa06ebe3e",
+  "timestamp": "2026-12-26T01:47:15.285357",
+  "actor_did": "Blockchain",
+  "actor_role": "SmartContract",
+  "action": "ONCHAIN_REVOKE",
+  "patient_did": "did:patient:5f01f823-c8e8-9e40-c911-54b7b1ad843a",
+  "consent_id": "69431aa7-8219-4863-a874-fdbbd0b54611",
+  "scope": null,
+  "purpose": null,
+  "result": "SUCCESS",
+  "metadata": {
+   "gas_used": 1041605,
+   "revocation_root": 5091759161805411312004920478023566152504892993565270197956064021370559481034,
+   "error": null,
+   "attempt": 1,
+   "submitted_at": "2026-12-26T01:47:06.744180",
+   "read_before": null,
+   "already_revoked": false,
+   "times": {
+    "submitted_at": 1798249627.590732,
+    "confirmed_at": 1798249634.949805
+   }
+  },
+  "event_digest": "0x9bbd73d339c6c9ca421544ede8c3e33027effd9c0aa010d1ef47601d33b47632",
+  "onchain": true,
+  "tx_hash": "0xcd89482a54258fb8b65fa69e2ce2356120e783832d9844c8e55455e6dc272dce",
+  "block_number": 12413398
+ },
+ {
+  "event_id": "24158a9f-550c-493c-8edf-53a4dcce32f5",
+  "timestamp": "2026-12-26T01:47:15.294883",
+  "actor_did": "System",
+  "actor_role": "NotificationService",
+  "action": "WITHDRAWAL_NOTIFICATION",
+  "patient_did": "did:patient:5f01f823-c8e8-9e40-c911-54b7b1ad843a",
+  "consent_id": "69431aa7-8219-4863-a874-fdbbd0b54611",
+  "scope": [
+   "Observation",
+   "Medication"
+  ],
+  "purpose": "Treatment",
+  "result": "SENT",
+  "metadata": {
+   "notification_id": "42800a76-2caf-48af-b7a0-1a33ffd26a9c",
+   "type": "CONSENT_WITHDRAWN",
+   "recipient_did": "did:key:zQ3shVirGxqBdF1ugZj8wb9V29FobF7J6oR2WUinE77aY5hbk",
+   "withdrawn_at": "2026-12-26T01:47:00",
+   "releases": 2,
+   "first_release": "2026-12-26T01:34:37.821116",
+   "last_release": "2026-12-26T01:35:14.067724",
+   "access_event_ids": [
+    "6a184519-ffd1-4519-a1d2-3928c6d41b56",
+    "15be893f-ab22-4e24-87f8-b8f8629692b9"
+   ],
+   "received_under": [
+    "69431aa7-8219-4863-a874-fdbbd0b54611"
+   ],
+   "message": "The consent under which you received these record modules has been withdrawn. No further access is given under it. The data delivered to you earlier is not recalled by this system.",
+   "error": null
+  },
+  "event_digest": "0x27fe030aa63dba49e27694c705b7d554e3f8ea86bb7b72f3caf366c53588f2b1",
+  "onchain": false,
+  "tx_hash": null,
+  "block_number": null
+ },
+ {
+  "event_id": "2dcd5b28-41c9-404b-a817-299fcc6e3f89",
+  "timestamp": "2026-12-26T01:47:15.298995",
+  "actor_did": "did:patient:5f01f823-c8e8-9e40-c911-54b7b1ad843a",
+  "actor_role": "Patient",
+  "action": "REVOKE_CONSENT",
+  "patient_did": "did:patient:5f01f823-c8e8-9e40-c911-54b7b1ad843a",
+  "consent_id": "69431aa7-8219-4863-a874-fdbbd0b54611",
+  "scope": [
+   "Observation",
+   "Medication"
+  ],
+  "purpose": "Treatment",
+  "result": "SUCCESS",
+  "metadata": {
+   "onchain": {
+    "status": "SUCCESS",
+    "tx_hash": "0xcd89482a54258fb8b65fa69e2ce2356120e783832d9844c8e55455e6dc272dce",
+    "block_number": 12413398,
+    "gas_used": 1041605,
+    "revocation_root": 5091759161805411312004920478023566152504892993565270197956064021370559481034,
+    "error": null,
+    "attempt": 1,
+    "submitted_at": "2026-12-26T01:47:06.744180",
+    "read_before": null,
+    "already_revoked": false,
+    "times": {
+     "submitted_at": 1798249627.590732,
+     "confirmed_at": 1798249634.949805
+    },
+    "retry": true,
+    "attempts": 1
+   },
+   "shredded": {
+    "consent_ids": [
+     "69431aa7-8219-4863-a874-fdbbd0b54611"
+    ],
+    "modules_deleted": [
+     "Medication",
+     "Observation"
+    ],
+    "keys_destroyed": 2,
+    "key_ids": [
+     "d7f9c612-d9f5-4d6b-a8d4-4429a78c88fb",
+     "4fcf2717-ea24-48e0-9618-619766becafe"
+    ],
+    "errors": [],
+    "copies_remaining": 0,
+    "keys_remaining": 0,
+    "shredded": true
+   },
+   "link": {
+    "status": "DELETED",
+    "deleted": [
+     "commitment_opening",
+     "token_address",
+     "token_id",
+     "commitment",
+     "signature_data"
+    ],
+    "deleted_in_replaced": {},
+    "kept_for_onchain_revoke": [],
+    "errors": []
+   },
+   "recipients": [
+    "did:key:zQ3shVirGxqBdF1ugZj8wb9V29FobF7J6oR2WUinE77aY5hbk"
+   ],
+   "notifications": [
+    {
+     "recipient_did": "did:key:zQ3shVirGxqBdF1ugZj8wb9V29FobF7J6oR2WUinE77aY5hbk",
+     "status": "SENT",
+     "new": true,
+     "notification_id": "42800a76-2caf-48af-b7a0-1a33ffd26a9c",
+     "error": null
+    }
+   ],
+   "complete": true,
+   "pending": [],
+   "revocation": "REVOKED",
+   "requested_by": "did:patient:5f01f823-c8e8-9e40-c911-54b7b1ad843a",
+   "revoked_by": "did:patient:5f01f823-c8e8-9e40-c911-54b7b1ad843a",
+   "revoker_role": "Patient",
+   "basis": "patient",
+   "after_majority": false,
+   "revoked_at": "2026-12-26T01:47:00",
+   "requested_at": "2026-12-26T01:47:00",
+   "time_source": "block-timestamp"
+  },
+  "event_digest": "0xfa5910c9bdfc353e0338d04a186eff000474ba73acf6dfab81ffecf42b16fb3e",
+  "onchain": false,
+  "tx_hash": null,
+  "block_number": null
+ }
+]

@@ -1,0 +1,18 @@
+{
+ "called": "build_statement and assemble_witness (the honest witness), then run_prover on the witness changed by the prover, with no check before it",
+ "on": "a copy of the record of KEXP after its expiry (671ff918-8fbc-4725-9ad5-eb7bea4b37ef)",
+ "predicates_that_do_not_hold": [
+  "WINDOW"
+ ],
+ "t": 1798249692,
+ "prover_calls": [
+  {
+   "witness": "the end of the window in the opening moved to t (1798249692), with the leaf index and the consent path of the commitment of KEXP",
+   "proof_made": false,
+   "circuit_refused": true,
+   "circuit_answer": "PROVE_FAILED Error: Assert Failed. Error in template HalahDecision_158 line: 92",
+   "line": 92,
+   "source": "consentRoot === issued.root;"
+  }
+ ]
+}

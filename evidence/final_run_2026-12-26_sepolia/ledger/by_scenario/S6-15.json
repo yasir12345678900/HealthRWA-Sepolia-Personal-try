@@ -1,0 +1,182 @@
+[
+ {
+  "event_id": "9743f5c8-b1c7-420d-88ab-2c2cac554389",
+  "timestamp": "2026-12-26T01:37:10.878745",
+  "actor_did": "did:key:zQ3shVirGxqBdF1ugZj8wb9V29FobF7J6oR2WUinE77aY5hbk",
+  "actor_role": "Doctor",
+  "action": "IDENTITY_VERIFICATION",
+  "patient_did": "did:patient:5f01f823-c8e8-9e40-c911-54b7b1ad843a",
+  "consent_id": "2e680bfd-7416-44bd-9255-4cbf66294619",
+  "scope": null,
+  "purpose": null,
+  "result": "VALID",
+  "metadata": {
+   "did": "did:key:zQ3shVirGxqBdF1ugZj8wb9V29FobF7J6oR2WUinE77aY5hbk",
+   "required_role": "doctor",
+   "checked_at": "2026-12-26T01:37:00",
+   "did_method": "key",
+   "verification_method": "did:key:zQ3shVirGxqBdF1ugZj8wb9V29FobF7J6oR2WUinE77aY5hbk#zQ3shVirGxqBdF1ugZj8wb9V29FobF7J6oR2WUinE77aY5hbk",
+   "key_address": "0xA0841EFfA91E97be77fdc1D59d2322458a412d95",
+   "credential_id": "urn:halah:vc:doctor:did:key:zQ3shVirGxqBdF1ugZj8wb9V29FobF7J6oR2WUinE77aY5hbk",
+   "issuer": "did:halah:issuer:demo-health-authority",
+   "status_list": "urn:halah:status:did:halah:issuer:demo-health-authority:revocation",
+   "status_index": 8749,
+   "status_sequence": 1,
+   "claims": {
+    "role": "doctor",
+    "organisation": "Hospital 001",
+    "context": "AU",
+    "guardianOf": [],
+    "treatingClinicianOf": [
+     "did:patient:5f01f823-c8e8-9e40-c911-54b7b1ad843a"
+    ],
+    "wardBirthDates": {}
+   },
+   "checks": {
+    "DID_resolved": true,
+    "DID_document_valid": true,
+    "VC_found": true,
+    "Issuer_valid": true,
+    "Sig_VC": true,
+    "Subject_match": true,
+    "Time_valid": true,
+    "Status_valid": true,
+    "Role_match": true
+   },
+   "result": "VALID",
+   "reason": "OK"
+  },
+  "event_digest": "0xc748bfe46da432621b34e99578727c09e80b5ef0f19567c70cd41a1e6401c45a",
+  "onchain": false,
+  "tx_hash": null,
+  "block_number": null
+ },
+ {
+  "event_id": "42037af0-ac53-49c2-9b00-839976ab33a5",
+  "timestamp": "2026-12-26T01:37:10.929130",
+  "actor_did": "System",
+  "actor_role": "ConsentEngine",
+  "action": "STATE_CHECK",
+  "patient_did": "did:patient:5f01f823-c8e8-9e40-c911-54b7b1ad843a",
+  "consent_id": "2e680bfd-7416-44bd-9255-4cbf66294619",
+  "scope": [
+   "Observation",
+   "Medication"
+  ],
+  "purpose": "Treatment",
+  "result": "ACTIVE",
+  "metadata": {
+   "VI": true,
+   "VA": true,
+   "VP": false,
+   "VT": true,
+   "VL": true,
+   "ALLOW": false,
+   "VU": true,
+   "VS": false,
+   "VX": true,
+   "DENY": [
+    "OUT-OF-SCOPE"
+   ],
+   "REASONS": {},
+   "failed_checks": [
+    "VP"
+   ],
+   "lifecycle": {
+    "consent_id": "2e680bfd-7416-44bd-9255-4cbf66294619",
+    "time": "2026-12-26T01:37:00",
+    "operation": "ACCESS",
+    "target": null,
+    "recorded_state": "ACTIVE",
+    "state": "ACTIVE",
+    "window": [
+     "2026-12-26T01:09:24",
+     "2027-01-25T01:09:24"
+    ],
+    "revoked": false,
+    "VALID": true,
+    "result": "VALID",
+    "deny_code": null,
+    "reason": null
+   },
+   "requester_did": "did:key:zQ3shVirGxqBdF1ugZj8wb9V29FobF7J6oR2WUinE77aY5hbk",
+   "request_purpose": "Treatment",
+   "request_scope": [],
+   "context": "AU",
+   "time": {
+    "source": "block-timestamp",
+    "unix": 1798249020,
+    "block_number": 12413351,
+    "clock_skew_seconds": -6.76791
+   },
+   "requester_identity": {
+    "result": "VALID",
+    "reason": "OK",
+    "credential_id": "urn:halah:vc:doctor:did:key:zQ3shVirGxqBdF1ugZj8wb9V29FobF7J6oR2WUinE77aY5hbk",
+    "issuer": "did:halah:issuer:demo-health-authority"
+   }
+  },
+  "event_digest": "0x64a9d59ef421d0506551f90b672488d69dc2439698c9785321e6c904286b46da",
+  "onchain": false,
+  "tx_hash": null,
+  "block_number": null
+ },
+ {
+  "event_id": "1fa6e891-3440-4690-bb16-2db80de58c4b",
+  "timestamp": "2026-12-26T01:37:10.948617",
+  "actor_did": "did:key:zQ3shVirGxqBdF1ugZj8wb9V29FobF7J6oR2WUinE77aY5hbk",
+  "actor_role": "Doctor",
+  "action": "DATA_ACCESS",
+  "patient_did": "did:patient:5f01f823-c8e8-9e40-c911-54b7b1ad843a",
+  "consent_id": "2e680bfd-7416-44bd-9255-4cbf66294619",
+  "scope": [],
+  "purpose": "Treatment",
+  "result": "DENIED",
+  "metadata": {
+   "consent_state": "ACTIVE",
+   "decision_matrix": {
+    "VI": true,
+    "VA": true,
+    "VP": false,
+    "VT": true,
+    "VL": true,
+    "ALLOW": false,
+    "VU": true,
+    "VS": false,
+    "VX": true,
+    "DENY": [
+     "OUT-OF-SCOPE"
+    ],
+    "REASONS": {}
+   },
+   "deny_code": "OUT-OF-SCOPE",
+   "deny_codes": [
+    "OUT-OF-SCOPE"
+   ],
+   "deny_reasons": {},
+   "reason": null,
+   "context": "AU",
+   "consent_purpose": "Treatment",
+   "decision_time": "2026-12-26T01:37:00",
+   "time_source": "block-timestamp",
+   "zk_proof_verified": null,
+   "proof_mode": null,
+   "proof_reference": null,
+   "modules_released": [],
+   "key_references": {},
+   "failed_checks": [
+    "VP"
+   ],
+   "request_signature": {
+    "signature": "0x650a273ab7e65598e55aa388c1a26c23f1a7c4b113b16931c16b068ebc34bc574acdbdf1178b195ba4f5e61f8e54a59a10f58df7c9887f01942b105972ca43de1b",
+    "signer": "0xA0841EFfA91E97be77fdc1D59d2322458a412d95",
+    "verified": true,
+    "reason": null
+   }
+  },
+  "event_digest": "0x01cd167885e64765fbb7aa65451d575e6d5d77cb26c56eab4e5f4aeb95396849",
+  "onchain": false,
+  "tx_hash": null,
+  "block_number": null
+ }
+]

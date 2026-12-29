@@ -1,0 +1,15 @@
+{
+ "called": "build_statement, prove_decision (with and without the statement check)",
+ "on": "a copy of the record of KEXP after its expiry",
+ "request": {
+  "scope": [
+   "Observation"
+  ]
+ },
+ "proof_made": false,
+ "failed_predicates": [
+  "WINDOW"
+ ],
+ "circuit_refused": true,
+ "circuit_answer": "PROVE_FAILED Error: Assert Failed. Error in template HalahDecision_158 line: 118"
+}

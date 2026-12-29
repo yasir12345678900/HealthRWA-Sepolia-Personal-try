@@ -1,0 +1,45 @@
+.........ss............................................................. [  7%]
+........................................................................ [ 14%]
+........................................................................ [ 22%]
+........................................................................ [ 29%]
+........................................................................ [ 36%]
+........................................................................ [ 44%]
+........................................................................ [ 51%]
+........................................................................ [ 58%]
+........................................................................ [ 66%]
+........................................................................ [ 73%]
+........................................................................ [ 80%]
+...................s..s......s..s....................................... [ 88%]
+.................................................ss..................... [ 95%]
+....................................s..s....                             [100%]
+=============================== warnings summary ===============================
+tests/test_contract_v3_checks.py::test_mint_and_revoke_emit_their_events
+  /home/vscode/.local/lib/python3.11/site-packages/eth_utils/functional.py:49: UserWarning: The log with transaction hash: HexBytes('0x632a366f15b306cc525ea771291bdf1ed5da7e0ca20b8abd01d44557f1491148') and logIndex: 0 encountered the following error during processing: MismatchedABI(The event signature did not match the provided ABI). It has been discarded.
+    return callback(fn(*args, **kwargs))
+
+tests/test_contract_v3_checks.py::test_mint_and_revoke_emit_their_events
+  /home/vscode/.local/lib/python3.11/site-packages/eth_utils/functional.py:49: UserWarning: The log with transaction hash: HexBytes('0x632a366f15b306cc525ea771291bdf1ed5da7e0ca20b8abd01d44557f1491148') and logIndex: 2 encountered the following error during processing: MismatchedABI(The event signature did not match the provided ABI). It has been discarded.
+    return callback(fn(*args, **kwargs))
+
+tests/test_contract_v3_checks.py::test_mint_and_revoke_emit_their_events
+  /home/vscode/.local/lib/python3.11/site-packages/eth_utils/functional.py:49: UserWarning: The log with transaction hash: HexBytes('0x632a366f15b306cc525ea771291bdf1ed5da7e0ca20b8abd01d44557f1491148') and logIndex: 1 encountered the following error during processing: MismatchedABI(The event signature did not match the provided ABI). It has been discarded.
+    return callback(fn(*args, **kwargs))
+
+tests/test_contract_v3_checks.py::test_burn_follows_the_burn_authorisation_of_the_token
+  /home/vscode/.local/lib/python3.11/site-packages/eth_utils/functional.py:49: UserWarning: The log with transaction hash: HexBytes('0xe014930276f952fe4c022d639038434a2ca3da068674e471057442a341453fa2') and logIndex: 0 encountered the following error during processing: MismatchedABI(The event signature did not match the provided ABI). It has been discarded.
+    return callback(fn(*args, **kwargs))
+
+tests/test_contract_v3_checks.py::test_burn_follows_the_burn_authorisation_of_the_token
+  /home/vscode/.local/lib/python3.11/site-packages/eth_utils/functional.py:49: UserWarning: The log with transaction hash: HexBytes('0xbce10d746da9380591a7ec00b608a682d82b81ef755642b3fda801b985508652') and logIndex: 0 encountered the following error during processing: MismatchedABI(The event signature did not match the provided ABI). It has been discarded.
+    return callback(fn(*args, **kwargs))
+
+tests/test_contract_v3_checks.py::test_burn_follows_the_burn_authorisation_of_the_token
+  /home/vscode/.local/lib/python3.11/site-packages/eth_utils/functional.py:49: UserWarning: The log with transaction hash: HexBytes('0x7f544e85697cd75ef70619b15ab25e6e096931e46ebb00bd1d52bf25610dbc25') and logIndex: 0 encountered the following error during processing: MismatchedABI(The event signature did not match the provided ABI). It has been discarded.
+    return callback(fn(*args, **kwargs))
+
+tests/test_contract_v3_checks.py::test_burn_follows_the_burn_authorisation_of_the_token
+  /home/vscode/.local/lib/python3.11/site-packages/eth_utils/functional.py:49: UserWarning: The log with transaction hash: HexBytes('0x8d21b5ef43881ce12a23bed7f4bd4a7f35e8b6a6e6bb83c95eed78fc348d96c1') and logIndex: 0 encountered the following error during processing: MismatchedABI(The event signature did not match the provided ABI). It has been discarded.
+    return callback(fn(*args, **kwargs))
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+970 passed, 10 skipped, 7 warnings in 3752.54s (1:02:32)

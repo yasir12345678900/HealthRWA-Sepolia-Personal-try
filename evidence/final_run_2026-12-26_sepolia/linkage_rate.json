@@ -1,0 +1,552 @@
+{
+ "measured_at": "2026-12-28T01:15:41+00:00",
+ "inputs": {
+  "events": "chain/events.json",
+  "events_read": 24,
+  "ledger": "ledger/audit_ledger.json",
+  "ledger_rows_read": 201
+ },
+ "observer": "the ConsentIssued, ConsentRevoked and ConsentVerified events with their blocks, in the order of the chain; the ledger gives the ground truth only",
+ "task_1": {
+  "rule": "for each accepted proof, guess the token issued last among the tokens issued before the proof and not revoked before it; the chance level is the mean of 1 / (size of that set)",
+  "proofs": 8,
+  "with_ground_truth": 8,
+  "correct": 6,
+  "rate": 0.75,
+  "chance_level": 0.17648809523809522,
+  "anonymity_set_sizes": [
+   4,
+   5,
+   5,
+   6,
+   6,
+   7,
+   7,
+   7
+  ],
+  "without_ground_truth": [],
+  "ledger_proofs_without_event": [],
+  "per_proof": [
+   {
+    "tx_hash": "0xf4d09e128d65a5b8e1a071d5caec3e088016d4878f5eeafb7d87a61d0d8a2b12",
+    "block_number": 12413328,
+    "anonymity_set": [
+     1,
+     2,
+     3,
+     4
+    ],
+    "guess": 4,
+    "token": 4,
+    "correct": true,
+    "consent_id": "671ff918-8fbc-4725-9ad5-eb7bea4b37ef",
+    "ledger_event_id": "53511f17-1ad3-48eb-805d-9fd3bd447e1c",
+    "blocks_after_mint": 3,
+    "later_mints": 0
+   },
+   {
+    "tx_hash": "0xd9c1fa38858e097d728571cf2c9bee783877343661cc1a9462b6d9eb3c06e26a",
+    "block_number": 12413339,
+    "anonymity_set": [
+     1,
+     2,
+     3,
+     4,
+     5
+    ],
+    "guess": 5,
+    "token": 1,
+    "correct": false,
+    "consent_id": "69431aa7-8219-4863-a874-fdbbd0b54611",
+    "ledger_event_id": "6a184519-ffd1-4519-a1d2-3928c6d41b56",
+    "blocks_after_mint": 114,
+    "later_mints": 4
+   },
+   {
+    "tx_hash": "0x3af00b69933baeb9ee075489782720f787ab3f10dc096d55abaebc64bcc3aa6c",
+    "block_number": 12413342,
+    "anonymity_set": [
+     1,
+     2,
+     3,
+     4,
+     5
+    ],
+    "guess": 5,
+    "token": 1,
+    "correct": false,
+    "consent_id": "69431aa7-8219-4863-a874-fdbbd0b54611",
+    "ledger_event_id": "15be893f-ab22-4e24-87f8-b8f8629692b9",
+    "blocks_after_mint": 117,
+    "later_mints": 4
+   },
+   {
+    "tx_hash": "0x8083c6e2125c8f170f99d0f3c93636311004e77975e67bf1144b66ce01ef575d",
+    "block_number": 12413366,
+    "anonymity_set": [
+     1,
+     2,
+     3,
+     4,
+     5,
+     6
+    ],
+    "guess": 6,
+    "token": 6,
+    "correct": true,
+    "consent_id": "e5781273-c582-45e2-8e8d-781918de3976",
+    "ledger_event_id": "1633e886-dd4c-4871-9681-6fa0f631f7f0",
+    "blocks_after_mint": 3,
+    "later_mints": 0
+   },
+   {
+    "tx_hash": "0x3609146449413cc44f91fb59f3e5e065d81a8e3e443ee68373810596994a489c",
+    "block_number": 12413383,
+    "anonymity_set": [
+     1,
+     2,
+     3,
+     4,
+     5,
+     7
+    ],
+    "guess": 7,
+    "token": 7,
+    "correct": true,
+    "consent_id": "111df434-4cb0-4874-b380-7a7e5c7ea627",
+    "ledger_event_id": "2683f931-96ec-4ff6-874b-2fc134671459",
+    "blocks_after_mint": 5,
+    "later_mints": 0
+   },
+   {
+    "tx_hash": "0xa34746716c3b62f8d9d29dd98642e0c3379894ac2e52a6418c9517775f1f6254",
+    "block_number": 12413390,
+    "anonymity_set": [
+     1,
+     2,
+     3,
+     4,
+     5,
+     7,
+     8
+    ],
+    "guess": 8,
+    "token": 8,
+    "correct": true,
+    "consent_id": "a54abf68-521c-49ee-897a-a3e8480bbbe0",
+    "ledger_event_id": "02fd36a7-10b0-4e03-963e-1d4ae245247c",
+    "blocks_after_mint": 3,
+    "later_mints": 0
+   },
+   {
+    "tx_hash": "0x3a34ebe631f801d8ec7ce34eca7335a4caed076c3576b2ca6087d733b483e02e",
+    "block_number": 12415646,
+    "anonymity_set": [
+     2,
+     3,
+     4,
+     5,
+     7,
+     8,
+     9
+    ],
+    "guess": 9,
+    "token": 9,
+    "correct": true,
+    "consent_id": "9ac7ea12-e002-4543-9362-8d71c8fe84e2",
+    "ledger_event_id": "8c238c9c-ccfe-4eb9-8b8c-786635056fbb",
+    "blocks_after_mint": 46,
+    "later_mints": 0
+   },
+   {
+    "tx_hash": "0x34f367a4d6a0096c0ab8754537cc16c498e61fd8712d2702b1276a2330851dcc",
+    "block_number": 12426681,
+    "anonymity_set": [
+     2,
+     3,
+     4,
+     5,
+     7,
+     10,
+     11
+    ],
+    "guess": 11,
+    "token": 11,
+    "correct": true,
+    "consent_id": "c88ed8fa-92bc-430d-89ff-7ecb622ae47e",
+    "ledger_event_id": "d01cd597-e39f-45c7-a712-b45e221e36d7",
+    "blocks_after_mint": 6750,
+    "later_mints": 0
+   }
+  ]
+ },
+ "task_2": {
+  "rule": "for every unordered pair of the accepted proofs that have a ground truth (the actor_did of their DATA_ACCESS rows), with no sampling, say 'same clinician' when task 1 guessed the same token for both (a consent names one clinician), else 'different'; the chance level is 0.5, a random guess",
+  "proofs": 8,
+  "without_ground_truth": [],
+  "clinicians": 3,
+  "pairs": 28,
+  "correct": 18,
+  "rate": 0.6428571428571429,
+  "chance_level": 0.5,
+  "same_clinician_pairs": 11,
+  "share_of_same_clinician_pairs": 0.39285714285714285,
+  "per_pair": [
+   {
+    "first": "0xf4d09e128d65a5b8e1a071d5caec3e088016d4878f5eeafb7d87a61d0d8a2b12",
+    "second": "0xd9c1fa38858e097d728571cf2c9bee783877343661cc1a9462b6d9eb3c06e26a",
+    "guesses": [
+     4,
+     5
+    ],
+    "observer": "different",
+    "truth": "same clinician",
+    "correct": false
+   },
+   {
+    "first": "0xf4d09e128d65a5b8e1a071d5caec3e088016d4878f5eeafb7d87a61d0d8a2b12",
+    "second": "0x3af00b69933baeb9ee075489782720f787ab3f10dc096d55abaebc64bcc3aa6c",
+    "guesses": [
+     4,
+     5
+    ],
+    "observer": "different",
+    "truth": "same clinician",
+    "correct": false
+   },
+   {
+    "first": "0xf4d09e128d65a5b8e1a071d5caec3e088016d4878f5eeafb7d87a61d0d8a2b12",
+    "second": "0x8083c6e2125c8f170f99d0f3c93636311004e77975e67bf1144b66ce01ef575d",
+    "guesses": [
+     4,
+     6
+    ],
+    "observer": "different",
+    "truth": "different",
+    "correct": true
+   },
+   {
+    "first": "0xf4d09e128d65a5b8e1a071d5caec3e088016d4878f5eeafb7d87a61d0d8a2b12",
+    "second": "0x3609146449413cc44f91fb59f3e5e065d81a8e3e443ee68373810596994a489c",
+    "guesses": [
+     4,
+     7
+    ],
+    "observer": "different",
+    "truth": "same clinician",
+    "correct": false
+   },
+   {
+    "first": "0xf4d09e128d65a5b8e1a071d5caec3e088016d4878f5eeafb7d87a61d0d8a2b12",
+    "second": "0xa34746716c3b62f8d9d29dd98642e0c3379894ac2e52a6418c9517775f1f6254",
+    "guesses": [
+     4,
+     8
+    ],
+    "observer": "different",
+    "truth": "same clinician",
+    "correct": false
+   },
+   {
+    "first": "0xf4d09e128d65a5b8e1a071d5caec3e088016d4878f5eeafb7d87a61d0d8a2b12",
+    "second": "0x3a34ebe631f801d8ec7ce34eca7335a4caed076c3576b2ca6087d733b483e02e",
+    "guesses": [
+     4,
+     9
+    ],
+    "observer": "different",
+    "truth": "different",
+    "correct": true
+   },
+   {
+    "first": "0xf4d09e128d65a5b8e1a071d5caec3e088016d4878f5eeafb7d87a61d0d8a2b12",
+    "second": "0x34f367a4d6a0096c0ab8754537cc16c498e61fd8712d2702b1276a2330851dcc",
+    "guesses": [
+     4,
+     11
+    ],
+    "observer": "different",
+    "truth": "different",
+    "correct": true
+   },
+   {
+    "first": "0xd9c1fa38858e097d728571cf2c9bee783877343661cc1a9462b6d9eb3c06e26a",
+    "second": "0x3af00b69933baeb9ee075489782720f787ab3f10dc096d55abaebc64bcc3aa6c",
+    "guesses": [
+     5,
+     5
+    ],
+    "observer": "same clinician",
+    "truth": "same clinician",
+    "correct": true
+   },
+   {
+    "first": "0xd9c1fa38858e097d728571cf2c9bee783877343661cc1a9462b6d9eb3c06e26a",
+    "second": "0x8083c6e2125c8f170f99d0f3c93636311004e77975e67bf1144b66ce01ef575d",
+    "guesses": [
+     5,
+     6
+    ],
+    "observer": "different",
+    "truth": "different",
+    "correct": true
+   },
+   {
+    "first": "0xd9c1fa38858e097d728571cf2c9bee783877343661cc1a9462b6d9eb3c06e26a",
+    "second": "0x3609146449413cc44f91fb59f3e5e065d81a8e3e443ee68373810596994a489c",
+    "guesses": [
+     5,
+     7
+    ],
+    "observer": "different",
+    "truth": "same clinician",
+    "correct": false
+   },
+   {
+    "first": "0xd9c1fa38858e097d728571cf2c9bee783877343661cc1a9462b6d9eb3c06e26a",
+    "second": "0xa34746716c3b62f8d9d29dd98642e0c3379894ac2e52a6418c9517775f1f6254",
+    "guesses": [
+     5,
+     8
+    ],
+    "observer": "different",
+    "truth": "same clinician",
+    "correct": false
+   },
+   {
+    "first": "0xd9c1fa38858e097d728571cf2c9bee783877343661cc1a9462b6d9eb3c06e26a",
+    "second": "0x3a34ebe631f801d8ec7ce34eca7335a4caed076c3576b2ca6087d733b483e02e",
+    "guesses": [
+     5,
+     9
+    ],
+    "observer": "different",
+    "truth": "different",
+    "correct": true
+   },
+   {
+    "first": "0xd9c1fa38858e097d728571cf2c9bee783877343661cc1a9462b6d9eb3c06e26a",
+    "second": "0x34f367a4d6a0096c0ab8754537cc16c498e61fd8712d2702b1276a2330851dcc",
+    "guesses": [
+     5,
+     11
+    ],
+    "observer": "different",
+    "truth": "different",
+    "correct": true
+   },
+   {
+    "first": "0x3af00b69933baeb9ee075489782720f787ab3f10dc096d55abaebc64bcc3aa6c",
+    "second": "0x8083c6e2125c8f170f99d0f3c93636311004e77975e67bf1144b66ce01ef575d",
+    "guesses": [
+     5,
+     6
+    ],
+    "observer": "different",
+    "truth": "different",
+    "correct": true
+   },
+   {
+    "first": "0x3af00b69933baeb9ee075489782720f787ab3f10dc096d55abaebc64bcc3aa6c",
+    "second": "0x3609146449413cc44f91fb59f3e5e065d81a8e3e443ee68373810596994a489c",
+    "guesses": [
+     5,
+     7
+    ],
+    "observer": "different",
+    "truth": "same clinician",
+    "correct": false
+   },
+   {
+    "first": "0x3af00b69933baeb9ee075489782720f787ab3f10dc096d55abaebc64bcc3aa6c",
+    "second": "0xa34746716c3b62f8d9d29dd98642e0c3379894ac2e52a6418c9517775f1f6254",
+    "guesses": [
+     5,
+     8
+    ],
+    "observer": "different",
+    "truth": "same clinician",
+    "correct": false
+   },
+   {
+    "first": "0x3af00b69933baeb9ee075489782720f787ab3f10dc096d55abaebc64bcc3aa6c",
+    "second": "0x3a34ebe631f801d8ec7ce34eca7335a4caed076c3576b2ca6087d733b483e02e",
+    "guesses": [
+     5,
+     9
+    ],
+    "observer": "different",
+    "truth": "different",
+    "correct": true
+   },
+   {
+    "first": "0x3af00b69933baeb9ee075489782720f787ab3f10dc096d55abaebc64bcc3aa6c",
+    "second": "0x34f367a4d6a0096c0ab8754537cc16c498e61fd8712d2702b1276a2330851dcc",
+    "guesses": [
+     5,
+     11
+    ],
+    "observer": "different",
+    "truth": "different",
+    "correct": true
+   },
+   {
+    "first": "0x8083c6e2125c8f170f99d0f3c93636311004e77975e67bf1144b66ce01ef575d",
+    "second": "0x3609146449413cc44f91fb59f3e5e065d81a8e3e443ee68373810596994a489c",
+    "guesses": [
+     6,
+     7
+    ],
+    "observer": "different",
+    "truth": "different",
+    "correct": true
+   },
+   {
+    "first": "0x8083c6e2125c8f170f99d0f3c93636311004e77975e67bf1144b66ce01ef575d",
+    "second": "0xa34746716c3b62f8d9d29dd98642e0c3379894ac2e52a6418c9517775f1f6254",
+    "guesses": [
+     6,
+     8
+    ],
+    "observer": "different",
+    "truth": "different",
+    "correct": true
+   },
+   {
+    "first": "0x8083c6e2125c8f170f99d0f3c93636311004e77975e67bf1144b66ce01ef575d",
+    "second": "0x3a34ebe631f801d8ec7ce34eca7335a4caed076c3576b2ca6087d733b483e02e",
+    "guesses": [
+     6,
+     9
+    ],
+    "observer": "different",
+    "truth": "different",
+    "correct": true
+   },
+   {
+    "first": "0x8083c6e2125c8f170f99d0f3c93636311004e77975e67bf1144b66ce01ef575d",
+    "second": "0x34f367a4d6a0096c0ab8754537cc16c498e61fd8712d2702b1276a2330851dcc",
+    "guesses": [
+     6,
+     11
+    ],
+    "observer": "different",
+    "truth": "different",
+    "correct": true
+   },
+   {
+    "first": "0x3609146449413cc44f91fb59f3e5e065d81a8e3e443ee68373810596994a489c",
+    "second": "0xa34746716c3b62f8d9d29dd98642e0c3379894ac2e52a6418c9517775f1f6254",
+    "guesses": [
+     7,
+     8
+    ],
+    "observer": "different",
+    "truth": "same clinician",
+    "correct": false
+   },
+   {
+    "first": "0x3609146449413cc44f91fb59f3e5e065d81a8e3e443ee68373810596994a489c",
+    "second": "0x3a34ebe631f801d8ec7ce34eca7335a4caed076c3576b2ca6087d733b483e02e",
+    "guesses": [
+     7,
+     9
+    ],
+    "observer": "different",
+    "truth": "different",
+    "correct": true
+   },
+   {
+    "first": "0x3609146449413cc44f91fb59f3e5e065d81a8e3e443ee68373810596994a489c",
+    "second": "0x34f367a4d6a0096c0ab8754537cc16c498e61fd8712d2702b1276a2330851dcc",
+    "guesses": [
+     7,
+     11
+    ],
+    "observer": "different",
+    "truth": "different",
+    "correct": true
+   },
+   {
+    "first": "0xa34746716c3b62f8d9d29dd98642e0c3379894ac2e52a6418c9517775f1f6254",
+    "second": "0x3a34ebe631f801d8ec7ce34eca7335a4caed076c3576b2ca6087d733b483e02e",
+    "guesses": [
+     8,
+     9
+    ],
+    "observer": "different",
+    "truth": "different",
+    "correct": true
+   },
+   {
+    "first": "0xa34746716c3b62f8d9d29dd98642e0c3379894ac2e52a6418c9517775f1f6254",
+    "second": "0x34f367a4d6a0096c0ab8754537cc16c498e61fd8712d2702b1276a2330851dcc",
+    "guesses": [
+     8,
+     11
+    ],
+    "observer": "different",
+    "truth": "different",
+    "correct": true
+   },
+   {
+    "first": "0x3a34ebe631f801d8ec7ce34eca7335a4caed076c3576b2ca6087d733b483e02e",
+    "second": "0x34f367a4d6a0096c0ab8754537cc16c498e61fd8712d2702b1276a2330851dcc",
+    "guesses": [
+     9,
+     11
+    ],
+    "observer": "different",
+    "truth": "same clinician",
+    "correct": false
+   }
+  ]
+ },
+ "transition": {
+  "rule": "pair a mint with a revoke when the revoke is the next event after the mint and names another token",
+  "transitions": 2,
+  "paired": 2,
+  "observer_pairs": 2,
+  "wrong_pairs": 0,
+  "per_transition": [
+   {
+    "transition_id": "trn-f051ca67ff91",
+    "predecessor_id": "a54abf68-521c-49ee-897a-a3e8480bbbe0",
+    "successor_id": "6bc3c443-f33b-493f-b2e4-04d650100042",
+    "new_token": 10,
+    "old_token": 8,
+    "mint_block": 12419900,
+    "revoke_block": 12419901,
+    "blocks_apart": 1,
+    "paired_by_observer": true
+   },
+   {
+    "transition_id": "trn-31b0fa28298d",
+    "predecessor_id": "9ac7ea12-e002-4543-9362-8d71c8fe84e2",
+    "successor_id": "c88ed8fa-92bc-430d-89ff-7ecb622ae47e",
+    "new_token": 11,
+    "old_token": 9,
+    "mint_block": 12419931,
+    "revoke_block": 12419932,
+    "blocks_apart": 1,
+    "paired_by_observer": true
+   }
+  ],
+  "pairs": [
+   {
+    "minted": 10,
+    "revoked": 8,
+    "mint_block": 12419900,
+    "revoke_block": 12419901,
+    "correct": true
+   },
+   {
+    "minted": 11,
+    "revoked": 9,
+    "mint_block": 12419931,
+    "revoke_block": 12419932,
+    "correct": true
+   }
+  ]
+ }
+}

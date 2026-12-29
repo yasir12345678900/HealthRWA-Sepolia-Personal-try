@@ -1,0 +1,55 @@
+[
+ {
+  "event_id": "e4db7184-4aa1-4da9-9391-5c9caee9889e",
+  "timestamp": "2026-12-26T01:48:49.203567",
+  "actor_did": "did:patient:fe621c76-a591-b7be-5668-b77f00240d82",
+  "actor_role": "Patient",
+  "action": "CREATE_CONSENT",
+  "patient_did": "did:patient:fe621c76-a591-b7be-5668-b77f00240d82",
+  "consent_id": "9ac7ea12-e002-4543-9362-8d71c8fe84e2",
+  "scope": [
+   "Observation",
+   "Medication",
+   "Condition",
+   "Procedure"
+  ],
+  "purpose": "Treatment",
+  "result": "SUCCESS",
+  "metadata": null,
+  "event_digest": "0xdccd110cd70f81ddd164e19ff83efdccf0a9e13405cc973890bc56d5dfd231c8",
+  "onchain": false,
+  "tx_hash": null,
+  "block_number": null
+ },
+ {
+  "event_id": "c29319a5-4135-4348-8fe5-1e973c65bdcc",
+  "timestamp": "2026-12-26T01:48:49.212569",
+  "actor_did": "System",
+  "actor_role": "ConsentEngine",
+  "action": "SCHEDULE_TRANSITION",
+  "patient_did": "did:patient:fe621c76-a591-b7be-5668-b77f00240d82",
+  "consent_id": "9ac7ea12-e002-4543-9362-8d71c8fe84e2",
+  "scope": [
+   "Observation",
+   "Medication",
+   "Condition",
+   "Procedure"
+  ],
+  "purpose": "Treatment",
+  "result": "SUCCESS",
+  "metadata": {
+   "algorithm": "6.3",
+   "transition": {
+    "id": "trn-31b0fa28298d",
+    "kind": "majority",
+    "due": "2026-12-27T00:00:00",
+    "done": false
+   },
+   "majority_age": 18
+  },
+  "event_digest": "0xba042b06f6533d92206530ce749984049e83f4f09be2977ed656f8faf1e74ee9",
+  "onchain": false,
+  "tx_hash": null,
+  "block_number": null
+ }
+]

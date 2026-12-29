@@ -1,0 +1,43 @@
+# Links of the final run
+
+One line for each contract and each transaction, in the order of the run.
+
+- contract |  | ConsentSBTv4 | https://sepolia.etherscan.io/address/0x68804fF98F83679891aFC81155BA12616BCE3691 | block 12412954
+- contract |  | PoseidonT3 | https://sepolia.etherscan.io/address/0xbdA21d50efDB34c2836989c9296c58B5Db53E49c
+- contract |  | Groth16Verifier (HalahDecisionVerifier) | https://sepolia.etherscan.io/address/0xc3ff523127e8c860fAb2e4b715A24B4A9D79227B
+- contract |  | ConsentDecisionVerifier | https://sepolia.etherscan.io/address/0x4C56a67c441aa40881f220C3c4d055c46A807F0B
+- transaction | S5-12 | mint K22 | https://sepolia.etherscan.io/tx/0x05e6671b42efc760cb1a70fad1742c70d83003aaaaa801b55af23c01e9f3e327 | block 12413225
+- transaction | S5-02 | mint K23 | https://sepolia.etherscan.io/tx/0x004ab2a24ea325115c60c77658626f1b680aa866760aad0e678226cb5ca5a06f | block 12413231
+- transaction | S5-03 | mint K35 | https://sepolia.etherscan.io/tx/0xfd9c36b4b09facb05305458096cfa2a1ee662ed96e34a124f5c0088c3dccda4f | block 12413306
+- transaction | S6-08 | mint KEXP | https://sepolia.etherscan.io/tx/0x6de342cb4ca3f21cbb72329dee90cbb9e193918d8ba6972e4da9a564edfd3f2a | block 12413325
+- transaction | S6-08 | verification KEXP | https://sepolia.etherscan.io/tx/0xf4d09e128d65a5b8e1a071d5caec3e088016d4878f5eeafb7d87a61d0d8a2b12 | block 12413328
+- transaction | S6-07 | mint KPRE | https://sepolia.etherscan.io/tx/0x549596d401cbc55eeb93dcde58f75d84983f03028b73e5b76981f3eee46aed7a | block 12413334
+- transaction | S6-01 | verification K22 | https://sepolia.etherscan.io/tx/0xd9c1fa38858e097d728571cf2c9bee783877343661cc1a9462b6d9eb3c06e26a | block 12413339
+- transaction | S7-01 | verification K22 | https://sepolia.etherscan.io/tx/0x3af00b69933baeb9ee075489782720f787ab3f10dc096d55abaebc64bcc3aa6c | block 12413342
+- transaction | S6-02 | mint KGR | https://sepolia.etherscan.io/tx/0x93022b7973f9d23eb05f2b6bce4cb83fc5f638e582f6163ff9023da2c1b768c2 | block 12413363
+- transaction | S6-02 | verification KGR | https://sepolia.etherscan.io/tx/0x8083c6e2125c8f170f99d0f3c93636311004e77975e67bf1144b66ce01ef575d | block 12413366
+- transaction | S6-02 | revoke KGR | https://sepolia.etherscan.io/tx/0x8e3d36460477164df3399f77d7c00ee1614f9747fb062535af437d76890b971b | block 12413371
+- transaction | S6-10 | mint KTRG | https://sepolia.etherscan.io/tx/0xc2676a06ed59ead3d3cb2139f670f7b15e9966068963e6dfd90d835c14e51660 | block 12413378
+- transaction | S6-10 | verification KTRG | https://sepolia.etherscan.io/tx/0x3609146449413cc44f91fb59f3e5e065d81a8e3e443ee68373810596994a489c | block 12413383
+- transaction | S6-11 | mint KTR | https://sepolia.etherscan.io/tx/0xa9daf29737c648faa08df172e568d8b6929d871114c55271e0eb376b2687b7a5 | block 12413387
+- transaction | S6-11 | verification KTR | https://sepolia.etherscan.io/tx/0xa34746716c3b62f8d9d29dd98642e0c3379894ac2e52a6418c9517775f1f6254 | block 12413390
+- transaction | S6-20 | revoke K22 | https://sepolia.etherscan.io/tx/0xcd89482a54258fb8b65fa69e2ce2356120e783832d9844c8e55455e6dc272dce | block 12413398
+- transaction | CS-03 | mint L | https://sepolia.etherscan.io/tx/0xd3a88f70f0b15aa8235ab6c324faeec32ee292ee579aa51d014f83de6708ee71 | block 12415600
+- transaction | CS-05 | verification L | https://sepolia.etherscan.io/tx/0x3a34ebe631f801d8ec7ce34eca7335a4caed076c3576b2ca6087d733b483e02e | block 12415646
+- transaction | S6-13 | mint KTR2 | https://sepolia.etherscan.io/tx/0xec7915e4c7e28229c82d10d6ecbcc064a2c1da44edfd60c7fadbbd79b488daa8 | block 12419900
+- transaction | S6-13 | revoke KTR | https://sepolia.etherscan.io/tx/0xb48ca0f289271a3824a695d5f69d91b2c3f18355630ffd031965ad54d783eba7 | block 12419901
+- transaction | CS-07 | mint L2 | https://sepolia.etherscan.io/tx/0x82845f4016163e3f80c81d9220fb592ed3348dcab1e1bbf7f70e2381ffd475d3 | block 12419931
+- transaction | CS-07 | revoke L | https://sepolia.etherscan.io/tx/0xe5ce96fd62577bbceb4a70bd88539b20ef5c03aac7442e5bd82e0389003a8c2a | block 12419932
+- transaction | CS-08 | verification L2 | https://sepolia.etherscan.io/tx/0x34f367a4d6a0096c0ab8754537cc16c498e61fd8712d2702b1276a2330851dcc | block 12426681
+- transaction | CS-09 | revoke L2 | https://sepolia.etherscan.io/tx/0xfd557f7957d084b9ee782812113dcfc648096a0453da79c33e35a07c0abde4eb | block 12426709
+- transaction | S5-08 | refused mintConsent | https://sepolia.etherscan.io/tx/0x2b213732f034776beb8ec12f984d7d19679cd7ab8f394f2664bc7870d5c1948e | block 12413315
+- transaction | S5-09 | refused revoke | https://sepolia.etherscan.io/tx/0xc5e49beea30088f466c6204a4233cb2a249e2f7e8f23fd881b718da4441675dd | block 12413316
+- transaction | S5-10 | refused transferFrom | https://sepolia.etherscan.io/tx/0x1a8d9489372daeee23770654e703a9a2543ff635310594ad4bb8949c62953382 | block 12413317
+- transaction | S7-07 | refused verifyDecision | https://sepolia.etherscan.io/tx/0xb224bef6222a54fd139685adb0a90f00a3c1eb910cca1d68d568bb36c3e70873 | block 12413356
+- transaction | S7-07 | refused verifyDecision | https://sepolia.etherscan.io/tx/0x2bda1095189a777e44a8195bf1d1b46e00c585635cc6c6096b094b8900a4775a | block 12413357
+- transaction | S7-08 | refused verifyDecision | https://sepolia.etherscan.io/tx/0x624557659072239efa81b46b9f345b1da38d6a770886ae216d5fb1a06ff837e6 | block 12413358
+- transaction | S7-09 | refused verifyDecision | https://sepolia.etherscan.io/tx/0x58ef84573f76ae884d488c44b9189f7d29823b86a9eca49a16f3ed29314709d7 | block 12413360
+- transaction | S7-10 | refused verifyDecision | https://sepolia.etherscan.io/tx/0x24a2b44879f521010ecbe3b36bed455f7aed65bd792d3be61ff97128ae350150 | block 12413372
+- transaction | CS-09 | refused verifyDecision | https://sepolia.etherscan.io/tx/0xfa7e4a75cb89f0803d0c601e71c964b15479a82aa78f99d0afb05850a449b9d5 | block 12426710
+- transaction | CS-12 | refused verifyDecision | https://sepolia.etherscan.io/tx/0x4fb9a850da32719c036c08370030af3bf39a6f8b80785d0d0060039c02d9f4c6 | block 12426745
+- transaction | CS-12 | refused verifyDecision | https://sepolia.etherscan.io/tx/0x11cc778c6a6e8c7b7299b8819bf0588333783614c1c38cf671084cf376b65a6f | block 12426747

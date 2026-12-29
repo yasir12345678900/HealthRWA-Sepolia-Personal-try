@@ -1,0 +1,155 @@
+JSON result: evidence/final_run_2026-12-26_sepolia/verification/verify_poc.json
+RPC https://ethereum-sepolia-rpc.publicnode.com | chainId 11155111 | head block 12426748 | signatures checked under CHAIN_ID 11155111
+ConsentSBTv4 0x68804fF98F83679891aFC81155BA12616BCE3691 | code 8927 bytes | owner 0xD2f6d7A4b0B242E8517bBcC746587e9b03552DCF | consentCount 11
+ConsentDecisionVerifier 0x4C56a67c441aa40881f220C3c4d055c46A807F0B | code 1943 bytes | Groth16 verifier 0xc3ff523127e8c860fAb2e4b715A24B4A9D79227B
+  [OK] the decision verifier reads its roots from this consent contract
+E is the audit ledger and the consent records of the database file: the opening of a commitment (the canonical specification and the blinding value) is held in the consent record
+Times in E without a zone are local times of the run: the tool must run in the time zone of the run (it runs in UTC, UTC+0000)
+What is checked (Chapter 5, point 13; Chapter 7, point 5): for every token of the contract, c recomputed from the opening held in E and compared with the commitment on the token (a revoked token by the check right after its mint, verify_token, since the revocation deletes the opening), so that each token commits to the consent the guardians signed, and the guardians' approvals verified over that commitment; for every DATA_ACCESS record with the outcome GRANTED, the ConsentVerified event it carries and the requester's signature kept in E, so that an auditor who opens the tag can also check that the requester asked. Chapter 7, point 5(b): "every DATA_ACCESS record with the outcome GRANTED carries a ConsentVerified event, and the completeness of E rests on the server, which releases data only through Algorithm 6.5". Checked as well: the receipt of every transaction of the ledger, the revocation state of every token, the token that every revoke names and the time source of every decision
+
+Audit ledger: 201 events, 16 with a tx_hash
+  [OK] ONCHAIN_MINT    0x05e6671b42efc760cb1a70fad1742c70d83003aaaaa801b55af23c01e9f3e327 block 12413225 (ledger 12413225) SUCCESS gas 1283238 to 0x68804fF98F83679891aFC81155BA12616BCE3691
+  [OK] ONCHAIN_MINT    0x004ab2a24ea325115c60c77658626f1b680aa866760aad0e678226cb5ca5a06f block 12413231 (ledger 12413231) SUCCESS gas 1187361 to 0x68804fF98F83679891aFC81155BA12616BCE3691
+  [OK] ONCHAIN_MINT    0xfd9c36b4b09facb05305458096cfa2a1ee662ed96e34a124f5c0088c3dccda4f block 12413306 (ledger 12413306) SUCCESS gas 1089417 to 0x68804fF98F83679891aFC81155BA12616BCE3691
+  [OK] ONCHAIN_MINT    0x6de342cb4ca3f21cbb72329dee90cbb9e193918d8ba6972e4da9a564edfd3f2a block 12413325 (ledger 12413325) SUCCESS gas 1189380 to 0x68804fF98F83679891aFC81155BA12616BCE3691
+  [OK] ONCHAIN_MINT    0x549596d401cbc55eeb93dcde58f75d84983f03028b73e5b76981f3eee46aed7a block 12413334 (ledger 12413334) SUCCESS gas 1089382 to 0x68804fF98F83679891aFC81155BA12616BCE3691
+  [OK] ONCHAIN_MINT    0x93022b7973f9d23eb05f2b6bce4cb83fc5f638e582f6163ff9023da2c1b768c2 block 12413363 (ledger 12413363) SUCCESS gas 1091437 to 0x68804fF98F83679891aFC81155BA12616BCE3691
+  [OK] ONCHAIN_REVOKE  0x8e3d36460477164df3399f77d7c00ee1614f9747fb062535af437d76890b971b block 12413371 (ledger 12413371) SUCCESS gas 2314701 to 0x68804fF98F83679891aFC81155BA12616BCE3691
+  [OK] ONCHAIN_MINT    0xc2676a06ed59ead3d3cb2139f670f7b15e9966068963e6dfd90d835c14e51660 block 12413378 (ledger 12413378) SUCCESS gas 1091413 to 0x68804fF98F83679891aFC81155BA12616BCE3691
+  [OK] ONCHAIN_MINT    0xa9daf29737c648faa08df172e568d8b6929d871114c55271e0eb376b2687b7a5 block 12413387 (ledger 12413387) SUCCESS gas 1191376 to 0x68804fF98F83679891aFC81155BA12616BCE3691
+  [OK] ONCHAIN_REVOKE  0xcd89482a54258fb8b65fa69e2ce2356120e783832d9844c8e55455e6dc272dce block 12413398 (ledger 12413398) SUCCESS gas 1041605 to 0x68804fF98F83679891aFC81155BA12616BCE3691
+  [OK] ONCHAIN_MINT    0xd3a88f70f0b15aa8235ab6c324faeec32ee292ee579aa51d014f83de6708ee71 block 12415600 (ledger 12415600) SUCCESS gas 991451 to 0x68804fF98F83679891aFC81155BA12616BCE3691
+  [OK] ONCHAIN_MINT    0xec7915e4c7e28229c82d10d6ecbcc064a2c1da44edfd60c7fadbbd79b488daa8 block 12419900 (ledger 12419900) SUCCESS gas 993494 to 0x68804fF98F83679891aFC81155BA12616BCE3691
+  [OK] ONCHAIN_REVOKE  0xb48ca0f289271a3824a695d5f69d91b2c3f18355630ffd031965ad54d783eba7 block 12419901 (ledger 12419901) SUCCESS gas 943627 to 0x68804fF98F83679891aFC81155BA12616BCE3691
+  [OK] ONCHAIN_MINT    0x82845f4016163e3f80c81d9220fb592ed3348dcab1e1bbf7f70e2381ffd475d3 block 12419931 (ledger 12419931) SUCCESS gas 993470 to 0x68804fF98F83679891aFC81155BA12616BCE3691
+  [OK] ONCHAIN_REVOKE  0xe5ce96fd62577bbceb4a70bd88539b20ef5c03aac7442e5bd82e0389003a8c2a block 12419932 (ledger 12419932) SUCCESS gas 1139513 to 0x68804fF98F83679891aFC81155BA12616BCE3691
+  [OK] ONCHAIN_REVOKE  0xfd557f7957d084b9ee782812113dcfc648096a0453da79c33e35a07c0abde4eb block 12426709 (ledger 12426709) SUCCESS gas 943593 to 0x68804fF98F83679891aFC81155BA12616BCE3691
+
+Consent 69431aa7-8219-4863-a874-fdbbd0b54611 -> token #1 (mint in block 12413225)
+  [OK] commitment on chain 0x1f31db5bb693669ba8bb04ec928e644b6a9404a2daffbf3f0f1c392742f1e3dc == commitment of the ConsentIssued event
+  [--] the opening and the link to the token were deleted with the revocation: the commitment cannot be recomputed at the closing (only the check right after the mint can), and the revocation state is compared
+  [--] not a check: approvals over the commitment on the token: 0 of N=2 recorded approvals verify (none; not verified: did:key:zQ3shdBiT2mKUc1ciWwbtC9eeY2Vt7PMZRgZ4rV34xgYoX4zv, did:key:zQ3shrwuBgdhzfpUZUQ7sZ6xY4xMBKA3aVwEA4Ww47Wk7zVpj) -> REJECTED, APPROVAL-NOT-VERIFIED; the revocation deleted the signatures of the approvals over c with the link to the token (Algorithm 6.4, decision D16), and the ledger keeps them in its SIGN_CONSENT rows
+  [OK] revocation state: chain revoked=True checkValid=False | local revoked=True
+Consent 2e680bfd-7416-44bd-9255-4cbf66294619 -> token #2 (mint in block 12413231)
+  [OK] commitment on chain 0x2f1b7d8568e7b1402213585b7f1f0d749b1a9a97f818659debefd465eea0d1e7 == commitment of the ConsentIssued event
+  [OK] commitment recomputed from the opening held in E (canonical specification and blinding value of the consent record) == commitment on the token
+  [OK] the local record still holds the values that were committed
+  [OK] the local record names token #2 and its per-consent address 0x3f139882d4b49025f6b4b80afA35935CAf20edaB
+  [OK] approvals over the commitment on the token: 3 of N=2 recorded approvals verify (did:key:zQ3shdBiT2mKUc1ciWwbtC9eeY2Vt7PMZRgZ4rV34xgYoX4zv, did:key:zQ3shrwuBgdhzfpUZUQ7sZ6xY4xMBKA3aVwEA4Ww47Wk7zVpj, did:key:zQ3shsscKNaGzpTYQhQJaQ7KRFfP6pFdKpLfUAMPEBZkdc73t) -> THRESHOLD-MET
+  [OK] revocation state: chain revoked=False checkValid=True | local revoked=False
+Consent ef188dde-cea0-49c1-a10a-a3dc4ed68eeb -> token #3 (mint in block 12413306)
+  [OK] commitment on chain 0x1570bb3c0bd5f8a310913b3fb7ad35c99242bc047a86a0324ffba402397b9957 == commitment of the ConsentIssued event
+  [OK] commitment recomputed from the opening held in E (canonical specification and blinding value of the consent record) == commitment on the token
+  [OK] the local record still holds the values that were committed
+  [OK] the local record names token #3 and its per-consent address 0x88a00692E368371902A9dd9627112697d19A3B14
+  [OK] approvals over the commitment on the token: 3 of N=3 recorded approvals verify (did:key:zQ3shdBiT2mKUc1ciWwbtC9eeY2Vt7PMZRgZ4rV34xgYoX4zv, did:key:zQ3shjfmUK52b2owANSKYApRbLDMUYwBEnbYq27uC7p9vrR6M, did:key:zQ3shrwuBgdhzfpUZUQ7sZ6xY4xMBKA3aVwEA4Ww47Wk7zVpj) -> THRESHOLD-MET
+  [OK] revocation state: chain revoked=False checkValid=True | local revoked=False
+Consent 671ff918-8fbc-4725-9ad5-eb7bea4b37ef -> token #4 (mint in block 12413325)
+  [OK] commitment on chain 0x1842ce0c6c42e1f381e401b31b917f0dc4b239755636580e8c4e4d4b3b27848e == commitment of the ConsentIssued event
+  [OK] commitment recomputed from the opening held in E (canonical specification and blinding value of the consent record) == commitment on the token
+  [OK] the local record still holds the values that were committed
+  [OK] the local record names token #4 and its per-consent address 0x421E57e6e09641ad603D4988bbbeA6C8f294E45f
+  [OK] approvals over the commitment on the token: 2 of N=2 recorded approvals verify (did:key:zQ3shdBiT2mKUc1ciWwbtC9eeY2Vt7PMZRgZ4rV34xgYoX4zv, did:key:zQ3shrwuBgdhzfpUZUQ7sZ6xY4xMBKA3aVwEA4Ww47Wk7zVpj) -> THRESHOLD-MET
+  [OK] revocation state: chain revoked=False checkValid=True | local revoked=False
+Consent 70c93158-423c-4ffa-878e-72b0d34951e3 -> token #5 (mint in block 12413334)
+  [OK] commitment on chain 0x2edde2b2289ef553f129dfd3bb0770a49689fa2b5b6b2e460e6bec9a04ed16f3 == commitment of the ConsentIssued event
+  [OK] commitment recomputed from the opening held in E (canonical specification and blinding value of the consent record) == commitment on the token
+  [OK] the local record still holds the values that were committed
+  [OK] the local record names token #5 and its per-consent address 0x255053172dc72dFA4955FF009369AD03D8fAF849
+  [OK] approvals over the commitment on the token: 2 of N=2 recorded approvals verify (did:key:zQ3shdBiT2mKUc1ciWwbtC9eeY2Vt7PMZRgZ4rV34xgYoX4zv, did:key:zQ3shrwuBgdhzfpUZUQ7sZ6xY4xMBKA3aVwEA4Ww47Wk7zVpj) -> THRESHOLD-MET
+  [OK] revocation state: chain revoked=False checkValid=True | local revoked=False
+Consent e5781273-c582-45e2-8e8d-781918de3976 -> token #6 (mint in block 12413363)
+  [OK] commitment on chain 0x23049c2731d514e842f5d1728941d89488096b4619305a4a476a554f356345bc == commitment of the ConsentIssued event
+  [--] the opening and the link to the token were deleted with the revocation: the commitment cannot be recomputed at the closing (only the check right after the mint can), and the revocation state is compared
+  [--] not a check: approvals over the commitment on the token: 0 of N=2 recorded approvals verify (none; not verified: did:key:zQ3shdBiT2mKUc1ciWwbtC9eeY2Vt7PMZRgZ4rV34xgYoX4zv, did:key:zQ3shrwuBgdhzfpUZUQ7sZ6xY4xMBKA3aVwEA4Ww47Wk7zVpj) -> REJECTED, APPROVAL-NOT-VERIFIED; the revocation deleted the signatures of the approvals over c with the link to the token (Algorithm 6.4, decision D16), and the ledger keeps them in its SIGN_CONSENT rows
+  [OK] revocation state: chain revoked=True checkValid=False | local revoked=True
+Consent 111df434-4cb0-4874-b380-7a7e5c7ea627 -> token #7 (mint in block 12413378)
+  [OK] commitment on chain 0x2fb0a89d4d1284c13ee695f03ed3ad18ccd01d1ea48e85b1134af60a53678ad6 == commitment of the ConsentIssued event
+  [OK] commitment recomputed from the opening held in E (canonical specification and blinding value of the consent record) == commitment on the token
+  [OK] the local record still holds the values that were committed
+  [OK] the local record names token #7 and its per-consent address 0x2dA1A5ff5AdB4649F5237fe63D2C78eE75B8b0b9
+  [OK] approvals over the commitment on the token: 2 of N=2 recorded approvals verify (did:key:zQ3shdBiT2mKUc1ciWwbtC9eeY2Vt7PMZRgZ4rV34xgYoX4zv, did:key:zQ3shrwuBgdhzfpUZUQ7sZ6xY4xMBKA3aVwEA4Ww47Wk7zVpj) -> THRESHOLD-MET
+  [OK] revocation state: chain revoked=False checkValid=True | local revoked=False
+Consent a54abf68-521c-49ee-897a-a3e8480bbbe0 -> token #8 (mint in block 12413387)
+  [OK] commitment on chain 0x166a830595c1b7e7a0586639db71fc566b7d22c6460ba82b9babb802c368a2a9 == commitment of the ConsentIssued event
+  [OK] commitment recomputed from the opening held in E (canonical specification and blinding value of the consent record) == commitment on the token
+  [OK] the local record still holds the values that were committed
+  [OK] the local record names token #8 and its per-consent address 0x2BF9C8707f07BD2ddA9f72F73049072205a00a8E
+  [OK] approvals over the commitment on the token: 2 of N=2 recorded approvals verify (did:key:zQ3shdBiT2mKUc1ciWwbtC9eeY2Vt7PMZRgZ4rV34xgYoX4zv, did:key:zQ3shrwuBgdhzfpUZUQ7sZ6xY4xMBKA3aVwEA4Ww47Wk7zVpj) -> THRESHOLD-MET
+  [OK] revocation state: chain revoked=True checkValid=False | local revoked=True
+Consent 9ac7ea12-e002-4543-9362-8d71c8fe84e2 -> token #9 (mint in block 12415600)
+  [OK] commitment on chain 0x0e2efc4f22db496ad263564bac434438bf995da3e2404afc8d081118691d481d == commitment of the ConsentIssued event
+  [--] the opening and the link to the token were deleted with the revocation: the commitment cannot be recomputed at the closing (only the check right after the mint can), and the revocation state is compared
+  [--] not a check: approvals over the commitment on the token: 0 of N=2 recorded approvals verify (none; not verified: did:key:zQ3shsscKNaGzpTYQhQJaQ7KRFfP6pFdKpLfUAMPEBZkdc73t, did:key:zQ3shuPtYQpGvdxeMkmjGvWaRw9wyvm2pp6xiHPLtqQdQ4G5e) -> REJECTED, APPROVAL-NOT-VERIFIED; the revocation deleted the signatures of the approvals over c with the link to the token (Algorithm 6.4, decision D16), and the ledger keeps them in its SIGN_CONSENT rows
+  [OK] revocation state: chain revoked=True checkValid=False | local revoked=True
+Consent 6bc3c443-f33b-493f-b2e4-04d650100042 -> token #10 (mint in block 12419900)
+  [OK] commitment on chain 0x2616c41808f6848736f75bad156dac7e2b22ad75427221a2a547e582ce1cad79 == commitment of the ConsentIssued event
+  [OK] commitment recomputed from the opening held in E (canonical specification and blinding value of the consent record) == commitment on the token
+  [OK] the local record still holds the values that were committed
+  [OK] the local record names token #10 and its per-consent address 0x753d8183774DD782BC48c9b9711685a293A6a52a
+  [OK] approvals over the commitment on the token: 1 of N=1 recorded approvals verify (did:patient:cba958fc-9355-f095-bf77-d56a20511339) -> THRESHOLD-MET
+  [OK] revocation state: chain revoked=False checkValid=True | local revoked=False
+Consent c88ed8fa-92bc-430d-89ff-7ecb622ae47e -> token #11 (mint in block 12419931)
+  [OK] commitment on chain 0x1e59b06ec638fb4cec1fbfef9d586eaaa67c05d043869f3d23aafc03ec331a4b == commitment of the ConsentIssued event
+  [--] the opening and the link to the token were deleted with the revocation: the commitment cannot be recomputed at the closing (only the check right after the mint can), and the revocation state is compared
+  [--] not a check: approvals over the commitment on the token: 0 of N=1 recorded approvals verify (none; not verified: did:patient:fe621c76-a591-b7be-5668-b77f00240d82) -> REJECTED, APPROVAL-NOT-VERIFIED; the revocation deleted the signatures of the approvals over c with the link to the token (Algorithm 6.4, decision D16), and the ledger keeps them in its SIGN_CONSENT rows
+  [OK] revocation state: chain revoked=True checkValid=False | local revoked=True
+Consent ff31c2ae-b2d3-469d-992b-fce6137cc14e: token - (not anchored on this contract)
+Consent 2dd3342d-c5bd-49fb-bf71-6005d1226824: token - (not anchored on this contract)
+Commitments recomputed from the opening held in E: 7 of the 11 tokens on the contract
+  [--] token #1 of consent 69431aa7-8219-4863-a874-fdbbd0b54611: not recomputed: the opening was deleted with the revocation (Algorithm 6.4); only the check right after the mint (verify_token) recomputes it
+  [--] token #6 of consent e5781273-c582-45e2-8e8d-781918de3976: not recomputed: the opening was deleted with the revocation (Algorithm 6.4); only the check right after the mint (verify_token) recomputes it
+  [--] token #9 of consent 9ac7ea12-e002-4543-9362-8d71c8fe84e2: not recomputed: the opening was deleted with the revocation (Algorithm 6.4); only the check right after the mint (verify_token) recomputes it
+  [--] token #11 of consent c88ed8fa-92bc-430d-89ff-7ecb622ae47e: not recomputed: the opening was deleted with the revocation (Algorithm 6.4); only the check right after the mint (verify_token) recomputes it
+
+  [OK] ONCHAIN_REVOKE 0x8e3d36460477164df3399f77d7c00ee1614f9747fb062535af437d76890b971b: ConsentRevoked names token [6] == token #6 of consent e5781273-c582-45e2-8e8d-781918de3976
+  [OK] ONCHAIN_REVOKE 0xcd89482a54258fb8b65fa69e2ce2356120e783832d9844c8e55455e6dc272dce: ConsentRevoked names token [1] == token #1 of consent 69431aa7-8219-4863-a874-fdbbd0b54611
+  [OK] ONCHAIN_REVOKE 0xb48ca0f289271a3824a695d5f69d91b2c3f18355630ffd031965ad54d783eba7: ConsentRevoked names token [8] == token #8 of consent a54abf68-521c-49ee-897a-a3e8480bbbe0
+  [OK] ONCHAIN_REVOKE 0xe5ce96fd62577bbceb4a70bd88539b20ef5c03aac7442e5bd82e0389003a8c2a: ConsentRevoked names token [9] == token #9 of consent 9ac7ea12-e002-4543-9362-8d71c8fe84e2
+  [OK] ONCHAIN_REVOKE 0xfd557f7957d084b9ee782812113dcfc648096a0453da79c33e35a07c0abde4eb: ConsentRevoked names token [11] == token #11 of consent c88ed8fa-92bc-430d-89ff-7ecb622ae47e
+  [OK] DATA_ACCESS 53511f17 by did:key:zQ3shVirGxqBdF1ugZj8wb9V29FobF7J6oR2WUinE77aY5hbk: verification 0xf4d09e128d65a5b8e1a071d5caec3e088016d4878f5eeafb7d87a61d0d8a2b12 block 12413328 (ledger 12413328) SUCCESS gas 379654 to 0x4C56a67c441aa40881f220C3c4d055c46A807F0B
+  [OK]   ConsentVerified event: result True, its t, role, purpose, context and tag are those of the ledger row (t 1798248684)
+  [OK]   the request tag opens to the requester of the row with the recorded nonce
+  [OK]   the requester's signature kept in E recovers to the key bound to did:key:zQ3shVirGxqBdF1ugZj8wb9V29FobF7J6oR2WUinE77aY5hbk over the public inputs of the event and the request of the row (signer 0xA0841EFfA91E97be77fdc1D59d2322458a412d95)
+  [OK]   the proof read back from the transaction verifies again (call to the Groth16 verifier)
+  [OK] DATA_ACCESS 6a184519 by did:key:zQ3shVirGxqBdF1ugZj8wb9V29FobF7J6oR2WUinE77aY5hbk: verification 0xd9c1fa38858e097d728571cf2c9bee783877343661cc1a9462b6d9eb3c06e26a block 12413339 (ledger 12413339) SUCCESS gas 379678 to 0x4C56a67c441aa40881f220C3c4d055c46A807F0B
+  [OK]   ConsentVerified event: result True, its t, role, purpose, context and tag are those of the ledger row (t 1798248852)
+  [OK]   the request tag opens to the requester of the row with the recorded nonce
+  [OK]   the requester's signature kept in E recovers to the key bound to did:key:zQ3shVirGxqBdF1ugZj8wb9V29FobF7J6oR2WUinE77aY5hbk over the public inputs of the event and the request of the row (signer 0xA0841EFfA91E97be77fdc1D59d2322458a412d95)
+  [OK]   the proof read back from the transaction verifies again (call to the Groth16 verifier)
+  [OK] DATA_ACCESS 15be893f by did:key:zQ3shVirGxqBdF1ugZj8wb9V29FobF7J6oR2WUinE77aY5hbk: verification 0x3af00b69933baeb9ee075489782720f787ab3f10dc096d55abaebc64bcc3aa6c block 12413342 (ledger 12413342) SUCCESS gas 379630 to 0x4C56a67c441aa40881f220C3c4d055c46A807F0B
+  [OK]   ConsentVerified event: result True, its t, role, purpose, context and tag are those of the ledger row (t 1798248888)
+  [OK]   the request tag opens to the requester of the row with the recorded nonce
+  [OK]   the requester's signature kept in E recovers to the key bound to did:key:zQ3shVirGxqBdF1ugZj8wb9V29FobF7J6oR2WUinE77aY5hbk over the public inputs of the event and the request of the row (signer 0xA0841EFfA91E97be77fdc1D59d2322458a412d95)
+  [OK]   the proof read back from the transaction verifies again (call to the Groth16 verifier)
+  [OK] DATA_ACCESS 1633e886 by did:key:zQ3shpdJ1V33yp3hTUvCRi25aE5yHjoMj4bWmPBtcY1CMTFkB: verification 0x8083c6e2125c8f170f99d0f3c93636311004e77975e67bf1144b66ce01ef575d block 12413366 (ledger 12413366) SUCCESS gas 379678 to 0x4C56a67c441aa40881f220C3c4d055c46A807F0B
+  [OK]   ConsentVerified event: result True, its t, role, purpose, context and tag are those of the ledger row (t 1798249224)
+  [OK]   the request tag opens to the requester of the row with the recorded nonce
+  [OK]   the requester's signature kept in E recovers to the key bound to did:key:zQ3shpdJ1V33yp3hTUvCRi25aE5yHjoMj4bWmPBtcY1CMTFkB over the public inputs of the event and the request of the row (signer 0x49C053B90D2Cf5736Ea3Ea3F6f0C73E9CB034995)
+  [OK]   the proof read back from the transaction verifies again (call to the Groth16 verifier)
+  [OK] DATA_ACCESS 2683f931 by did:key:zQ3shVirGxqBdF1ugZj8wb9V29FobF7J6oR2WUinE77aY5hbk: verification 0x3609146449413cc44f91fb59f3e5e065d81a8e3e443ee68373810596994a489c block 12413383 (ledger 12413383) SUCCESS gas 379654 to 0x4C56a67c441aa40881f220C3c4d055c46A807F0B
+  [OK]   ConsentVerified event: result True, its t, role, purpose, context and tag are those of the ledger row (t 1798249428)
+  [OK]   the request tag opens to the requester of the row with the recorded nonce
+  [OK]   the requester's signature kept in E recovers to the key bound to did:key:zQ3shVirGxqBdF1ugZj8wb9V29FobF7J6oR2WUinE77aY5hbk over the public inputs of the event and the request of the row (signer 0xA0841EFfA91E97be77fdc1D59d2322458a412d95)
+  [OK]   the proof read back from the transaction verifies again (call to the Groth16 verifier)
+  [OK] DATA_ACCESS 02fd36a7 by did:key:zQ3shVirGxqBdF1ugZj8wb9V29FobF7J6oR2WUinE77aY5hbk: verification 0xa34746716c3b62f8d9d29dd98642e0c3379894ac2e52a6418c9517775f1f6254 block 12413390 (ledger 12413390) SUCCESS gas 379666 to 0x4C56a67c441aa40881f220C3c4d055c46A807F0B
+  [OK]   ConsentVerified event: result True, its t, role, purpose, context and tag are those of the ledger row (t 1798249512)
+  [OK]   the request tag opens to the requester of the row with the recorded nonce
+  [OK]   the requester's signature kept in E recovers to the key bound to did:key:zQ3shVirGxqBdF1ugZj8wb9V29FobF7J6oR2WUinE77aY5hbk over the public inputs of the event and the request of the row (signer 0xA0841EFfA91E97be77fdc1D59d2322458a412d95)
+  [OK]   the proof read back from the transaction verifies again (call to the Groth16 verifier)
+  [OK] DATA_ACCESS 8c238c9c by did:key:zQ3shRnFHyGZtReuGcxEpAujJ17ns8HQhhgfJAAFznGvd5Gn2: verification 0x3a34ebe631f801d8ec7ce34eca7335a4caed076c3576b2ca6087d733b483e02e block 12415646 (ledger 12415646) SUCCESS gas 379666 to 0x4C56a67c441aa40881f220C3c4d055c46A807F0B
+  [OK]   ConsentVerified event: result True, its t, role, purpose, context and tag are those of the ledger row (t 1798278540)
+  [OK]   the request tag opens to the requester of the row with the recorded nonce
+  [OK]   the requester's signature kept in E recovers to the key bound to did:key:zQ3shRnFHyGZtReuGcxEpAujJ17ns8HQhhgfJAAFznGvd5Gn2 over the public inputs of the event and the request of the row (signer 0xE61662FDbF5910Ca557551E39FB4E1B7b6c70B70)
+  [OK]   the proof read back from the transaction verifies again (call to the Groth16 verifier)
+  [OK] DATA_ACCESS d01cd597 by did:key:zQ3shRnFHyGZtReuGcxEpAujJ17ns8HQhhgfJAAFznGvd5Gn2: verification 0x34f367a4d6a0096c0ab8754537cc16c498e61fd8712d2702b1276a2330851dcc block 12426681 (ledger 12426681) SUCCESS gas 379642 to 0x4C56a67c441aa40881f220C3c4d055c46A807F0B
+  [OK]   ConsentVerified event: result True, its t, role, purpose, context and tag are those of the ledger row (t 1798419480)
+  [OK]   the request tag opens to the requester of the row with the recorded nonce
+  [OK]   the requester's signature kept in E recovers to the key bound to did:key:zQ3shRnFHyGZtReuGcxEpAujJ17ns8HQhhgfJAAFznGvd5Gn2 over the public inputs of the event and the request of the row (signer 0xE61662FDbF5910Ca557551E39FB4E1B7b6c70B70)
+  [OK]   the proof read back from the transaction verifies again (call to the Groth16 verifier)
+
+  [OK] time source: the 64 STATE_CHECK and DATA_ACCESS rows that name one name the block timestamp
+113 checks, 0 failed
+RESULT: ALL CHECKS PASSED
+
+exit code 0

@@ -1,0 +1,56 @@
+{
+ "mode": "token",
+ "consent_contract": "0x68804fF98F83679891aFC81155BA12616BCE3691",
+ "chain_id": 11155111,
+ "head_block": 12419901,
+ "signature_chain_id": 11155111,
+ "time_zone": "UTC, UTC+0000",
+ "token": {
+  "consent_id": "6bc3c443-f33b-493f-b2e4-04d650100042",
+  "token": 10,
+  "commitment_on_chain": "0x2616c41808f6848736f75bad156dac7e2b22ad75427221a2a547e582ce1cad79",
+  "event_commitment_matches": true,
+  "opening_held": true,
+  "recomputed": true,
+  "record_holds_committed_values": true,
+  "record_names_token": true,
+  "not_recomputed_because": null,
+  "approvals": {
+   "result": "THRESHOLD-MET",
+   "reason": null,
+   "threshold": 1,
+   "recorded": [
+    "did:patient:cba958fc-9355-f095-bf77-d56a20511339"
+   ],
+   "counted": [
+    "did:patient:cba958fc-9355-f095-bf77-d56a20511339"
+   ],
+   "not_counted": [],
+   "bound_to_commitment": true,
+   "checked": true,
+   "ok": true
+  },
+  "revocation": {
+   "chain_revoked": false,
+   "check_valid": true,
+   "local_revoked": false,
+   "ok": true
+  },
+  "ok": true,
+  "status": "PASSED",
+  "mint": {
+   "tx_hash": "0xec7915e4c7e28229c82d10d6ecbcc064a2c1da44edfd60c7fadbbd79b488daa8",
+   "found": true,
+   "to": "0x68804fF98F83679891aFC81155BA12616BCE3691",
+   "block": 12419900,
+   "status": 1,
+   "ledger_block": 12419900,
+   "ok": true
+  }
+ },
+ "not_recomputed": [],
+ "checks": 7,
+ "failed": 0,
+ "passed": true,
+ "result": "ALL CHECKS PASSED"
+}

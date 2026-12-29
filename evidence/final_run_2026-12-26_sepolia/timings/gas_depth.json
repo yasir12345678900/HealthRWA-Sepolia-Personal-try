@@ -1,0 +1,4665 @@
+{
+ "tool": "tools/measure_gas_depth.py",
+ "decision": "D28: gas of the mint and the revoke at depths 8 and 16 on the in-memory machine, with a breakdown (Chapter 7 point 11, Chapter 5 point 15, Chapter 6 point 17)",
+ "written_at": "2026-12-28T01:15:56+00:00",
+ "chain": {
+  "kind": "in-memory, no network",
+  "evm": "py-evm 0.12.1b1",
+  "fork": "PragueVM",
+  "eth_tester": "0.14.0b1",
+  "web3": "8.0.0"
+ },
+ "artefacts": {
+  "16": {
+   "file": "blockchain/abi/ConsentSBTv4.json",
+   "compiler": "solc 0.8.24 optimizer 200",
+   "note": "the artefact of contracts/ConsentSBTv4.sol",
+   "bytecode_sha256": "37a2edbd717bf9f56d97e46c9b1af59f1fcef8b095d389c195f59a3ec04840e2",
+   "capacity": 65536
+  },
+  "8": {
+   "file": "blockchain/abi/ConsentSBTv4_d8.json",
+   "compiler": "solc 0.8.24 optimizer 200",
+   "note": "measurement only, never deployed: contracts/ConsentSBTv4.sol with TREE_DEPTH = 8 (decision D28)",
+   "bytecode_sha256": "0e5b03aa95bfa563f95b3d0d7d90bd23b91b0a24e8e8ac2dfee20ff6e94ef414",
+   "capacity": 256
+  }
+ },
+ "depths": [
+  16,
+  8
+ ],
+ "not_measured": {},
+ "sequence": {
+  "source": "evidence/final_run_2026-12-26_sepolia/timings/gas_sequence.json",
+  "mints": 11,
+  "revokes": 5,
+  "steps": [
+   {
+    "op": "mint",
+    "commitment": "14109787767287966976827806670488446226297603981410207750239337829645335782364",
+    "holder": "0x1e530859EDe7C5B22597863f7b940Ef26A88c93F",
+    "gas_used": 1283238
+   },
+   {
+    "op": "mint",
+    "commitment": "21307275069176583234272629039316000639125114106899061080197896957448083788263",
+    "holder": "0x3f139882d4b49025f6b4b80afA35935CAf20edaB",
+    "gas_used": 1187361
+   },
+   {
+    "op": "mint",
+    "commitment": "9697748936913880935460046303428143253968412774469926270522938715229990394199",
+    "holder": "0x88a00692E368371902A9dd9627112697d19A3B14",
+    "gas_used": 1089417
+   },
+   {
+    "op": "mint",
+    "commitment": "10973542366941806963640732103886593815321130506732746497585260470282266051726",
+    "holder": "0x421E57e6e09641ad603D4988bbbeA6C8f294E45f",
+    "gas_used": 1189380
+   },
+   {
+    "op": "mint",
+    "commitment": "21198428833969041545730739987312607994148336927168647756604945524189966440179",
+    "holder": "0x255053172dc72dFA4955FF009369AD03D8fAF849",
+    "gas_used": 1089382
+   },
+   {
+    "op": "mint",
+    "commitment": "15839094817789415483337474762748086816989608280291893643450398945254826001852",
+    "holder": "0xce906953c1913c3f5dA8AD18664Ed1FD83fD1046",
+    "gas_used": 1091437
+   },
+   {
+    "op": "revoke",
+    "tokenId": 6,
+    "gas_used": 2314701
+   },
+   {
+    "op": "mint",
+    "commitment": "21570832701029068010751279908627359068948077970568923736817246692005122640598",
+    "holder": "0x2dA1A5ff5AdB4649F5237fe63D2C78eE75B8b0b9",
+    "gas_used": 1091413
+   },
+   {
+    "op": "mint",
+    "commitment": "10139072737040754759868338822063940305543944918195871930362560502373156430505",
+    "holder": "0x2BF9C8707f07BD2ddA9f72F73049072205a00a8E",
+    "gas_used": 1191376
+   },
+   {
+    "op": "revoke",
+    "tokenId": 1,
+    "gas_used": 1041605
+   },
+   {
+    "op": "mint",
+    "commitment": "6415396218731540311615342121168363965062277892434415618317514633102044776477",
+    "holder": "0x106734Ce620710223Cd915acb9332f0a2E644fb5",
+    "gas_used": 991451
+   },
+   {
+    "op": "mint",
+    "commitment": "17228112271855848003756899392819479663295328219053288583126684312271002054009",
+    "holder": "0x753d8183774DD782BC48c9b9711685a293A6a52a",
+    "gas_used": 993494
+   },
+   {
+    "op": "revoke",
+    "tokenId": 8,
+    "gas_used": 943627
+   },
+   {
+    "op": "mint",
+    "commitment": "13727852540089711020805009144601250311787087982188353825135437961385697548875",
+    "holder": "0xD9AA42F85e26d1a68c78545f4Cf1522F50E2f664",
+    "gas_used": 993470
+   },
+   {
+    "op": "revoke",
+    "tokenId": 9,
+    "gas_used": 1139513
+   },
+   {
+    "op": "revoke",
+    "tokenId": 11,
+    "gas_used": 943593
+   }
+  ]
+ },
+ "poseidon_call": {
+  "inputs": [
+   1,
+   2
+  ],
+  "receipt_gas": 50349,
+  "intrinsic": 21344,
+  "execution": 29005,
+  "execution_in_trace": 29005,
+  "method": "a transaction that calls poseidon(uint256[2]) once: receipt gas less the intrinsic gas (21,000 and the calldata); the input values do not change the gas of the Poseidon code"
+ },
+ "hash_calls": {
+  "16": {
+   "mint": 16,
+   "revoke": 16
+  },
+  "8": {
+   "mint": 8,
+   "revoke": 8
+  }
+ },
+ "operations": [
+  {
+   "step": 1,
+   "op": "mint",
+   "tokenId": 1,
+   "16": {
+    "gas": 672998,
+    "block": 5,
+    "hash_calls": 16,
+    "consent_root": "12255475752959191139538818577025726863203737445894268880338942959540967833796",
+    "revocation_root": "19217088683336594659449020493828377907203207941212636669271704950158751593251",
+    "roots_match_offchain": true,
+    "breakdown": {
+     "receipt_gas": 672998,
+     "intrinsic": 21944,
+     "execution": 651054,
+     "refund_or_floor": 0,
+     "refund_in_trace": 0,
+     "poseidon_execution": 464080,
+     "poseidon_call_cost": 4100,
+     "storage_writes": 146500,
+     "storage_writes_by_variable": {
+      "_balances": {
+       "gas": 20000,
+       "new": 1,
+       "update": 0,
+       "again": 0,
+       "unchanged": 0,
+       "first_access": 0
+      },
+      "_count": {
+       "gas": 20000,
+       "new": 1,
+       "update": 0,
+       "again": 0,
+       "unchanged": 0,
+       "first_access": 0
+      },
+      "_frontier": {
+       "gas": 22100,
+       "new": 1,
+       "update": 0,
+       "again": 0,
+       "unchanged": 0,
+       "first_access": 1
+      },
+      "_owners": {
+       "gas": 20000,
+       "new": 1,
+       "update": 0,
+       "again": 0,
+       "unchanged": 0,
+       "first_access": 0
+      },
+      "_rootPos": {
+       "gas": 100,
+       "new": 0,
+       "update": 0,
+       "again": 1,
+       "unchanged": 0,
+       "first_access": 0
+      },
+      "_roots": {
+       "gas": 22100,
+       "new": 1,
+       "update": 0,
+       "again": 0,
+       "unchanged": 0,
+       "first_access": 1
+      },
+      "consents.commitment": {
+       "gas": 22100,
+       "new": 1,
+       "update": 0,
+       "again": 0,
+       "unchanged": 0,
+       "first_access": 1
+      },
+      "consents.revoked": {
+       "gas": 100,
+       "new": 0,
+       "update": 0,
+       "again": 0,
+       "unchanged": 1,
+       "first_access": 0
+      },
+      "tokenOfCommitment": {
+       "gas": 20000,
+       "new": 1,
+       "update": 0,
+       "again": 0,
+       "unchanged": 0,
+       "first_access": 0
+      }
+     },
+     "storage_reads": 13200,
+     "events": 5387,
+     "memory": 174,
+     "other": 17613,
+     "poseidon_gas_per_call": [
+      29005
+     ],
+     "call_cost_reasons": [
+      "STATICCALL",
+      "STATICCALL charges implicit account load for reading code"
+     ],
+     "charges_captured": true,
+     "reconciled": true,
+     "call_cost_check": {
+      "account_loads": 16,
+      "account_load_gas": 4100,
+      "hash_calls": 16,
+      "holds": true
+     },
+     "tree_update": {
+      "gas": 512480,
+      "poseidon_calls": 468180,
+      "tree_storage_writes": 44300,
+      "variables": [
+       "_frontier",
+       "_roots",
+       "_rootPos"
+      ]
+     },
+     "token_storage_writes": 102200
+    },
+    "at_sepolia_prices": {
+     "intrinsic": 15944,
+     "poseidon_execution": 464080,
+     "poseidon_call_cost": 4500,
+     "storage_writes": 762340,
+     "storage_reads": 13200,
+     "events": 5387,
+     "memory": 174,
+     "other": 17613,
+     "total": 1283238,
+     "storage_writes_by_variable": {
+      "_balances": 108020,
+      "_count": 108020,
+      "_frontier": 110020,
+      "_owners": 108020,
+      "_rootPos": 100,
+      "_roots": 110020,
+      "consents.commitment": 110020,
+      "consents.revoked": 100,
+      "tokenOfCommitment": 108020
+     },
+     "tree_update": {
+      "gas": 688720
+     },
+     "receipt_of_the_run": 1283238,
+     "difference": 0
+    }
+   },
+   "8": {
+    "gas": 431822,
+    "block": 6,
+    "hash_calls": 8,
+    "consent_root": "8185386941822471832932905093642684041511874729861242682168449743565900899933",
+    "revocation_root": "21551820661461729022865262380882070649935529853313286572328683688269863701601",
+    "roots_match_offchain": true,
+    "breakdown": {
+     "receipt_gas": 431822,
+     "intrinsic": 21944,
+     "execution": 409878,
+     "refund_or_floor": 0,
+     "refund_in_trace": 0,
+     "poseidon_execution": 232040,
+     "poseidon_call_cost": 3300,
+     "storage_writes": 146500,
+     "storage_writes_by_variable": {
+      "_balances": {
+       "gas": 20000,
+       "new": 1,
+       "update": 0,
+       "again": 0,
+       "unchanged": 0,
+       "first_access": 0
+      },
+      "_count": {
+       "gas": 20000,
+       "new": 1,
+       "update": 0,
+       "again": 0,
+       "unchanged": 0,
+       "first_access": 0
+      },
+      "_frontier": {
+       "gas": 22100,
+       "new": 1,
+       "update": 0,
+       "again": 0,
+       "unchanged": 0,
+       "first_access": 1
+      },
+      "_owners": {
+       "gas": 20000,
+       "new": 1,
+       "update": 0,
+       "again": 0,
+       "unchanged": 0,
+       "first_access": 0
+      },
+      "_rootPos": {
+       "gas": 100,
+       "new": 0,
+       "update": 0,
+       "again": 1,
+       "unchanged": 0,
+       "first_access": 0
+      },
+      "_roots": {
+       "gas": 22100,
+       "new": 1,
+       "update": 0,
+       "again": 0,
+       "unchanged": 0,
+       "first_access": 1
+      },
+      "consents.commitment": {
+       "gas": 22100,
+       "new": 1,
+       "update": 0,
+       "again": 0,
+       "unchanged": 0,
+       "first_access": 1
+      },
+      "consents.revoked": {
+       "gas": 100,
+       "new": 0,
+       "update": 0,
+       "again": 0,
+       "unchanged": 1,
+       "first_access": 0
+      },
+      "tokenOfCommitment": {
+       "gas": 20000,
+       "new": 1,
+       "update": 0,
+       "again": 0,
+       "unchanged": 0,
+       "first_access": 0
+      }
+     },
+     "storage_reads": 13200,
+     "events": 5387,
+     "memory": 98,
+     "other": 9353,
+     "poseidon_gas_per_call": [
+      29005
+     ],
+     "call_cost_reasons": [
+      "STATICCALL",
+      "STATICCALL charges implicit account load for reading code"
+     ],
+     "charges_captured": true,
+     "reconciled": true,
+     "call_cost_check": {
+      "account_loads": 8,
+      "account_load_gas": 3300,
+      "hash_calls": 8,
+      "holds": true
+     },
+     "tree_update": {
+      "gas": 279640,
+      "poseidon_calls": 235340,
+      "tree_storage_writes": 44300,
+      "variables": [
+       "_frontier",
+       "_roots",
+       "_rootPos"
+      ]
+     },
+     "token_storage_writes": 102200
+    },
+    "at_sepolia_prices": {
+     "intrinsic": 15944,
+     "poseidon_execution": 232040,
+     "poseidon_call_cost": 3700,
+     "storage_writes": 762340,
+     "storage_reads": 13200,
+     "events": 5387,
+     "memory": 98,
+     "other": 9353,
+     "total": 1042062,
+     "storage_writes_by_variable": {
+      "_balances": 108020,
+      "_count": 108020,
+      "_frontier": 110020,
+      "_owners": 108020,
+      "_rootPos": 100,
+      "_roots": 110020,
+      "consents.commitment": 110020,
+      "consents.revoked": 100,
+      "tokenOfCommitment": 108020
+     },
+     "tree_update": {
+      "gas": 455880
+     }
+    }
+   },
+   "difference_16_minus_8": 241176,
+   "difference_per_level": 30147.0
+  },
+  {
+   "step": 2,
+   "op": "mint",
+   "tokenId": 2,
+   "16": {
+    "gas": 657941,
+    "block": 7,
+    "hash_calls": 16,
+    "consent_root": "10714455047774995899776754736541390358370265379520417960226135314646047781939",
+    "revocation_root": "19217088683336594659449020493828377907203207941212636669271704950158751593251",
+    "roots_match_offchain": true,
+    "breakdown": {
+     "receipt_gas": 657941,
+     "intrinsic": 21944,
+     "execution": 635997,
+     "refund_or_floor": 0,
+     "refund_in_trace": 0,
+     "poseidon_execution": 464080,
+     "poseidon_call_cost": 4100,
+     "storage_writes": 129400,
+     "storage_writes_by_variable": {
+      "_balances": {
+       "gas": 20000,
+       "new": 1,
+       "update": 0,
+       "again": 0,
+       "unchanged": 0,
+       "first_access": 0
+      },
+      "_count": {
+       "gas": 2900,
+       "new": 0,
+       "update": 1,
+       "again": 0,
+       "unchanged": 0,
+       "first_access": 0
+      },
+      "_frontier": {
+       "gas": 22100,
+       "new": 1,
+       "update": 0,
+       "again": 0,
+       "unchanged": 0,
+       "first_access": 1
+      },
+      "_owners": {
+       "gas": 20000,
+       "new": 1,
+       "update": 0,
+       "again": 0,
+       "unchanged": 0,
+       "first_access": 0
+      },
+      "_rootPos": {
+       "gas": 100,
+       "new": 0,
+       "update": 0,
+       "again": 1,
+       "unchanged": 0,
+       "first_access": 0
+      },
+      "_roots": {
+       "gas": 22100,
+       "new": 1,
+       "update": 0,
+       "again": 0,
+       "unchanged": 0,
+       "first_access": 1
+      },
+      "consents.commitment": {
+       "gas": 22100,
+       "new": 1,
+       "update": 0,
+       "again": 0,
+       "unchanged": 0,
+       "first_access": 1
+      },
+      "consents.revoked": {
+       "gas": 100,
+       "new": 0,
+       "update": 0,
+       "again": 0,
+       "unchanged": 1,
+       "first_access": 0
+      },
+      "tokenOfCommitment": {
+       "gas": 20000,
+       "new": 1,
+       "update": 0,
+       "again": 0,
+       "unchanged": 0,
+       "first_access": 0
+      }
+     },
+     "storage_reads": 15300,
+     "events": 5387,
+     "memory": 174,
+     "other": 17556,
+     "poseidon_gas_per_call": [
+      29005
+     ],
+     "call_cost_reasons": [
+      "STATICCALL",
+      "STATICCALL charges implicit account load for reading code"
+     ],
+     "charges_captured": true,
+     "reconciled": true,
+     "call_cost_check": {
+      "account_loads": 16,
+      "account_load_gas": 4100,
+      "hash_calls": 16,
+      "holds": true
+     },
+     "tree_update": {
+      "gas": 512480,
+      "poseidon_calls": 468180,
+      "tree_storage_writes": 44300,
+      "variables": [
+       "_frontier",
+       "_roots",
+       "_rootPos"
+      ]
+     },
+     "token_storage_writes": 85100
+    },
+    "at_sepolia_prices": {
+     "intrinsic": 15944,
+     "poseidon_execution": 464080,
+     "poseidon_call_cost": 4500,
+     "storage_writes": 664420,
+     "storage_reads": 15300,
+     "events": 5387,
+     "memory": 174,
+     "other": 17556,
+     "total": 1187361,
+     "storage_writes_by_variable": {
+      "_balances": 108020,
+      "_count": 10100,
+      "_frontier": 110020,
+      "_owners": 108020,
+      "_rootPos": 100,
+      "_roots": 110020,
+      "consents.commitment": 110020,
+      "consents.revoked": 100,
+      "tokenOfCommitment": 108020
+     },
+     "tree_update": {
+      "gas": 688720
+     },
+     "receipt_of_the_run": 1187361,
+     "difference": 0
+    }
+   },
+   "8": {
+    "gas": 416765,
+    "block": 8,
+    "hash_calls": 8,
+    "consent_root": "16041624872475575331677511284248144148786852221994726094281752228999277588418",
+    "revocation_root": "21551820661461729022865262380882070649935529853313286572328683688269863701601",
+    "roots_match_offchain": true,
+    "breakdown": {
+     "receipt_gas": 416765,
+     "intrinsic": 21944,
+     "execution": 394821,
+     "refund_or_floor": 0,
+     "refund_in_trace": 0,
+     "poseidon_execution": 232040,
+     "poseidon_call_cost": 3300,
+     "storage_writes": 129400,
+     "storage_writes_by_variable": {
+      "_balances": {
+       "gas": 20000,
+       "new": 1,
+       "update": 0,
+       "again": 0,
+       "unchanged": 0,
+       "first_access": 0
+      },
+      "_count": {
+       "gas": 2900,
+       "new": 0,
+       "update": 1,
+       "again": 0,
+       "unchanged": 0,
+       "first_access": 0
+      },
+      "_frontier": {
+       "gas": 22100,
+       "new": 1,
+       "update": 0,
+       "again": 0,
+       "unchanged": 0,
+       "first_access": 1
+      },
+      "_owners": {
+       "gas": 20000,
+       "new": 1,
+       "update": 0,
+       "again": 0,
+       "unchanged": 0,
+       "first_access": 0
+      },
+      "_rootPos": {
+       "gas": 100,
+       "new": 0,
+       "update": 0,
+       "again": 1,
+       "unchanged": 0,
+       "first_access": 0
+      },
+      "_roots": {
+       "gas": 22100,
+       "new": 1,
+       "update": 0,
+       "again": 0,
+       "unchanged": 0,
+       "first_access": 1
+      },
+      "consents.commitment": {
+       "gas": 22100,
+       "new": 1,
+       "update": 0,
+       "again": 0,
+       "unchanged": 0,
+       "first_access": 1
+      },
+      "consents.revoked": {
+       "gas": 100,
+       "new": 0,
+       "update": 0,
+       "again": 0,
+       "unchanged": 1,
+       "first_access": 0
+      },
+      "tokenOfCommitment": {
+       "gas": 20000,
+       "new": 1,
+       "update": 0,
+       "again": 0,
+       "unchanged": 0,
+       "first_access": 0
+      }
+     },
+     "storage_reads": 15300,
+     "events": 5387,
+     "memory": 98,
+     "other": 9296,
+     "poseidon_gas_per_call": [
+      29005
+     ],
+     "call_cost_reasons": [
+      "STATICCALL",
+      "STATICCALL charges implicit account load for reading code"
+     ],
+     "charges_captured": true,
+     "reconciled": true,
+     "call_cost_check": {
+      "account_loads": 8,
+      "account_load_gas": 3300,
+      "hash_calls": 8,
+      "holds": true
+     },
+     "tree_update": {
+      "gas": 279640,
+      "poseidon_calls": 235340,
+      "tree_storage_writes": 44300,
+      "variables": [
+       "_frontier",
+       "_roots",
+       "_rootPos"
+      ]
+     },
+     "token_storage_writes": 85100
+    },
+    "at_sepolia_prices": {
+     "intrinsic": 15944,
+     "poseidon_execution": 232040,
+     "poseidon_call_cost": 3700,
+     "storage_writes": 664420,
+     "storage_reads": 15300,
+     "events": 5387,
+     "memory": 98,
+     "other": 9296,
+     "total": 946185,
+     "storage_writes_by_variable": {
+      "_balances": 108020,
+      "_count": 10100,
+      "_frontier": 110020,
+      "_owners": 108020,
+      "_rootPos": 100,
+      "_roots": 110020,
+      "consents.commitment": 110020,
+      "consents.revoked": 100,
+      "tokenOfCommitment": 108020
+     },
+     "tree_update": {
+      "gas": 455880
+     }
+    }
+   },
+   "difference_16_minus_8": 241176,
+   "difference_per_level": 30147.0
+  },
+  {
+   "step": 3,
+   "op": "mint",
+   "tokenId": 3,
+   "16": {
+    "gas": 640817,
+    "block": 9,
+    "hash_calls": 16,
+    "consent_root": "12217618700332867437312917635398844119788571368266035440225009557388645609013",
+    "revocation_root": "19217088683336594659449020493828377907203207941212636669271704950158751593251",
+    "roots_match_offchain": true,
+    "breakdown": {
+     "receipt_gas": 640817,
+     "intrinsic": 21944,
+     "execution": 618873,
+     "refund_or_floor": 0,
+     "refund_in_trace": 0,
+     "poseidon_execution": 464080,
+     "poseidon_call_cost": 4100,
+     "storage_writes": 112300,
+     "storage_writes_by_variable": {
+      "_balances": {
+       "gas": 20000,
+       "new": 1,
+       "update": 0,
+       "again": 0,
+       "unchanged": 0,
+       "first_access": 0
+      },
+      "_count": {
+       "gas": 2900,
+       "new": 0,
+       "update": 1,
+       "again": 0,
+       "unchanged": 0,
+       "first_access": 0
+      },
+      "_frontier": {
+       "gas": 5000,
+       "new": 0,
+       "update": 1,
+       "again": 0,
+       "unchanged": 0,
+       "first_access": 1
+      },
+      "_owners": {
+       "gas": 20000,
+       "new": 1,
+       "update": 0,
+       "again": 0,
+       "unchanged": 0,
+       "first_access": 0
+      },
+      "_rootPos": {
+       "gas": 100,
+       "new": 0,
+       "update": 0,
+       "again": 1,
+       "unchanged": 0,
+       "first_access": 0
+      },
+      "_roots": {
+       "gas": 22100,
+       "new": 1,
+       "update": 0,
+       "again": 0,
+       "unchanged": 0,
+       "first_access": 1
+      },
+      "consents.commitment": {
+       "gas": 22100,
+       "new": 1,
+       "update": 0,
+       "again": 0,
+       "unchanged": 0,
+       "first_access": 1
+      },
+      "consents.revoked": {
+       "gas": 100,
+       "new": 0,
+       "update": 0,
+       "again": 0,
+       "unchanged": 1,
+       "first_access": 0
+      },
+      "tokenOfCommitment": {
+       "gas": 20000,
+       "new": 1,
+       "update": 0,
+       "again": 0,
+       "unchanged": 0,
+       "first_access": 0
+      }
+     },
+     "storage_reads": 15300,
+     "events": 5387,
+     "memory": 174,
+     "other": 17532,
+     "poseidon_gas_per_call": [
+      29005
+     ],
+     "call_cost_reasons": [
+      "STATICCALL",
+      "STATICCALL charges implicit account load for reading code"
+     ],
+     "charges_captured": true,
+     "reconciled": true,
+     "call_cost_check": {
+      "account_loads": 16,
+      "account_load_gas": 4100,
+      "hash_calls": 16,
+      "holds": true
+     },
+     "tree_update": {
+      "gas": 495380,
+      "poseidon_calls": 468180,
+      "tree_storage_writes": 27200,
+      "variables": [
+       "_frontier",
+       "_roots",
+       "_rootPos"
+      ]
+     },
+     "token_storage_writes": 85100
+    },
+    "at_sepolia_prices": {
+     "intrinsic": 15944,
+     "poseidon_execution": 464080,
+     "poseidon_call_cost": 4500,
+     "storage_writes": 566500,
+     "storage_reads": 15300,
+     "events": 5387,
+     "memory": 174,
+     "other": 17532,
+     "total": 1089417,
+     "storage_writes_by_variable": {
+      "_balances": 108020,
+      "_count": 10100,
+      "_frontier": 12100,
+      "_owners": 108020,
+      "_rootPos": 100,
+      "_roots": 110020,
+      "consents.commitment": 110020,
+      "consents.revoked": 100,
+      "tokenOfCommitment": 108020
+     },
+     "tree_update": {
+      "gas": 590800
+     },
+     "receipt_of_the_run": 1089417,
+     "difference": 0
+    }
+   },
+   "8": {
+    "gas": 399641,
+    "block": 10,
+    "hash_calls": 8,
+    "consent_root": "2029217099730188359788332344416061344567306953840824916870901764905175741582",
+    "revocation_root": "21551820661461729022865262380882070649935529853313286572328683688269863701601",
+    "roots_match_offchain": true,
+    "breakdown": {
+     "receipt_gas": 399641,
+     "intrinsic": 21944,
+     "execution": 377697,
+     "refund_or_floor": 0,
+     "refund_in_trace": 0,
+     "poseidon_execution": 232040,
+     "poseidon_call_cost": 3300,
+     "storage_writes": 112300,
+     "storage_writes_by_variable": {
+      "_balances": {
+       "gas": 20000,
+       "new": 1,
+       "update": 0,
+       "again": 0,
+       "unchanged": 0,
+       "first_access": 0
+      },
+      "_count": {
+       "gas": 2900,
+       "new": 0,
+       "update": 1,
+       "again": 0,
+       "unchanged": 0,
+       "first_access": 0
+      },
+      "_frontier": {
+       "gas": 5000,
+       "new": 0,
+       "update": 1,
+       "again": 0,
+       "unchanged": 0,
+       "first_access": 1
+      },
+      "_owners": {
+       "gas": 20000,
+       "new": 1,
+       "update": 0,
+       "again": 0,
+       "unchanged": 0,
+       "first_access": 0
+      },
+      "_rootPos": {
+       "gas": 100,
+       "new": 0,
+       "update": 0,
+       "again": 1,
+       "unchanged": 0,
+       "first_access": 0
+      },
+      "_roots": {
+       "gas": 22100,
+       "new": 1,
+       "update": 0,
+       "again": 0,
+       "unchanged": 0,
+       "first_access": 1
+      },
+      "consents.commitment": {
+       "gas": 22100,
+       "new": 1,
+       "update": 0,
+       "again": 0,
+       "unchanged": 0,
+       "first_access": 1
+      },
+      "consents.revoked": {
+       "gas": 100,
+       "new": 0,
+       "update": 0,
+       "again": 0,
+       "unchanged": 1,
+       "first_access": 0
+      },
+      "tokenOfCommitment": {
+       "gas": 20000,
+       "new": 1,
+       "update": 0,
+       "again": 0,
+       "unchanged": 0,
+       "first_access": 0
+      }
+     },
+     "storage_reads": 15300,
+     "events": 5387,
+     "memory": 98,
+     "other": 9272,
+     "poseidon_gas_per_call": [
+      29005
+     ],
+     "call_cost_reasons": [
+      "STATICCALL",
+      "STATICCALL charges implicit account load for reading code"
+     ],
+     "charges_captured": true,
+     "reconciled": true,
+     "call_cost_check": {
+      "account_loads": 8,
+      "account_load_gas": 3300,
+      "hash_calls": 8,
+      "holds": true
+     },
+     "tree_update": {
+      "gas": 262540,
+      "poseidon_calls": 235340,
+      "tree_storage_writes": 27200,
+      "variables": [
+       "_frontier",
+       "_roots",
+       "_rootPos"
+      ]
+     },
+     "token_storage_writes": 85100
+    },
+    "at_sepolia_prices": {
+     "intrinsic": 15944,
+     "poseidon_execution": 232040,
+     "poseidon_call_cost": 3700,
+     "storage_writes": 566500,
+     "storage_reads": 15300,
+     "events": 5387,
+     "memory": 98,
+     "other": 9272,
+     "total": 848241,
+     "storage_writes_by_variable": {
+      "_balances": 108020,
+      "_count": 10100,
+      "_frontier": 12100,
+      "_owners": 108020,
+      "_rootPos": 100,
+      "_roots": 110020,
+      "consents.commitment": 110020,
+      "consents.revoked": 100,
+      "tokenOfCommitment": 108020
+     },
+     "tree_update": {
+      "gas": 357960
+     }
+    }
+   },
+   "difference_16_minus_8": 241176,
+   "difference_per_level": 30147.0
+  },
+  {
+   "step": 4,
+   "op": "mint",
+   "tokenId": 4,
+   "16": {
+    "gas": 659960,
+    "block": 11,
+    "hash_calls": 16,
+    "consent_root": "12698577169651272164711880002183933723595340083889626961427188946589620299467",
+    "revocation_root": "19217088683336594659449020493828377907203207941212636669271704950158751593251",
+    "roots_match_offchain": true,
+    "breakdown": {
+     "receipt_gas": 659960,
+     "intrinsic": 21944,
+     "execution": 638016,
+     "refund_or_floor": 0,
+     "refund_in_trace": 0,
+     "poseidon_execution": 464080,
+     "poseidon_call_cost": 4100,
+     "storage_writes": 129400,
+     "storage_writes_by_variable": {
+      "_balances": {
+       "gas": 20000,
+       "new": 1,
+       "update": 0,
+       "again": 0,
+       "unchanged": 0,
+       "first_access": 0
+      },
+      "_count": {
+       "gas": 2900,
+       "new": 0,
+       "update": 1,
+       "again": 0,
+       "unchanged": 0,
+       "first_access": 0
+      },
+      "_frontier": {
+       "gas": 22100,
+       "new": 1,
+       "update": 0,
+       "again": 0,
+       "unchanged": 0,
+       "first_access": 1
+      },
+      "_owners": {
+       "gas": 20000,
+       "new": 1,
+       "update": 0,
+       "again": 0,
+       "unchanged": 0,
+       "first_access": 0
+      },
+      "_rootPos": {
+       "gas": 100,
+       "new": 0,
+       "update": 0,
+       "again": 1,
+       "unchanged": 0,
+       "first_access": 0
+      },
+      "_roots": {
+       "gas": 22100,
+       "new": 1,
+       "update": 0,
+       "again": 0,
+       "unchanged": 0,
+       "first_access": 1
+      },
+      "consents.commitment": {
+       "gas": 22100,
+       "new": 1,
+       "update": 0,
+       "again": 0,
+       "unchanged": 0,
+       "first_access": 1
+      },
+      "consents.revoked": {
+       "gas": 100,
+       "new": 0,
+       "update": 0,
+       "again": 0,
+       "unchanged": 1,
+       "first_access": 0
+      },
+      "tokenOfCommitment": {
+       "gas": 20000,
+       "new": 1,
+       "update": 0,
+       "again": 0,
+       "unchanged": 0,
+       "first_access": 0
+      }
+     },
+     "storage_reads": 17400,
+     "events": 5387,
+     "memory": 174,
+     "other": 17475,
+     "poseidon_gas_per_call": [
+      29005
+     ],
+     "call_cost_reasons": [
+      "STATICCALL",
+      "STATICCALL charges implicit account load for reading code"
+     ],
+     "charges_captured": true,
+     "reconciled": true,
+     "call_cost_check": {
+      "account_loads": 16,
+      "account_load_gas": 4100,
+      "hash_calls": 16,
+      "holds": true
+     },
+     "tree_update": {
+      "gas": 512480,
+      "poseidon_calls": 468180,
+      "tree_storage_writes": 44300,
+      "variables": [
+       "_frontier",
+       "_roots",
+       "_rootPos"
+      ]
+     },
+     "token_storage_writes": 85100
+    },
+    "at_sepolia_prices": {
+     "intrinsic": 15944,
+     "poseidon_execution": 464080,
+     "poseidon_call_cost": 4500,
+     "storage_writes": 664420,
+     "storage_reads": 17400,
+     "events": 5387,
+     "memory": 174,
+     "other": 17475,
+     "total": 1189380,
+     "storage_writes_by_variable": {
+      "_balances": 108020,
+      "_count": 10100,
+      "_frontier": 110020,
+      "_owners": 108020,
+      "_rootPos": 100,
+      "_roots": 110020,
+      "consents.commitment": 110020,
+      "consents.revoked": 100,
+      "tokenOfCommitment": 108020
+     },
+     "tree_update": {
+      "gas": 688720
+     },
+     "receipt_of_the_run": 1189380,
+     "difference": 0
+    }
+   },
+   "8": {
+    "gas": 418784,
+    "block": 12,
+    "hash_calls": 8,
+    "consent_root": "15609585635976192472696567483921718440336486305760296714304781290449902337329",
+    "revocation_root": "21551820661461729022865262380882070649935529853313286572328683688269863701601",
+    "roots_match_offchain": true,
+    "breakdown": {
+     "receipt_gas": 418784,
+     "intrinsic": 21944,
+     "execution": 396840,
+     "refund_or_floor": 0,
+     "refund_in_trace": 0,
+     "poseidon_execution": 232040,
+     "poseidon_call_cost": 3300,
+     "storage_writes": 129400,
+     "storage_writes_by_variable": {
+      "_balances": {
+       "gas": 20000,
+       "new": 1,
+       "update": 0,
+       "again": 0,
+       "unchanged": 0,
+       "first_access": 0
+      },
+      "_count": {
+       "gas": 2900,
+       "new": 0,
+       "update": 1,
+       "again": 0,
+       "unchanged": 0,
+       "first_access": 0
+      },
+      "_frontier": {
+       "gas": 22100,
+       "new": 1,
+       "update": 0,
+       "again": 0,
+       "unchanged": 0,
+       "first_access": 1
+      },
+      "_owners": {
+       "gas": 20000,
+       "new": 1,
+       "update": 0,
+       "again": 0,
+       "unchanged": 0,
+       "first_access": 0
+      },
+      "_rootPos": {
+       "gas": 100,
+       "new": 0,
+       "update": 0,
+       "again": 1,
+       "unchanged": 0,
+       "first_access": 0
+      },
+      "_roots": {
+       "gas": 22100,
+       "new": 1,
+       "update": 0,
+       "again": 0,
+       "unchanged": 0,
+       "first_access": 1
+      },
+      "consents.commitment": {
+       "gas": 22100,
+       "new": 1,
+       "update": 0,
+       "again": 0,
+       "unchanged": 0,
+       "first_access": 1
+      },
+      "consents.revoked": {
+       "gas": 100,
+       "new": 0,
+       "update": 0,
+       "again": 0,
+       "unchanged": 1,
+       "first_access": 0
+      },
+      "tokenOfCommitment": {
+       "gas": 20000,
+       "new": 1,
+       "update": 0,
+       "again": 0,
+       "unchanged": 0,
+       "first_access": 0
+      }
+     },
+     "storage_reads": 17400,
+     "events": 5387,
+     "memory": 98,
+     "other": 9215,
+     "poseidon_gas_per_call": [
+      29005
+     ],
+     "call_cost_reasons": [
+      "STATICCALL",
+      "STATICCALL charges implicit account load for reading code"
+     ],
+     "charges_captured": true,
+     "reconciled": true,
+     "call_cost_check": {
+      "account_loads": 8,
+      "account_load_gas": 3300,
+      "hash_calls": 8,
+      "holds": true
+     },
+     "tree_update": {
+      "gas": 279640,
+      "poseidon_calls": 235340,
+      "tree_storage_writes": 44300,
+      "variables": [
+       "_frontier",
+       "_roots",
+       "_rootPos"
+      ]
+     },
+     "token_storage_writes": 85100
+    },
+    "at_sepolia_prices": {
+     "intrinsic": 15944,
+     "poseidon_execution": 232040,
+     "poseidon_call_cost": 3700,
+     "storage_writes": 664420,
+     "storage_reads": 17400,
+     "events": 5387,
+     "memory": 98,
+     "other": 9215,
+     "total": 948204,
+     "storage_writes_by_variable": {
+      "_balances": 108020,
+      "_count": 10100,
+      "_frontier": 110020,
+      "_owners": 108020,
+      "_rootPos": 100,
+      "_roots": 110020,
+      "consents.commitment": 110020,
+      "consents.revoked": 100,
+      "tokenOfCommitment": 108020
+     },
+     "tree_update": {
+      "gas": 455880
+     }
+    }
+   },
+   "difference_16_minus_8": 241176,
+   "difference_per_level": 30147.0
+  },
+  {
+   "step": 5,
+   "op": "mint",
+   "tokenId": 5,
+   "16": {
+    "gas": 640782,
+    "block": 13,
+    "hash_calls": 16,
+    "consent_root": "12153124047302230140379687218577105676907099084970450428638750625161582722122",
+    "revocation_root": "19217088683336594659449020493828377907203207941212636669271704950158751593251",
+    "roots_match_offchain": true,
+    "breakdown": {
+     "receipt_gas": 640782,
+     "intrinsic": 21932,
+     "execution": 618850,
+     "refund_or_floor": 0,
+     "refund_in_trace": 0,
+     "poseidon_execution": 464080,
+     "poseidon_call_cost": 4100,
+     "storage_writes": 112300,
+     "storage_writes_by_variable": {
+      "_balances": {
+       "gas": 20000,
+       "new": 1,
+       "update": 0,
+       "again": 0,
+       "unchanged": 0,
+       "first_access": 0
+      },
+      "_count": {
+       "gas": 2900,
+       "new": 0,
+       "update": 1,
+       "again": 0,
+       "unchanged": 0,
+       "first_access": 0
+      },
+      "_frontier": {
+       "gas": 5000,
+       "new": 0,
+       "update": 1,
+       "again": 0,
+       "unchanged": 0,
+       "first_access": 1
+      },
+      "_owners": {
+       "gas": 20000,
+       "new": 1,
+       "update": 0,
+       "again": 0,
+       "unchanged": 0,
+       "first_access": 0
+      },
+      "_rootPos": {
+       "gas": 100,
+       "new": 0,
+       "update": 0,
+       "again": 1,
+       "unchanged": 0,
+       "first_access": 0
+      },
+      "_roots": {
+       "gas": 22100,
+       "new": 1,
+       "update": 0,
+       "again": 0,
+       "unchanged": 0,
+       "first_access": 1
+      },
+      "consents.commitment": {
+       "gas": 22100,
+       "new": 1,
+       "update": 0,
+       "again": 0,
+       "unchanged": 0,
+       "first_access": 1
+      },
+      "consents.revoked": {
+       "gas": 100,
+       "new": 0,
+       "update": 0,
+       "again": 0,
+       "unchanged": 1,
+       "first_access": 0
+      },
+      "tokenOfCommitment": {
+       "gas": 20000,
+       "new": 1,
+       "update": 0,
+       "again": 0,
+       "unchanged": 0,
+       "first_access": 0
+      }
+     },
+     "storage_reads": 15300,
+     "events": 5387,
+     "memory": 174,
+     "other": 17509,
+     "poseidon_gas_per_call": [
+      29005
+     ],
+     "call_cost_reasons": [
+      "STATICCALL",
+      "STATICCALL charges implicit account load for reading code"
+     ],
+     "charges_captured": true,
+     "reconciled": true,
+     "call_cost_check": {
+      "account_loads": 16,
+      "account_load_gas": 4100,
+      "hash_calls": 16,
+      "holds": true
+     },
+     "tree_update": {
+      "gas": 495380,
+      "poseidon_calls": 468180,
+      "tree_storage_writes": 27200,
+      "variables": [
+       "_frontier",
+       "_roots",
+       "_rootPos"
+      ]
+     },
+     "token_storage_writes": 85100
+    },
+    "at_sepolia_prices": {
+     "intrinsic": 15932,
+     "poseidon_execution": 464080,
+     "poseidon_call_cost": 4500,
+     "storage_writes": 566500,
+     "storage_reads": 15300,
+     "events": 5387,
+     "memory": 174,
+     "other": 17509,
+     "total": 1089382,
+     "storage_writes_by_variable": {
+      "_balances": 108020,
+      "_count": 10100,
+      "_frontier": 12100,
+      "_owners": 108020,
+      "_rootPos": 100,
+      "_roots": 110020,
+      "consents.commitment": 110020,
+      "consents.revoked": 100,
+      "tokenOfCommitment": 108020
+     },
+     "tree_update": {
+      "gas": 590800
+     },
+     "receipt_of_the_run": 1089382,
+     "difference": 0
+    }
+   },
+   "8": {
+    "gas": 399606,
+    "block": 14,
+    "hash_calls": 8,
+    "consent_root": "12938437892125273301819018077440792563845561681147813125865690499406881911767",
+    "revocation_root": "21551820661461729022865262380882070649935529853313286572328683688269863701601",
+    "roots_match_offchain": true,
+    "breakdown": {
+     "receipt_gas": 399606,
+     "intrinsic": 21932,
+     "execution": 377674,
+     "refund_or_floor": 0,
+     "refund_in_trace": 0,
+     "poseidon_execution": 232040,
+     "poseidon_call_cost": 3300,
+     "storage_writes": 112300,
+     "storage_writes_by_variable": {
+      "_balances": {
+       "gas": 20000,
+       "new": 1,
+       "update": 0,
+       "again": 0,
+       "unchanged": 0,
+       "first_access": 0
+      },
+      "_count": {
+       "gas": 2900,
+       "new": 0,
+       "update": 1,
+       "again": 0,
+       "unchanged": 0,
+       "first_access": 0
+      },
+      "_frontier": {
+       "gas": 5000,
+       "new": 0,
+       "update": 1,
+       "again": 0,
+       "unchanged": 0,
+       "first_access": 1
+      },
+      "_owners": {
+       "gas": 20000,
+       "new": 1,
+       "update": 0,
+       "again": 0,
+       "unchanged": 0,
+       "first_access": 0
+      },
+      "_rootPos": {
+       "gas": 100,
+       "new": 0,
+       "update": 0,
+       "again": 1,
+       "unchanged": 0,
+       "first_access": 0
+      },
+      "_roots": {
+       "gas": 22100,
+       "new": 1,
+       "update": 0,
+       "again": 0,
+       "unchanged": 0,
+       "first_access": 1
+      },
+      "consents.commitment": {
+       "gas": 22100,
+       "new": 1,
+       "update": 0,
+       "again": 0,
+       "unchanged": 0,
+       "first_access": 1
+      },
+      "consents.revoked": {
+       "gas": 100,
+       "new": 0,
+       "update": 0,
+       "again": 0,
+       "unchanged": 1,
+       "first_access": 0
+      },
+      "tokenOfCommitment": {
+       "gas": 20000,
+       "new": 1,
+       "update": 0,
+       "again": 0,
+       "unchanged": 0,
+       "first_access": 0
+      }
+     },
+     "storage_reads": 15300,
+     "events": 5387,
+     "memory": 98,
+     "other": 9249,
+     "poseidon_gas_per_call": [
+      29005
+     ],
+     "call_cost_reasons": [
+      "STATICCALL",
+      "STATICCALL charges implicit account load for reading code"
+     ],
+     "charges_captured": true,
+     "reconciled": true,
+     "call_cost_check": {
+      "account_loads": 8,
+      "account_load_gas": 3300,
+      "hash_calls": 8,
+      "holds": true
+     },
+     "tree_update": {
+      "gas": 262540,
+      "poseidon_calls": 235340,
+      "tree_storage_writes": 27200,
+      "variables": [
+       "_frontier",
+       "_roots",
+       "_rootPos"
+      ]
+     },
+     "token_storage_writes": 85100
+    },
+    "at_sepolia_prices": {
+     "intrinsic": 15932,
+     "poseidon_execution": 232040,
+     "poseidon_call_cost": 3700,
+     "storage_writes": 566500,
+     "storage_reads": 15300,
+     "events": 5387,
+     "memory": 98,
+     "other": 9249,
+     "total": 848206,
+     "storage_writes_by_variable": {
+      "_balances": 108020,
+      "_count": 10100,
+      "_frontier": 12100,
+      "_owners": 108020,
+      "_rootPos": 100,
+      "_roots": 110020,
+      "consents.commitment": 110020,
+      "consents.revoked": 100,
+      "tokenOfCommitment": 108020
+     },
+     "tree_update": {
+      "gas": 357960
+     }
+    }
+   },
+   "difference_16_minus_8": 241176,
+   "difference_per_level": 30147.0
+  },
+  {
+   "step": 6,
+   "op": "mint",
+   "tokenId": 6,
+   "16": {
+    "gas": 642837,
+    "block": 15,
+    "hash_calls": 16,
+    "consent_root": "21195537388916458125045706819584392696782007873382935769751914555995197281592",
+    "revocation_root": "19217088683336594659449020493828377907203207941212636669271704950158751593251",
+    "roots_match_offchain": true,
+    "breakdown": {
+     "receipt_gas": 642837,
+     "intrinsic": 21944,
+     "execution": 620893,
+     "refund_or_floor": 0,
+     "refund_in_trace": 0,
+     "poseidon_execution": 464080,
+     "poseidon_call_cost": 4100,
+     "storage_writes": 112300,
+     "storage_writes_by_variable": {
+      "_balances": {
+       "gas": 20000,
+       "new": 1,
+       "update": 0,
+       "again": 0,
+       "unchanged": 0,
+       "first_access": 0
+      },
+      "_count": {
+       "gas": 2900,
+       "new": 0,
+       "update": 1,
+       "again": 0,
+       "unchanged": 0,
+       "first_access": 0
+      },
+      "_frontier": {
+       "gas": 5000,
+       "new": 0,
+       "update": 1,
+       "again": 0,
+       "unchanged": 0,
+       "first_access": 1
+      },
+      "_owners": {
+       "gas": 20000,
+       "new": 1,
+       "update": 0,
+       "again": 0,
+       "unchanged": 0,
+       "first_access": 0
+      },
+      "_rootPos": {
+       "gas": 100,
+       "new": 0,
+       "update": 0,
+       "again": 1,
+       "unchanged": 0,
+       "first_access": 0
+      },
+      "_roots": {
+       "gas": 22100,
+       "new": 1,
+       "update": 0,
+       "again": 0,
+       "unchanged": 0,
+       "first_access": 1
+      },
+      "consents.commitment": {
+       "gas": 22100,
+       "new": 1,
+       "update": 0,
+       "again": 0,
+       "unchanged": 0,
+       "first_access": 1
+      },
+      "consents.revoked": {
+       "gas": 100,
+       "new": 0,
+       "update": 0,
+       "again": 0,
+       "unchanged": 1,
+       "first_access": 0
+      },
+      "tokenOfCommitment": {
+       "gas": 20000,
+       "new": 1,
+       "update": 0,
+       "again": 0,
+       "unchanged": 0,
+       "first_access": 0
+      }
+     },
+     "storage_reads": 17400,
+     "events": 5387,
+     "memory": 174,
+     "other": 17452,
+     "poseidon_gas_per_call": [
+      29005
+     ],
+     "call_cost_reasons": [
+      "STATICCALL",
+      "STATICCALL charges implicit account load for reading code"
+     ],
+     "charges_captured": true,
+     "reconciled": true,
+     "call_cost_check": {
+      "account_loads": 16,
+      "account_load_gas": 4100,
+      "hash_calls": 16,
+      "holds": true
+     },
+     "tree_update": {
+      "gas": 495380,
+      "poseidon_calls": 468180,
+      "tree_storage_writes": 27200,
+      "variables": [
+       "_frontier",
+       "_roots",
+       "_rootPos"
+      ]
+     },
+     "token_storage_writes": 85100
+    },
+    "at_sepolia_prices": {
+     "intrinsic": 15944,
+     "poseidon_execution": 464080,
+     "poseidon_call_cost": 4500,
+     "storage_writes": 566500,
+     "storage_reads": 17400,
+     "events": 5387,
+     "memory": 174,
+     "other": 17452,
+     "total": 1091437,
+     "storage_writes_by_variable": {
+      "_balances": 108020,
+      "_count": 10100,
+      "_frontier": 12100,
+      "_owners": 108020,
+      "_rootPos": 100,
+      "_roots": 110020,
+      "consents.commitment": 110020,
+      "consents.revoked": 100,
+      "tokenOfCommitment": 108020
+     },
+     "tree_update": {
+      "gas": 590800
+     },
+     "receipt_of_the_run": 1091437,
+     "difference": 0
+    }
+   },
+   "8": {
+    "gas": 401661,
+    "block": 16,
+    "hash_calls": 8,
+    "consent_root": "10776225900505353155240162909697806215932540575237783039109431540608458081839",
+    "revocation_root": "21551820661461729022865262380882070649935529853313286572328683688269863701601",
+    "roots_match_offchain": true,
+    "breakdown": {
+     "receipt_gas": 401661,
+     "intrinsic": 21944,
+     "execution": 379717,
+     "refund_or_floor": 0,
+     "refund_in_trace": 0,
+     "poseidon_execution": 232040,
+     "poseidon_call_cost": 3300,
+     "storage_writes": 112300,
+     "storage_writes_by_variable": {
+      "_balances": {
+       "gas": 20000,
+       "new": 1,
+       "update": 0,
+       "again": 0,
+       "unchanged": 0,
+       "first_access": 0
+      },
+      "_count": {
+       "gas": 2900,
+       "new": 0,
+       "update": 1,
+       "again": 0,
+       "unchanged": 0,
+       "first_access": 0
+      },
+      "_frontier": {
+       "gas": 5000,
+       "new": 0,
+       "update": 1,
+       "again": 0,
+       "unchanged": 0,
+       "first_access": 1
+      },
+      "_owners": {
+       "gas": 20000,
+       "new": 1,
+       "update": 0,
+       "again": 0,
+       "unchanged": 0,
+       "first_access": 0
+      },
+      "_rootPos": {
+       "gas": 100,
+       "new": 0,
+       "update": 0,
+       "again": 1,
+       "unchanged": 0,
+       "first_access": 0
+      },
+      "_roots": {
+       "gas": 22100,
+       "new": 1,
+       "update": 0,
+       "again": 0,
+       "unchanged": 0,
+       "first_access": 1
+      },
+      "consents.commitment": {
+       "gas": 22100,
+       "new": 1,
+       "update": 0,
+       "again": 0,
+       "unchanged": 0,
+       "first_access": 1
+      },
+      "consents.revoked": {
+       "gas": 100,
+       "new": 0,
+       "update": 0,
+       "again": 0,
+       "unchanged": 1,
+       "first_access": 0
+      },
+      "tokenOfCommitment": {
+       "gas": 20000,
+       "new": 1,
+       "update": 0,
+       "again": 0,
+       "unchanged": 0,
+       "first_access": 0
+      }
+     },
+     "storage_reads": 17400,
+     "events": 5387,
+     "memory": 98,
+     "other": 9192,
+     "poseidon_gas_per_call": [
+      29005
+     ],
+     "call_cost_reasons": [
+      "STATICCALL",
+      "STATICCALL charges implicit account load for reading code"
+     ],
+     "charges_captured": true,
+     "reconciled": true,
+     "call_cost_check": {
+      "account_loads": 8,
+      "account_load_gas": 3300,
+      "hash_calls": 8,
+      "holds": true
+     },
+     "tree_update": {
+      "gas": 262540,
+      "poseidon_calls": 235340,
+      "tree_storage_writes": 27200,
+      "variables": [
+       "_frontier",
+       "_roots",
+       "_rootPos"
+      ]
+     },
+     "token_storage_writes": 85100
+    },
+    "at_sepolia_prices": {
+     "intrinsic": 15944,
+     "poseidon_execution": 232040,
+     "poseidon_call_cost": 3700,
+     "storage_writes": 566500,
+     "storage_reads": 17400,
+     "events": 5387,
+     "memory": 98,
+     "other": 9192,
+     "total": 850261,
+     "storage_writes_by_variable": {
+      "_balances": 108020,
+      "_count": 10100,
+      "_frontier": 12100,
+      "_owners": 108020,
+      "_rootPos": 100,
+      "_roots": 110020,
+      "consents.commitment": 110020,
+      "consents.revoked": 100,
+      "tokenOfCommitment": 108020
+     },
+     "tree_update": {
+      "gas": 357960
+     }
+    }
+   },
+   "difference_16_minus_8": 241176,
+   "difference_per_level": 30147.0
+  },
+  {
+   "step": 7,
+   "op": "revoke",
+   "tokenId": 6,
+   "16": {
+    "gas": 906381,
+    "block": 17,
+    "hash_calls": 16,
+    "consent_root": "21195537388916458125045706819584392696782007873382935769751914555995197281592",
+    "revocation_root": "9565173132075562219410588258732701595370215201684555636244116472482835039903",
+    "roots_match_offchain": true,
+    "breakdown": {
+     "receipt_gas": 906381,
+     "intrinsic": 21204,
+     "execution": 885177,
+     "refund_or_floor": 0,
+     "refund_in_trace": 0,
+     "poseidon_execution": 464080,
+     "poseidon_call_cost": 4100,
+     "storage_writes": 356500,
+     "storage_writes_by_variable": {
+      "_revocationNodes": {
+       "gas": 331500,
+       "new": 15,
+       "update": 0,
+       "again": 0,
+       "unchanged": 0,
+       "first_access": 15
+      },
+      "consents.revoked": {
+       "gas": 20000,
+       "new": 1,
+       "update": 0,
+       "again": 0,
+       "unchanged": 0,
+       "first_access": 0
+      },
+      "revocationRoot": {
+       "gas": 5000,
+       "new": 0,
+       "update": 1,
+       "again": 0,
+       "unchanged": 0,
+       "first_access": 1
+      }
+     },
+     "storage_reads": 40000,
+     "events": 1125,
+     "memory": 167,
+     "other": 19205,
+     "poseidon_gas_per_call": [
+      29005
+     ],
+     "call_cost_reasons": [
+      "STATICCALL",
+      "STATICCALL charges implicit account load for reading code"
+     ],
+     "charges_captured": true,
+     "reconciled": true,
+     "call_cost_check": {
+      "account_loads": 16,
+      "account_load_gas": 4100,
+      "hash_calls": 16,
+      "holds": true
+     },
+     "tree_update": {
+      "gas": 804680,
+      "poseidon_calls": 468180,
+      "tree_storage_writes": 336500,
+      "variables": [
+       "_revocationNodes",
+       "revocationRoot"
+      ]
+     },
+     "token_storage_writes": 20000
+    },
+    "at_sepolia_prices": {
+     "intrinsic": 15204,
+     "poseidon_execution": 464080,
+     "poseidon_call_cost": 4500,
+     "storage_writes": 1770420,
+     "storage_reads": 40000,
+     "events": 1125,
+     "memory": 167,
+     "other": 19205,
+     "total": 2314701,
+     "storage_writes_by_variable": {
+      "_revocationNodes": 1650300,
+      "consents.revoked": 108020,
+      "revocationRoot": 12100
+     },
+     "tree_update": {
+      "gas": 2130980
+     },
+     "receipt_of_the_run": 2314701,
+     "difference": 0
+    }
+   },
+   "8": {
+    "gas": 469885,
+    "block": 18,
+    "hash_calls": 8,
+    "consent_root": "10776225900505353155240162909697806215932540575237783039109431540608458081839",
+    "revocation_root": "1095732957335126229334906203692123482582417129943760774626245511189735378078",
+    "roots_match_offchain": true,
+    "breakdown": {
+     "receipt_gas": 469885,
+     "intrinsic": 21204,
+     "execution": 448681,
+     "refund_or_floor": 0,
+     "refund_in_trace": 0,
+     "poseidon_execution": 232040,
+     "poseidon_call_cost": 3300,
+     "storage_writes": 179700,
+     "storage_writes_by_variable": {
+      "_revocationNodes": {
+       "gas": 154700,
+       "new": 7,
+       "update": 0,
+       "again": 0,
+       "unchanged": 0,
+       "first_access": 7
+      },
+      "consents.revoked": {
+       "gas": 20000,
+       "new": 1,
+       "update": 0,
+       "again": 0,
+       "unchanged": 0,
+       "first_access": 0
+      },
+      "revocationRoot": {
+       "gas": 5000,
+       "new": 0,
+       "update": 1,
+       "again": 0,
+       "unchanged": 0,
+       "first_access": 1
+      }
+     },
+     "storage_reads": 23200,
+     "events": 1125,
+     "memory": 91,
+     "other": 9225,
+     "poseidon_gas_per_call": [
+      29005
+     ],
+     "call_cost_reasons": [
+      "STATICCALL",
+      "STATICCALL charges implicit account load for reading code"
+     ],
+     "charges_captured": true,
+     "reconciled": true,
+     "call_cost_check": {
+      "account_loads": 8,
+      "account_load_gas": 3300,
+      "hash_calls": 8,
+      "holds": true
+     },
+     "tree_update": {
+      "gas": 395040,
+      "poseidon_calls": 235340,
+      "tree_storage_writes": 159700,
+      "variables": [
+       "_revocationNodes",
+       "revocationRoot"
+      ]
+     },
+     "token_storage_writes": 20000
+    },
+    "at_sepolia_prices": {
+     "intrinsic": 15204,
+     "poseidon_execution": 232040,
+     "poseidon_call_cost": 3700,
+     "storage_writes": 890260,
+     "storage_reads": 23200,
+     "events": 1125,
+     "memory": 91,
+     "other": 9225,
+     "total": 1174845,
+     "storage_writes_by_variable": {
+      "_revocationNodes": 770140,
+      "consents.revoked": 108020,
+      "revocationRoot": 12100
+     },
+     "tree_update": {
+      "gas": 1017980
+     }
+    }
+   },
+   "difference_16_minus_8": 436496,
+   "difference_per_level": 54562.0
+  },
+  {
+   "step": 8,
+   "op": "mint",
+   "tokenId": 7,
+   "16": {
+    "gas": 642813,
+    "block": 19,
+    "hash_calls": 16,
+    "consent_root": "6643501634162079929528029105452996827780594870357038588585204399344501536015",
+    "revocation_root": "9565173132075562219410588258732701595370215201684555636244116472482835039903",
+    "roots_match_offchain": true,
+    "breakdown": {
+     "receipt_gas": 642813,
+     "intrinsic": 21944,
+     "execution": 620869,
+     "refund_or_floor": 0,
+     "refund_in_trace": 0,
+     "poseidon_execution": 464080,
+     "poseidon_call_cost": 4100,
+     "storage_writes": 112300,
+     "storage_writes_by_variable": {
+      "_balances": {
+       "gas": 20000,
+       "new": 1,
+       "update": 0,
+       "again": 0,
+       "unchanged": 0,
+       "first_access": 0
+      },
+      "_count": {
+       "gas": 2900,
+       "new": 0,
+       "update": 1,
+       "again": 0,
+       "unchanged": 0,
+       "first_access": 0
+      },
+      "_frontier": {
+       "gas": 5000,
+       "new": 0,
+       "update": 1,
+       "again": 0,
+       "unchanged": 0,
+       "first_access": 1
+      },
+      "_owners": {
+       "gas": 20000,
+       "new": 1,
+       "update": 0,
+       "again": 0,
+       "unchanged": 0,
+       "first_access": 0
+      },
+      "_rootPos": {
+       "gas": 100,
+       "new": 0,
+       "update": 0,
+       "again": 1,
+       "unchanged": 0,
+       "first_access": 0
+      },
+      "_roots": {
+       "gas": 22100,
+       "new": 1,
+       "update": 0,
+       "again": 0,
+       "unchanged": 0,
+       "first_access": 1
+      },
+      "consents.commitment": {
+       "gas": 22100,
+       "new": 1,
+       "update": 0,
+       "again": 0,
+       "unchanged": 0,
+       "first_access": 1
+      },
+      "consents.revoked": {
+       "gas": 100,
+       "new": 0,
+       "update": 0,
+       "again": 0,
+       "unchanged": 1,
+       "first_access": 0
+      },
+      "tokenOfCommitment": {
+       "gas": 20000,
+       "new": 1,
+       "update": 0,
+       "again": 0,
+       "unchanged": 0,
+       "first_access": 0
+      }
+     },
+     "storage_reads": 17400,
+     "events": 5387,
+     "memory": 174,
+     "other": 17428,
+     "poseidon_gas_per_call": [
+      29005
+     ],
+     "call_cost_reasons": [
+      "STATICCALL",
+      "STATICCALL charges implicit account load for reading code"
+     ],
+     "charges_captured": true,
+     "reconciled": true,
+     "call_cost_check": {
+      "account_loads": 16,
+      "account_load_gas": 4100,
+      "hash_calls": 16,
+      "holds": true
+     },
+     "tree_update": {
+      "gas": 495380,
+      "poseidon_calls": 468180,
+      "tree_storage_writes": 27200,
+      "variables": [
+       "_frontier",
+       "_roots",
+       "_rootPos"
+      ]
+     },
+     "token_storage_writes": 85100
+    },
+    "at_sepolia_prices": {
+     "intrinsic": 15944,
+     "poseidon_execution": 464080,
+     "poseidon_call_cost": 4500,
+     "storage_writes": 566500,
+     "storage_reads": 17400,
+     "events": 5387,
+     "memory": 174,
+     "other": 17428,
+     "total": 1091413,
+     "storage_writes_by_variable": {
+      "_balances": 108020,
+      "_count": 10100,
+      "_frontier": 12100,
+      "_owners": 108020,
+      "_rootPos": 100,
+      "_roots": 110020,
+      "consents.commitment": 110020,
+      "consents.revoked": 100,
+      "tokenOfCommitment": 108020
+     },
+     "tree_update": {
+      "gas": 590800
+     },
+     "receipt_of_the_run": 1091413,
+     "difference": 0
+    }
+   },
+   "8": {
+    "gas": 401637,
+    "block": 20,
+    "hash_calls": 8,
+    "consent_root": "9985481166989582319581519492714545233506944056277485671489949865983946685600",
+    "revocation_root": "1095732957335126229334906203692123482582417129943760774626245511189735378078",
+    "roots_match_offchain": true,
+    "breakdown": {
+     "receipt_gas": 401637,
+     "intrinsic": 21944,
+     "execution": 379693,
+     "refund_or_floor": 0,
+     "refund_in_trace": 0,
+     "poseidon_execution": 232040,
+     "poseidon_call_cost": 3300,
+     "storage_writes": 112300,
+     "storage_writes_by_variable": {
+      "_balances": {
+       "gas": 20000,
+       "new": 1,
+       "update": 0,
+       "again": 0,
+       "unchanged": 0,
+       "first_access": 0
+      },
+      "_count": {
+       "gas": 2900,
+       "new": 0,
+       "update": 1,
+       "again": 0,
+       "unchanged": 0,
+       "first_access": 0
+      },
+      "_frontier": {
+       "gas": 5000,
+       "new": 0,
+       "update": 1,
+       "again": 0,
+       "unchanged": 0,
+       "first_access": 1
+      },
+      "_owners": {
+       "gas": 20000,
+       "new": 1,
+       "update": 0,
+       "again": 0,
+       "unchanged": 0,
+       "first_access": 0
+      },
+      "_rootPos": {
+       "gas": 100,
+       "new": 0,
+       "update": 0,
+       "again": 1,
+       "unchanged": 0,
+       "first_access": 0
+      },
+      "_roots": {
+       "gas": 22100,
+       "new": 1,
+       "update": 0,
+       "again": 0,
+       "unchanged": 0,
+       "first_access": 1
+      },
+      "consents.commitment": {
+       "gas": 22100,
+       "new": 1,
+       "update": 0,
+       "again": 0,
+       "unchanged": 0,
+       "first_access": 1
+      },
+      "consents.revoked": {
+       "gas": 100,
+       "new": 0,
+       "update": 0,
+       "again": 0,
+       "unchanged": 1,
+       "first_access": 0
+      },
+      "tokenOfCommitment": {
+       "gas": 20000,
+       "new": 1,
+       "update": 0,
+       "again": 0,
+       "unchanged": 0,
+       "first_access": 0
+      }
+     },
+     "storage_reads": 17400,
+     "events": 5387,
+     "memory": 98,
+     "other": 9168,
+     "poseidon_gas_per_call": [
+      29005
+     ],
+     "call_cost_reasons": [
+      "STATICCALL",
+      "STATICCALL charges implicit account load for reading code"
+     ],
+     "charges_captured": true,
+     "reconciled": true,
+     "call_cost_check": {
+      "account_loads": 8,
+      "account_load_gas": 3300,
+      "hash_calls": 8,
+      "holds": true
+     },
+     "tree_update": {
+      "gas": 262540,
+      "poseidon_calls": 235340,
+      "tree_storage_writes": 27200,
+      "variables": [
+       "_frontier",
+       "_roots",
+       "_rootPos"
+      ]
+     },
+     "token_storage_writes": 85100
+    },
+    "at_sepolia_prices": {
+     "intrinsic": 15944,
+     "poseidon_execution": 232040,
+     "poseidon_call_cost": 3700,
+     "storage_writes": 566500,
+     "storage_reads": 17400,
+     "events": 5387,
+     "memory": 98,
+     "other": 9168,
+     "total": 850237,
+     "storage_writes_by_variable": {
+      "_balances": 108020,
+      "_count": 10100,
+      "_frontier": 12100,
+      "_owners": 108020,
+      "_rootPos": 100,
+      "_roots": 110020,
+      "consents.commitment": 110020,
+      "consents.revoked": 100,
+      "tokenOfCommitment": 108020
+     },
+     "tree_update": {
+      "gas": 357960
+     }
+    }
+   },
+   "difference_16_minus_8": 241176,
+   "difference_per_level": 30147.0
+  },
+  {
+   "step": 9,
+   "op": "mint",
+   "tokenId": 8,
+   "16": {
+    "gas": 661956,
+    "block": 21,
+    "hash_calls": 16,
+    "consent_root": "4087082967677926091148343000674876136181661641743759971229589946245176770716",
+    "revocation_root": "9565173132075562219410588258732701595370215201684555636244116472482835039903",
+    "roots_match_offchain": true,
+    "breakdown": {
+     "receipt_gas": 661956,
+     "intrinsic": 21944,
+     "execution": 640012,
+     "refund_or_floor": 0,
+     "refund_in_trace": 0,
+     "poseidon_execution": 464080,
+     "poseidon_call_cost": 4100,
+     "storage_writes": 129400,
+     "storage_writes_by_variable": {
+      "_balances": {
+       "gas": 20000,
+       "new": 1,
+       "update": 0,
+       "again": 0,
+       "unchanged": 0,
+       "first_access": 0
+      },
+      "_count": {
+       "gas": 2900,
+       "new": 0,
+       "update": 1,
+       "again": 0,
+       "unchanged": 0,
+       "first_access": 0
+      },
+      "_frontier": {
+       "gas": 22100,
+       "new": 1,
+       "update": 0,
+       "again": 0,
+       "unchanged": 0,
+       "first_access": 1
+      },
+      "_owners": {
+       "gas": 20000,
+       "new": 1,
+       "update": 0,
+       "again": 0,
+       "unchanged": 0,
+       "first_access": 0
+      },
+      "_rootPos": {
+       "gas": 100,
+       "new": 0,
+       "update": 0,
+       "again": 1,
+       "unchanged": 0,
+       "first_access": 0
+      },
+      "_roots": {
+       "gas": 22100,
+       "new": 1,
+       "update": 0,
+       "again": 0,
+       "unchanged": 0,
+       "first_access": 1
+      },
+      "consents.commitment": {
+       "gas": 22100,
+       "new": 1,
+       "update": 0,
+       "again": 0,
+       "unchanged": 0,
+       "first_access": 1
+      },
+      "consents.revoked": {
+       "gas": 100,
+       "new": 0,
+       "update": 0,
+       "again": 0,
+       "unchanged": 1,
+       "first_access": 0
+      },
+      "tokenOfCommitment": {
+       "gas": 20000,
+       "new": 1,
+       "update": 0,
+       "again": 0,
+       "unchanged": 0,
+       "first_access": 0
+      }
+     },
+     "storage_reads": 19500,
+     "events": 5387,
+     "memory": 174,
+     "other": 17371,
+     "poseidon_gas_per_call": [
+      29005
+     ],
+     "call_cost_reasons": [
+      "STATICCALL",
+      "STATICCALL charges implicit account load for reading code"
+     ],
+     "charges_captured": true,
+     "reconciled": true,
+     "call_cost_check": {
+      "account_loads": 16,
+      "account_load_gas": 4100,
+      "hash_calls": 16,
+      "holds": true
+     },
+     "tree_update": {
+      "gas": 512480,
+      "poseidon_calls": 468180,
+      "tree_storage_writes": 44300,
+      "variables": [
+       "_frontier",
+       "_roots",
+       "_rootPos"
+      ]
+     },
+     "token_storage_writes": 85100
+    },
+    "at_sepolia_prices": {
+     "intrinsic": 15944,
+     "poseidon_execution": 464080,
+     "poseidon_call_cost": 4500,
+     "storage_writes": 664420,
+     "storage_reads": 19500,
+     "events": 5387,
+     "memory": 174,
+     "other": 17371,
+     "total": 1191376,
+     "storage_writes_by_variable": {
+      "_balances": 108020,
+      "_count": 10100,
+      "_frontier": 110020,
+      "_owners": 108020,
+      "_rootPos": 100,
+      "_roots": 110020,
+      "consents.commitment": 110020,
+      "consents.revoked": 100,
+      "tokenOfCommitment": 108020
+     },
+     "tree_update": {
+      "gas": 688720
+     },
+     "receipt_of_the_run": 1191376,
+     "difference": 0
+    }
+   },
+   "8": {
+    "gas": 420780,
+    "block": 22,
+    "hash_calls": 8,
+    "consent_root": "6401975279275907675633398729959400417795626726480122450700405139012064779236",
+    "revocation_root": "1095732957335126229334906203692123482582417129943760774626245511189735378078",
+    "roots_match_offchain": true,
+    "breakdown": {
+     "receipt_gas": 420780,
+     "intrinsic": 21944,
+     "execution": 398836,
+     "refund_or_floor": 0,
+     "refund_in_trace": 0,
+     "poseidon_execution": 232040,
+     "poseidon_call_cost": 3300,
+     "storage_writes": 129400,
+     "storage_writes_by_variable": {
+      "_balances": {
+       "gas": 20000,
+       "new": 1,
+       "update": 0,
+       "again": 0,
+       "unchanged": 0,
+       "first_access": 0
+      },
+      "_count": {
+       "gas": 2900,
+       "new": 0,
+       "update": 1,
+       "again": 0,
+       "unchanged": 0,
+       "first_access": 0
+      },
+      "_frontier": {
+       "gas": 22100,
+       "new": 1,
+       "update": 0,
+       "again": 0,
+       "unchanged": 0,
+       "first_access": 1
+      },
+      "_owners": {
+       "gas": 20000,
+       "new": 1,
+       "update": 0,
+       "again": 0,
+       "unchanged": 0,
+       "first_access": 0
+      },
+      "_rootPos": {
+       "gas": 100,
+       "new": 0,
+       "update": 0,
+       "again": 1,
+       "unchanged": 0,
+       "first_access": 0
+      },
+      "_roots": {
+       "gas": 22100,
+       "new": 1,
+       "update": 0,
+       "again": 0,
+       "unchanged": 0,
+       "first_access": 1
+      },
+      "consents.commitment": {
+       "gas": 22100,
+       "new": 1,
+       "update": 0,
+       "again": 0,
+       "unchanged": 0,
+       "first_access": 1
+      },
+      "consents.revoked": {
+       "gas": 100,
+       "new": 0,
+       "update": 0,
+       "again": 0,
+       "unchanged": 1,
+       "first_access": 0
+      },
+      "tokenOfCommitment": {
+       "gas": 20000,
+       "new": 1,
+       "update": 0,
+       "again": 0,
+       "unchanged": 0,
+       "first_access": 0
+      }
+     },
+     "storage_reads": 19500,
+     "events": 5387,
+     "memory": 98,
+     "other": 9111,
+     "poseidon_gas_per_call": [
+      29005
+     ],
+     "call_cost_reasons": [
+      "STATICCALL",
+      "STATICCALL charges implicit account load for reading code"
+     ],
+     "charges_captured": true,
+     "reconciled": true,
+     "call_cost_check": {
+      "account_loads": 8,
+      "account_load_gas": 3300,
+      "hash_calls": 8,
+      "holds": true
+     },
+     "tree_update": {
+      "gas": 279640,
+      "poseidon_calls": 235340,
+      "tree_storage_writes": 44300,
+      "variables": [
+       "_frontier",
+       "_roots",
+       "_rootPos"
+      ]
+     },
+     "token_storage_writes": 85100
+    },
+    "at_sepolia_prices": {
+     "intrinsic": 15944,
+     "poseidon_execution": 232040,
+     "poseidon_call_cost": 3700,
+     "storage_writes": 664420,
+     "storage_reads": 19500,
+     "events": 5387,
+     "memory": 98,
+     "other": 9111,
+     "total": 950200,
+     "storage_writes_by_variable": {
+      "_balances": 108020,
+      "_count": 10100,
+      "_frontier": 110020,
+      "_owners": 108020,
+      "_rootPos": 100,
+      "_roots": 110020,
+      "consents.commitment": 110020,
+      "consents.revoked": 100,
+      "tokenOfCommitment": 108020
+     },
+     "tree_update": {
+      "gas": 455880
+     }
+    }
+   },
+   "difference_16_minus_8": 241176,
+   "difference_per_level": 30147.0
+  },
+  {
+   "step": 10,
+   "op": "revoke",
+   "tokenId": 1,
+   "16": {
+    "gas": 683945,
+    "block": 23,
+    "hash_calls": 16,
+    "consent_root": "4087082967677926091148343000674876136181661641743759971229589946245176770716",
+    "revocation_root": "5091759161805411312004920478023566152504892993565270197956064021370559481034",
+    "roots_match_offchain": true,
+    "breakdown": {
+     "receipt_gas": 683945,
+     "intrinsic": 21204,
+     "execution": 662741,
+     "refund_or_floor": 0,
+     "refund_in_trace": 0,
+     "poseidon_execution": 464080,
+     "poseidon_call_cost": 4100,
+     "storage_writes": 134200,
+     "storage_writes_by_variable": {
+      "_revocationNodes": {
+       "gas": 109200,
+       "new": 2,
+       "update": 13,
+       "again": 0,
+       "unchanged": 0,
+       "first_access": 15
+      },
+      "consents.revoked": {
+       "gas": 20000,
+       "new": 1,
+       "update": 0,
+       "again": 0,
+       "unchanged": 0,
+       "first_access": 0
+      },
+      "revocationRoot": {
+       "gas": 5000,
+       "new": 0,
+       "update": 1,
+       "again": 0,
+       "unchanged": 0,
+       "first_access": 1
+      }
+     },
+     "storage_reads": 40000,
+     "events": 1125,
+     "memory": 167,
+     "other": 19069,
+     "poseidon_gas_per_call": [
+      29005
+     ],
+     "call_cost_reasons": [
+      "STATICCALL",
+      "STATICCALL charges implicit account load for reading code"
+     ],
+     "charges_captured": true,
+     "reconciled": true,
+     "call_cost_check": {
+      "account_loads": 16,
+      "account_load_gas": 4100,
+      "hash_calls": 16,
+      "holds": true
+     },
+     "tree_update": {
+      "gas": 582380,
+      "poseidon_calls": 468180,
+      "tree_storage_writes": 114200,
+      "variables": [
+       "_revocationNodes",
+       "revocationRoot"
+      ]
+     },
+     "token_storage_writes": 20000
+    },
+    "at_sepolia_prices": {
+     "intrinsic": 15204,
+     "poseidon_execution": 464080,
+     "poseidon_call_cost": 4500,
+     "storage_writes": 497460,
+     "storage_reads": 40000,
+     "events": 1125,
+     "memory": 167,
+     "other": 19069,
+     "total": 1041605,
+     "storage_writes_by_variable": {
+      "_revocationNodes": 377340,
+      "consents.revoked": 108020,
+      "revocationRoot": 12100
+     },
+     "tree_update": {
+      "gas": 858020
+     },
+     "receipt_of_the_run": 1041605,
+     "difference": 0
+    }
+   },
+   "8": {
+    "gas": 384249,
+    "block": 24,
+    "hash_calls": 8,
+    "consent_root": "6401975279275907675633398729959400417795626726480122450700405139012064779236",
+    "revocation_root": "6093982749260687070766045847228550051091284829442238246099945284701652100641",
+    "roots_match_offchain": true,
+    "breakdown": {
+     "receipt_gas": 384249,
+     "intrinsic": 21204,
+     "execution": 363045,
+     "refund_or_floor": 0,
+     "refund_in_trace": 0,
+     "poseidon_execution": 232040,
+     "poseidon_call_cost": 3300,
+     "storage_writes": 94200,
+     "storage_writes_by_variable": {
+      "_revocationNodes": {
+       "gas": 69200,
+       "new": 2,
+       "update": 5,
+       "again": 0,
+       "unchanged": 0,
+       "first_access": 7
+      },
+      "consents.revoked": {
+       "gas": 20000,
+       "new": 1,
+       "update": 0,
+       "again": 0,
+       "unchanged": 0,
+       "first_access": 0
+      },
+      "revocationRoot": {
+       "gas": 5000,
+       "new": 0,
+       "update": 1,
+       "again": 0,
+       "unchanged": 0,
+       "first_access": 1
+      }
+     },
+     "storage_reads": 23200,
+     "events": 1125,
+     "memory": 91,
+     "other": 9089,
+     "poseidon_gas_per_call": [
+      29005
+     ],
+     "call_cost_reasons": [
+      "STATICCALL",
+      "STATICCALL charges implicit account load for reading code"
+     ],
+     "charges_captured": true,
+     "reconciled": true,
+     "call_cost_check": {
+      "account_loads": 8,
+      "account_load_gas": 3300,
+      "hash_calls": 8,
+      "holds": true
+     },
+     "tree_update": {
+      "gas": 309540,
+      "poseidon_calls": 235340,
+      "tree_storage_writes": 74200,
+      "variables": [
+       "_revocationNodes",
+       "revocationRoot"
+      ]
+     },
+     "token_storage_writes": 20000
+    },
+    "at_sepolia_prices": {
+     "intrinsic": 15204,
+     "poseidon_execution": 232040,
+     "poseidon_call_cost": 3700,
+     "storage_writes": 400660,
+     "storage_reads": 23200,
+     "events": 1125,
+     "memory": 91,
+     "other": 9089,
+     "total": 685109,
+     "storage_writes_by_variable": {
+      "_revocationNodes": 280540,
+      "consents.revoked": 108020,
+      "revocationRoot": 12100
+     },
+     "tree_update": {
+      "gas": 528380
+     }
+    }
+   },
+   "difference_16_minus_8": 299696,
+   "difference_per_level": 37462.0
+  },
+  {
+   "step": 11,
+   "op": "mint",
+   "tokenId": 9,
+   "16": {
+    "gas": 623671,
+    "block": 25,
+    "hash_calls": 16,
+    "consent_root": "7157818771749413675592977349756914840539480614478403584385900998206978686121",
+    "revocation_root": "5091759161805411312004920478023566152504892993565270197956064021370559481034",
+    "roots_match_offchain": true,
+    "breakdown": {
+     "receipt_gas": 623671,
+     "intrinsic": 21944,
+     "execution": 601727,
+     "refund_or_floor": 0,
+     "refund_in_trace": 0,
+     "poseidon_execution": 464080,
+     "poseidon_call_cost": 4100,
+     "storage_writes": 95200,
+     "storage_writes_by_variable": {
+      "_balances": {
+       "gas": 20000,
+       "new": 1,
+       "update": 0,
+       "again": 0,
+       "unchanged": 0,
+       "first_access": 0
+      },
+      "_count": {
+       "gas": 2900,
+       "new": 0,
+       "update": 1,
+       "again": 0,
+       "unchanged": 0,
+       "first_access": 0
+      },
+      "_frontier": {
+       "gas": 5000,
+       "new": 0,
+       "update": 1,
+       "again": 0,
+       "unchanged": 0,
+       "first_access": 1
+      },
+      "_owners": {
+       "gas": 20000,
+       "new": 1,
+       "update": 0,
+       "again": 0,
+       "unchanged": 0,
+       "first_access": 0
+      },
+      "_rootPos": {
+       "gas": 100,
+       "new": 0,
+       "update": 0,
+       "again": 1,
+       "unchanged": 0,
+       "first_access": 0
+      },
+      "_roots": {
+       "gas": 5000,
+       "new": 0,
+       "update": 1,
+       "again": 0,
+       "unchanged": 0,
+       "first_access": 1
+      },
+      "consents.commitment": {
+       "gas": 22100,
+       "new": 1,
+       "update": 0,
+       "again": 0,
+       "unchanged": 0,
+       "first_access": 1
+      },
+      "consents.revoked": {
+       "gas": 100,
+       "new": 0,
+       "update": 0,
+       "again": 0,
+       "unchanged": 1,
+       "first_access": 0
+      },
+      "tokenOfCommitment": {
+       "gas": 20000,
+       "new": 1,
+       "update": 0,
+       "again": 0,
+       "unchanged": 0,
+       "first_access": 0
+      }
+     },
+     "storage_reads": 15300,
+     "events": 5387,
+     "memory": 174,
+     "other": 17486,
+     "poseidon_gas_per_call": [
+      29005
+     ],
+     "call_cost_reasons": [
+      "STATICCALL",
+      "STATICCALL charges implicit account load for reading code"
+     ],
+     "charges_captured": true,
+     "reconciled": true,
+     "call_cost_check": {
+      "account_loads": 16,
+      "account_load_gas": 4100,
+      "hash_calls": 16,
+      "holds": true
+     },
+     "tree_update": {
+      "gas": 478280,
+      "poseidon_calls": 468180,
+      "tree_storage_writes": 10100,
+      "variables": [
+       "_frontier",
+       "_roots",
+       "_rootPos"
+      ]
+     },
+     "token_storage_writes": 85100
+    },
+    "at_sepolia_prices": {
+     "intrinsic": 15944,
+     "poseidon_execution": 464080,
+     "poseidon_call_cost": 4500,
+     "storage_writes": 468580,
+     "storage_reads": 15300,
+     "events": 5387,
+     "memory": 174,
+     "other": 17486,
+     "total": 991451,
+     "storage_writes_by_variable": {
+      "_balances": 108020,
+      "_count": 10100,
+      "_frontier": 12100,
+      "_owners": 108020,
+      "_rootPos": 100,
+      "_roots": 12100,
+      "consents.commitment": 110020,
+      "consents.revoked": 100,
+      "tokenOfCommitment": 108020
+     },
+     "tree_update": {
+      "gas": 492880
+     },
+     "receipt_of_the_run": 991451,
+     "difference": 0
+    }
+   },
+   "8": {
+    "gas": 382495,
+    "block": 26,
+    "hash_calls": 8,
+    "consent_root": "11898800456614127157787877325132003410530946147554178018991287669796410985197",
+    "revocation_root": "6093982749260687070766045847228550051091284829442238246099945284701652100641",
+    "roots_match_offchain": true,
+    "breakdown": {
+     "receipt_gas": 382495,
+     "intrinsic": 21944,
+     "execution": 360551,
+     "refund_or_floor": 0,
+     "refund_in_trace": 0,
+     "poseidon_execution": 232040,
+     "poseidon_call_cost": 3300,
+     "storage_writes": 95200,
+     "storage_writes_by_variable": {
+      "_balances": {
+       "gas": 20000,
+       "new": 1,
+       "update": 0,
+       "again": 0,
+       "unchanged": 0,
+       "first_access": 0
+      },
+      "_count": {
+       "gas": 2900,
+       "new": 0,
+       "update": 1,
+       "again": 0,
+       "unchanged": 0,
+       "first_access": 0
+      },
+      "_frontier": {
+       "gas": 5000,
+       "new": 0,
+       "update": 1,
+       "again": 0,
+       "unchanged": 0,
+       "first_access": 1
+      },
+      "_owners": {
+       "gas": 20000,
+       "new": 1,
+       "update": 0,
+       "again": 0,
+       "unchanged": 0,
+       "first_access": 0
+      },
+      "_rootPos": {
+       "gas": 100,
+       "new": 0,
+       "update": 0,
+       "again": 1,
+       "unchanged": 0,
+       "first_access": 0
+      },
+      "_roots": {
+       "gas": 5000,
+       "new": 0,
+       "update": 1,
+       "again": 0,
+       "unchanged": 0,
+       "first_access": 1
+      },
+      "consents.commitment": {
+       "gas": 22100,
+       "new": 1,
+       "update": 0,
+       "again": 0,
+       "unchanged": 0,
+       "first_access": 1
+      },
+      "consents.revoked": {
+       "gas": 100,
+       "new": 0,
+       "update": 0,
+       "again": 0,
+       "unchanged": 1,
+       "first_access": 0
+      },
+      "tokenOfCommitment": {
+       "gas": 20000,
+       "new": 1,
+       "update": 0,
+       "again": 0,
+       "unchanged": 0,
+       "first_access": 0
+      }
+     },
+     "storage_reads": 15300,
+     "events": 5387,
+     "memory": 98,
+     "other": 9226,
+     "poseidon_gas_per_call": [
+      29005
+     ],
+     "call_cost_reasons": [
+      "STATICCALL",
+      "STATICCALL charges implicit account load for reading code"
+     ],
+     "charges_captured": true,
+     "reconciled": true,
+     "call_cost_check": {
+      "account_loads": 8,
+      "account_load_gas": 3300,
+      "hash_calls": 8,
+      "holds": true
+     },
+     "tree_update": {
+      "gas": 245440,
+      "poseidon_calls": 235340,
+      "tree_storage_writes": 10100,
+      "variables": [
+       "_frontier",
+       "_roots",
+       "_rootPos"
+      ]
+     },
+     "token_storage_writes": 85100
+    },
+    "at_sepolia_prices": {
+     "intrinsic": 15944,
+     "poseidon_execution": 232040,
+     "poseidon_call_cost": 3700,
+     "storage_writes": 468580,
+     "storage_reads": 15300,
+     "events": 5387,
+     "memory": 98,
+     "other": 9226,
+     "total": 750275,
+     "storage_writes_by_variable": {
+      "_balances": 108020,
+      "_count": 10100,
+      "_frontier": 12100,
+      "_owners": 108020,
+      "_rootPos": 100,
+      "_roots": 12100,
+      "consents.commitment": 110020,
+      "consents.revoked": 100,
+      "tokenOfCommitment": 108020
+     },
+     "tree_update": {
+      "gas": 260040
+     }
+    }
+   },
+   "difference_16_minus_8": 241176,
+   "difference_per_level": 30147.0
+  },
+  {
+   "step": 12,
+   "op": "mint",
+   "tokenId": 10,
+   "16": {
+    "gas": 625714,
+    "block": 27,
+    "hash_calls": 16,
+    "consent_root": "5369252742564969998363056774537816528094506713727312753840979423570015821168",
+    "revocation_root": "5091759161805411312004920478023566152504892993565270197956064021370559481034",
+    "roots_match_offchain": true,
+    "breakdown": {
+     "receipt_gas": 625714,
+     "intrinsic": 21944,
+     "execution": 603770,
+     "refund_or_floor": 0,
+     "refund_in_trace": 0,
+     "poseidon_execution": 464080,
+     "poseidon_call_cost": 4100,
+     "storage_writes": 95200,
+     "storage_writes_by_variable": {
+      "_balances": {
+       "gas": 20000,
+       "new": 1,
+       "update": 0,
+       "again": 0,
+       "unchanged": 0,
+       "first_access": 0
+      },
+      "_count": {
+       "gas": 2900,
+       "new": 0,
+       "update": 1,
+       "again": 0,
+       "unchanged": 0,
+       "first_access": 0
+      },
+      "_frontier": {
+       "gas": 5000,
+       "new": 0,
+       "update": 1,
+       "again": 0,
+       "unchanged": 0,
+       "first_access": 1
+      },
+      "_owners": {
+       "gas": 20000,
+       "new": 1,
+       "update": 0,
+       "again": 0,
+       "unchanged": 0,
+       "first_access": 0
+      },
+      "_rootPos": {
+       "gas": 100,
+       "new": 0,
+       "update": 0,
+       "again": 1,
+       "unchanged": 0,
+       "first_access": 0
+      },
+      "_roots": {
+       "gas": 5000,
+       "new": 0,
+       "update": 1,
+       "again": 0,
+       "unchanged": 0,
+       "first_access": 1
+      },
+      "consents.commitment": {
+       "gas": 22100,
+       "new": 1,
+       "update": 0,
+       "again": 0,
+       "unchanged": 0,
+       "first_access": 1
+      },
+      "consents.revoked": {
+       "gas": 100,
+       "new": 0,
+       "update": 0,
+       "again": 0,
+       "unchanged": 1,
+       "first_access": 0
+      },
+      "tokenOfCommitment": {
+       "gas": 20000,
+       "new": 1,
+       "update": 0,
+       "again": 0,
+       "unchanged": 0,
+       "first_access": 0
+      }
+     },
+     "storage_reads": 17400,
+     "events": 5387,
+     "memory": 174,
+     "other": 17429,
+     "poseidon_gas_per_call": [
+      29005
+     ],
+     "call_cost_reasons": [
+      "STATICCALL",
+      "STATICCALL charges implicit account load for reading code"
+     ],
+     "charges_captured": true,
+     "reconciled": true,
+     "call_cost_check": {
+      "account_loads": 16,
+      "account_load_gas": 4100,
+      "hash_calls": 16,
+      "holds": true
+     },
+     "tree_update": {
+      "gas": 478280,
+      "poseidon_calls": 468180,
+      "tree_storage_writes": 10100,
+      "variables": [
+       "_frontier",
+       "_roots",
+       "_rootPos"
+      ]
+     },
+     "token_storage_writes": 85100
+    },
+    "at_sepolia_prices": {
+     "intrinsic": 15944,
+     "poseidon_execution": 464080,
+     "poseidon_call_cost": 4500,
+     "storage_writes": 468580,
+     "storage_reads": 17400,
+     "events": 5387,
+     "memory": 174,
+     "other": 17429,
+     "total": 993494,
+     "storage_writes_by_variable": {
+      "_balances": 108020,
+      "_count": 10100,
+      "_frontier": 12100,
+      "_owners": 108020,
+      "_rootPos": 100,
+      "_roots": 12100,
+      "consents.commitment": 110020,
+      "consents.revoked": 100,
+      "tokenOfCommitment": 108020
+     },
+     "tree_update": {
+      "gas": 492880
+     },
+     "receipt_of_the_run": 993494,
+     "difference": 0
+    }
+   },
+   "8": {
+    "gas": 384538,
+    "block": 28,
+    "hash_calls": 8,
+    "consent_root": "12199971508439412878123419494864041212481944798178642854787839777896359353724",
+    "revocation_root": "6093982749260687070766045847228550051091284829442238246099945284701652100641",
+    "roots_match_offchain": true,
+    "breakdown": {
+     "receipt_gas": 384538,
+     "intrinsic": 21944,
+     "execution": 362594,
+     "refund_or_floor": 0,
+     "refund_in_trace": 0,
+     "poseidon_execution": 232040,
+     "poseidon_call_cost": 3300,
+     "storage_writes": 95200,
+     "storage_writes_by_variable": {
+      "_balances": {
+       "gas": 20000,
+       "new": 1,
+       "update": 0,
+       "again": 0,
+       "unchanged": 0,
+       "first_access": 0
+      },
+      "_count": {
+       "gas": 2900,
+       "new": 0,
+       "update": 1,
+       "again": 0,
+       "unchanged": 0,
+       "first_access": 0
+      },
+      "_frontier": {
+       "gas": 5000,
+       "new": 0,
+       "update": 1,
+       "again": 0,
+       "unchanged": 0,
+       "first_access": 1
+      },
+      "_owners": {
+       "gas": 20000,
+       "new": 1,
+       "update": 0,
+       "again": 0,
+       "unchanged": 0,
+       "first_access": 0
+      },
+      "_rootPos": {
+       "gas": 100,
+       "new": 0,
+       "update": 0,
+       "again": 1,
+       "unchanged": 0,
+       "first_access": 0
+      },
+      "_roots": {
+       "gas": 5000,
+       "new": 0,
+       "update": 1,
+       "again": 0,
+       "unchanged": 0,
+       "first_access": 1
+      },
+      "consents.commitment": {
+       "gas": 22100,
+       "new": 1,
+       "update": 0,
+       "again": 0,
+       "unchanged": 0,
+       "first_access": 1
+      },
+      "consents.revoked": {
+       "gas": 100,
+       "new": 0,
+       "update": 0,
+       "again": 0,
+       "unchanged": 1,
+       "first_access": 0
+      },
+      "tokenOfCommitment": {
+       "gas": 20000,
+       "new": 1,
+       "update": 0,
+       "again": 0,
+       "unchanged": 0,
+       "first_access": 0
+      }
+     },
+     "storage_reads": 17400,
+     "events": 5387,
+     "memory": 98,
+     "other": 9169,
+     "poseidon_gas_per_call": [
+      29005
+     ],
+     "call_cost_reasons": [
+      "STATICCALL",
+      "STATICCALL charges implicit account load for reading code"
+     ],
+     "charges_captured": true,
+     "reconciled": true,
+     "call_cost_check": {
+      "account_loads": 8,
+      "account_load_gas": 3300,
+      "hash_calls": 8,
+      "holds": true
+     },
+     "tree_update": {
+      "gas": 245440,
+      "poseidon_calls": 235340,
+      "tree_storage_writes": 10100,
+      "variables": [
+       "_frontier",
+       "_roots",
+       "_rootPos"
+      ]
+     },
+     "token_storage_writes": 85100
+    },
+    "at_sepolia_prices": {
+     "intrinsic": 15944,
+     "poseidon_execution": 232040,
+     "poseidon_call_cost": 3700,
+     "storage_writes": 468580,
+     "storage_reads": 17400,
+     "events": 5387,
+     "memory": 98,
+     "other": 9169,
+     "total": 752318,
+     "storage_writes_by_variable": {
+      "_balances": 108020,
+      "_count": 10100,
+      "_frontier": 12100,
+      "_owners": 108020,
+      "_rootPos": 100,
+      "_roots": 12100,
+      "consents.commitment": 110020,
+      "consents.revoked": 100,
+      "tokenOfCommitment": 108020
+     },
+     "tree_update": {
+      "gas": 260040
+     }
+    }
+   },
+   "difference_16_minus_8": 241176,
+   "difference_per_level": 30147.0
+  },
+  {
+   "step": 13,
+   "op": "revoke",
+   "tokenId": 8,
+   "16": {
+    "gas": 666787,
+    "block": 29,
+    "hash_calls": 16,
+    "consent_root": "5369252742564969998363056774537816528094506713727312753840979423570015821168",
+    "revocation_root": "12370917626997050797246717083585826194383498544717200932158291746638511515217",
+    "roots_match_offchain": true,
+    "breakdown": {
+     "receipt_gas": 666787,
+     "intrinsic": 21204,
+     "execution": 645583,
+     "refund_or_floor": 0,
+     "refund_in_trace": 0,
+     "poseidon_execution": 464080,
+     "poseidon_call_cost": 4100,
+     "storage_writes": 117100,
+     "storage_writes_by_variable": {
+      "_revocationNodes": {
+       "gas": 92100,
+       "new": 1,
+       "update": 14,
+       "again": 0,
+       "unchanged": 0,
+       "first_access": 15
+      },
+      "consents.revoked": {
+       "gas": 20000,
+       "new": 1,
+       "update": 0,
+       "again": 0,
+       "unchanged": 0,
+       "first_access": 0
+      },
+      "revocationRoot": {
+       "gas": 5000,
+       "new": 0,
+       "update": 1,
+       "again": 0,
+       "unchanged": 0,
+       "first_access": 1
+      }
+     },
+     "storage_reads": 40000,
+     "events": 1125,
+     "memory": 167,
+     "other": 19011,
+     "poseidon_gas_per_call": [
+      29005
+     ],
+     "call_cost_reasons": [
+      "STATICCALL",
+      "STATICCALL charges implicit account load for reading code"
+     ],
+     "charges_captured": true,
+     "reconciled": true,
+     "call_cost_check": {
+      "account_loads": 16,
+      "account_load_gas": 4100,
+      "hash_calls": 16,
+      "holds": true
+     },
+     "tree_update": {
+      "gas": 565280,
+      "poseidon_calls": 468180,
+      "tree_storage_writes": 97100,
+      "variables": [
+       "_revocationNodes",
+       "revocationRoot"
+      ]
+     },
+     "token_storage_writes": 20000
+    },
+    "at_sepolia_prices": {
+     "intrinsic": 15204,
+     "poseidon_execution": 464080,
+     "poseidon_call_cost": 4500,
+     "storage_writes": 399540,
+     "storage_reads": 40000,
+     "events": 1125,
+     "memory": 167,
+     "other": 19011,
+     "total": 943627,
+     "storage_writes_by_variable": {
+      "_revocationNodes": 279420,
+      "consents.revoked": 108020,
+      "revocationRoot": 12100
+     },
+     "tree_update": {
+      "gas": 760100
+     },
+     "receipt_of_the_run": 943627,
+     "difference": 0
+    }
+   },
+   "8": {
+    "gas": 367091,
+    "block": 30,
+    "hash_calls": 8,
+    "consent_root": "12199971508439412878123419494864041212481944798178642854787839777896359353724",
+    "revocation_root": "3937647149545164015208731742333886017266131273262604143073413463990374435593",
+    "roots_match_offchain": true,
+    "breakdown": {
+     "receipt_gas": 367091,
+     "intrinsic": 21204,
+     "execution": 345887,
+     "refund_or_floor": 0,
+     "refund_in_trace": 0,
+     "poseidon_execution": 232040,
+     "poseidon_call_cost": 3300,
+     "storage_writes": 77100,
+     "storage_writes_by_variable": {
+      "_revocationNodes": {
+       "gas": 52100,
+       "new": 1,
+       "update": 6,
+       "again": 0,
+       "unchanged": 0,
+       "first_access": 7
+      },
+      "consents.revoked": {
+       "gas": 20000,
+       "new": 1,
+       "update": 0,
+       "again": 0,
+       "unchanged": 0,
+       "first_access": 0
+      },
+      "revocationRoot": {
+       "gas": 5000,
+       "new": 0,
+       "update": 1,
+       "again": 0,
+       "unchanged": 0,
+       "first_access": 1
+      }
+     },
+     "storage_reads": 23200,
+     "events": 1125,
+     "memory": 91,
+     "other": 9031,
+     "poseidon_gas_per_call": [
+      29005
+     ],
+     "call_cost_reasons": [
+      "STATICCALL",
+      "STATICCALL charges implicit account load for reading code"
+     ],
+     "charges_captured": true,
+     "reconciled": true,
+     "call_cost_check": {
+      "account_loads": 8,
+      "account_load_gas": 3300,
+      "hash_calls": 8,
+      "holds": true
+     },
+     "tree_update": {
+      "gas": 292440,
+      "poseidon_calls": 235340,
+      "tree_storage_writes": 57100,
+      "variables": [
+       "_revocationNodes",
+       "revocationRoot"
+      ]
+     },
+     "token_storage_writes": 20000
+    },
+    "at_sepolia_prices": {
+     "intrinsic": 15204,
+     "poseidon_execution": 232040,
+     "poseidon_call_cost": 3700,
+     "storage_writes": 302740,
+     "storage_reads": 23200,
+     "events": 1125,
+     "memory": 91,
+     "other": 9031,
+     "total": 587131,
+     "storage_writes_by_variable": {
+      "_revocationNodes": 182620,
+      "consents.revoked": 108020,
+      "revocationRoot": 12100
+     },
+     "tree_update": {
+      "gas": 430460
+     }
+    }
+   },
+   "difference_16_minus_8": 299696,
+   "difference_per_level": 37462.0
+  },
+  {
+   "step": 14,
+   "op": "mint",
+   "tokenId": 11,
+   "16": {
+    "gas": 625690,
+    "block": 31,
+    "hash_calls": 16,
+    "consent_root": "10494444727908902991621332652555797123696657735861242804353703134521977539606",
+    "revocation_root": "12370917626997050797246717083585826194383498544717200932158291746638511515217",
+    "roots_match_offchain": true,
+    "breakdown": {
+     "receipt_gas": 625690,
+     "intrinsic": 21944,
+     "execution": 603746,
+     "refund_or_floor": 0,
+     "refund_in_trace": 0,
+     "poseidon_execution": 464080,
+     "poseidon_call_cost": 4100,
+     "storage_writes": 95200,
+     "storage_writes_by_variable": {
+      "_balances": {
+       "gas": 20000,
+       "new": 1,
+       "update": 0,
+       "again": 0,
+       "unchanged": 0,
+       "first_access": 0
+      },
+      "_count": {
+       "gas": 2900,
+       "new": 0,
+       "update": 1,
+       "again": 0,
+       "unchanged": 0,
+       "first_access": 0
+      },
+      "_frontier": {
+       "gas": 5000,
+       "new": 0,
+       "update": 1,
+       "again": 0,
+       "unchanged": 0,
+       "first_access": 1
+      },
+      "_owners": {
+       "gas": 20000,
+       "new": 1,
+       "update": 0,
+       "again": 0,
+       "unchanged": 0,
+       "first_access": 0
+      },
+      "_rootPos": {
+       "gas": 100,
+       "new": 0,
+       "update": 0,
+       "again": 1,
+       "unchanged": 0,
+       "first_access": 0
+      },
+      "_roots": {
+       "gas": 5000,
+       "new": 0,
+       "update": 1,
+       "again": 0,
+       "unchanged": 0,
+       "first_access": 1
+      },
+      "consents.commitment": {
+       "gas": 22100,
+       "new": 1,
+       "update": 0,
+       "again": 0,
+       "unchanged": 0,
+       "first_access": 1
+      },
+      "consents.revoked": {
+       "gas": 100,
+       "new": 0,
+       "update": 0,
+       "again": 0,
+       "unchanged": 1,
+       "first_access": 0
+      },
+      "tokenOfCommitment": {
+       "gas": 20000,
+       "new": 1,
+       "update": 0,
+       "again": 0,
+       "unchanged": 0,
+       "first_access": 0
+      }
+     },
+     "storage_reads": 17400,
+     "events": 5387,
+     "memory": 174,
+     "other": 17405,
+     "poseidon_gas_per_call": [
+      29005
+     ],
+     "call_cost_reasons": [
+      "STATICCALL",
+      "STATICCALL charges implicit account load for reading code"
+     ],
+     "charges_captured": true,
+     "reconciled": true,
+     "call_cost_check": {
+      "account_loads": 16,
+      "account_load_gas": 4100,
+      "hash_calls": 16,
+      "holds": true
+     },
+     "tree_update": {
+      "gas": 478280,
+      "poseidon_calls": 468180,
+      "tree_storage_writes": 10100,
+      "variables": [
+       "_frontier",
+       "_roots",
+       "_rootPos"
+      ]
+     },
+     "token_storage_writes": 85100
+    },
+    "at_sepolia_prices": {
+     "intrinsic": 15944,
+     "poseidon_execution": 464080,
+     "poseidon_call_cost": 4500,
+     "storage_writes": 468580,
+     "storage_reads": 17400,
+     "events": 5387,
+     "memory": 174,
+     "other": 17405,
+     "total": 993470,
+     "storage_writes_by_variable": {
+      "_balances": 108020,
+      "_count": 10100,
+      "_frontier": 12100,
+      "_owners": 108020,
+      "_rootPos": 100,
+      "_roots": 12100,
+      "consents.commitment": 110020,
+      "consents.revoked": 100,
+      "tokenOfCommitment": 108020
+     },
+     "tree_update": {
+      "gas": 492880
+     },
+     "receipt_of_the_run": 993470,
+     "difference": 0
+    }
+   },
+   "8": {
+    "gas": 384514,
+    "block": 32,
+    "hash_calls": 8,
+    "consent_root": "11920305754280739940524509557441576171898469611514580575313723223035151660985",
+    "revocation_root": "3937647149545164015208731742333886017266131273262604143073413463990374435593",
+    "roots_match_offchain": true,
+    "breakdown": {
+     "receipt_gas": 384514,
+     "intrinsic": 21944,
+     "execution": 362570,
+     "refund_or_floor": 0,
+     "refund_in_trace": 0,
+     "poseidon_execution": 232040,
+     "poseidon_call_cost": 3300,
+     "storage_writes": 95200,
+     "storage_writes_by_variable": {
+      "_balances": {
+       "gas": 20000,
+       "new": 1,
+       "update": 0,
+       "again": 0,
+       "unchanged": 0,
+       "first_access": 0
+      },
+      "_count": {
+       "gas": 2900,
+       "new": 0,
+       "update": 1,
+       "again": 0,
+       "unchanged": 0,
+       "first_access": 0
+      },
+      "_frontier": {
+       "gas": 5000,
+       "new": 0,
+       "update": 1,
+       "again": 0,
+       "unchanged": 0,
+       "first_access": 1
+      },
+      "_owners": {
+       "gas": 20000,
+       "new": 1,
+       "update": 0,
+       "again": 0,
+       "unchanged": 0,
+       "first_access": 0
+      },
+      "_rootPos": {
+       "gas": 100,
+       "new": 0,
+       "update": 0,
+       "again": 1,
+       "unchanged": 0,
+       "first_access": 0
+      },
+      "_roots": {
+       "gas": 5000,
+       "new": 0,
+       "update": 1,
+       "again": 0,
+       "unchanged": 0,
+       "first_access": 1
+      },
+      "consents.commitment": {
+       "gas": 22100,
+       "new": 1,
+       "update": 0,
+       "again": 0,
+       "unchanged": 0,
+       "first_access": 1
+      },
+      "consents.revoked": {
+       "gas": 100,
+       "new": 0,
+       "update": 0,
+       "again": 0,
+       "unchanged": 1,
+       "first_access": 0
+      },
+      "tokenOfCommitment": {
+       "gas": 20000,
+       "new": 1,
+       "update": 0,
+       "again": 0,
+       "unchanged": 0,
+       "first_access": 0
+      }
+     },
+     "storage_reads": 17400,
+     "events": 5387,
+     "memory": 98,
+     "other": 9145,
+     "poseidon_gas_per_call": [
+      29005
+     ],
+     "call_cost_reasons": [
+      "STATICCALL",
+      "STATICCALL charges implicit account load for reading code"
+     ],
+     "charges_captured": true,
+     "reconciled": true,
+     "call_cost_check": {
+      "account_loads": 8,
+      "account_load_gas": 3300,
+      "hash_calls": 8,
+      "holds": true
+     },
+     "tree_update": {
+      "gas": 245440,
+      "poseidon_calls": 235340,
+      "tree_storage_writes": 10100,
+      "variables": [
+       "_frontier",
+       "_roots",
+       "_rootPos"
+      ]
+     },
+     "token_storage_writes": 85100
+    },
+    "at_sepolia_prices": {
+     "intrinsic": 15944,
+     "poseidon_execution": 232040,
+     "poseidon_call_cost": 3700,
+     "storage_writes": 468580,
+     "storage_reads": 17400,
+     "events": 5387,
+     "memory": 98,
+     "other": 9145,
+     "total": 752294,
+     "storage_writes_by_variable": {
+      "_balances": 108020,
+      "_count": 10100,
+      "_frontier": 12100,
+      "_owners": 108020,
+      "_rootPos": 100,
+      "_roots": 12100,
+      "consents.commitment": 110020,
+      "consents.revoked": 100,
+      "tokenOfCommitment": 108020
+     },
+     "tree_update": {
+      "gas": 260040
+     }
+    }
+   },
+   "difference_16_minus_8": 241176,
+   "difference_per_level": 30147.0
+  },
+  {
+   "step": 15,
+   "op": "revoke",
+   "tokenId": 9,
+   "16": {
+    "gas": 701033,
+    "block": 33,
+    "hash_calls": 16,
+    "consent_root": "10494444727908902991621332652555797123696657735861242804353703134521977539606",
+    "revocation_root": "281972221746213863124882326367243663935181672022680681112646972016917354638",
+    "roots_match_offchain": true,
+    "breakdown": {
+     "receipt_gas": 701033,
+     "intrinsic": 21204,
+     "execution": 679829,
+     "refund_or_floor": 0,
+     "refund_in_trace": 0,
+     "poseidon_execution": 464080,
+     "poseidon_call_cost": 4100,
+     "storage_writes": 151300,
+     "storage_writes_by_variable": {
+      "_revocationNodes": {
+       "gas": 126300,
+       "new": 3,
+       "update": 12,
+       "again": 0,
+       "unchanged": 0,
+       "first_access": 15
+      },
+      "consents.revoked": {
+       "gas": 20000,
+       "new": 1,
+       "update": 0,
+       "again": 0,
+       "unchanged": 0,
+       "first_access": 0
+      },
+      "revocationRoot": {
+       "gas": 5000,
+       "new": 0,
+       "update": 1,
+       "again": 0,
+       "unchanged": 0,
+       "first_access": 1
+      }
+     },
+     "storage_reads": 40000,
+     "events": 1125,
+     "memory": 167,
+     "other": 19057,
+     "poseidon_gas_per_call": [
+      29005
+     ],
+     "call_cost_reasons": [
+      "STATICCALL",
+      "STATICCALL charges implicit account load for reading code"
+     ],
+     "charges_captured": true,
+     "reconciled": true,
+     "call_cost_check": {
+      "account_loads": 16,
+      "account_load_gas": 4100,
+      "hash_calls": 16,
+      "holds": true
+     },
+     "tree_update": {
+      "gas": 599480,
+      "poseidon_calls": 468180,
+      "tree_storage_writes": 131300,
+      "variables": [
+       "_revocationNodes",
+       "revocationRoot"
+      ]
+     },
+     "token_storage_writes": 20000
+    },
+    "at_sepolia_prices": {
+     "intrinsic": 15204,
+     "poseidon_execution": 464080,
+     "poseidon_call_cost": 4500,
+     "storage_writes": 595380,
+     "storage_reads": 40000,
+     "events": 1125,
+     "memory": 167,
+     "other": 19057,
+     "total": 1139513,
+     "storage_writes_by_variable": {
+      "_revocationNodes": 475260,
+      "consents.revoked": 108020,
+      "revocationRoot": 12100
+     },
+     "tree_update": {
+      "gas": 955940
+     },
+     "receipt_of_the_run": 1139513,
+     "difference": 0
+    }
+   },
+   "8": {
+    "gas": 401337,
+    "block": 34,
+    "hash_calls": 8,
+    "consent_root": "11920305754280739940524509557441576171898469611514580575313723223035151660985",
+    "revocation_root": "15428607225357092466953031145075932812135262730305370202559439748602208830934",
+    "roots_match_offchain": true,
+    "breakdown": {
+     "receipt_gas": 401337,
+     "intrinsic": 21204,
+     "execution": 380133,
+     "refund_or_floor": 0,
+     "refund_in_trace": 0,
+     "poseidon_execution": 232040,
+     "poseidon_call_cost": 3300,
+     "storage_writes": 111300,
+     "storage_writes_by_variable": {
+      "_revocationNodes": {
+       "gas": 86300,
+       "new": 3,
+       "update": 4,
+       "again": 0,
+       "unchanged": 0,
+       "first_access": 7
+      },
+      "consents.revoked": {
+       "gas": 20000,
+       "new": 1,
+       "update": 0,
+       "again": 0,
+       "unchanged": 0,
+       "first_access": 0
+      },
+      "revocationRoot": {
+       "gas": 5000,
+       "new": 0,
+       "update": 1,
+       "again": 0,
+       "unchanged": 0,
+       "first_access": 1
+      }
+     },
+     "storage_reads": 23200,
+     "events": 1125,
+     "memory": 91,
+     "other": 9077,
+     "poseidon_gas_per_call": [
+      29005
+     ],
+     "call_cost_reasons": [
+      "STATICCALL",
+      "STATICCALL charges implicit account load for reading code"
+     ],
+     "charges_captured": true,
+     "reconciled": true,
+     "call_cost_check": {
+      "account_loads": 8,
+      "account_load_gas": 3300,
+      "hash_calls": 8,
+      "holds": true
+     },
+     "tree_update": {
+      "gas": 326640,
+      "poseidon_calls": 235340,
+      "tree_storage_writes": 91300,
+      "variables": [
+       "_revocationNodes",
+       "revocationRoot"
+      ]
+     },
+     "token_storage_writes": 20000
+    },
+    "at_sepolia_prices": {
+     "intrinsic": 15204,
+     "poseidon_execution": 232040,
+     "poseidon_call_cost": 3700,
+     "storage_writes": 498580,
+     "storage_reads": 23200,
+     "events": 1125,
+     "memory": 91,
+     "other": 9077,
+     "total": 783017,
+     "storage_writes_by_variable": {
+      "_revocationNodes": 378460,
+      "consents.revoked": 108020,
+      "revocationRoot": 12100
+     },
+     "tree_update": {
+      "gas": 626300
+     }
+    }
+   },
+   "difference_16_minus_8": 299696,
+   "difference_per_level": 37462.0
+  },
+  {
+   "step": 16,
+   "op": "revoke",
+   "tokenId": 11,
+   "16": {
+    "gas": 666753,
+    "block": 35,
+    "hash_calls": 16,
+    "consent_root": "10494444727908902991621332652555797123696657735861242804353703134521977539606",
+    "revocation_root": "9662118662734895977568855530844892959317321338150023055565294745615463004640",
+    "roots_match_offchain": true,
+    "breakdown": {
+     "receipt_gas": 666753,
+     "intrinsic": 21204,
+     "execution": 645549,
+     "refund_or_floor": 0,
+     "refund_in_trace": 0,
+     "poseidon_execution": 464080,
+     "poseidon_call_cost": 4100,
+     "storage_writes": 117100,
+     "storage_writes_by_variable": {
+      "_revocationNodes": {
+       "gas": 92100,
+       "new": 1,
+       "update": 14,
+       "again": 0,
+       "unchanged": 0,
+       "first_access": 15
+      },
+      "consents.revoked": {
+       "gas": 20000,
+       "new": 1,
+       "update": 0,
+       "again": 0,
+       "unchanged": 0,
+       "first_access": 0
+      },
+      "revocationRoot": {
+       "gas": 5000,
+       "new": 0,
+       "update": 1,
+       "again": 0,
+       "unchanged": 0,
+       "first_access": 1
+      }
+     },
+     "storage_reads": 40000,
+     "events": 1125,
+     "memory": 167,
+     "other": 18977,
+     "poseidon_gas_per_call": [
+      29005
+     ],
+     "call_cost_reasons": [
+      "STATICCALL",
+      "STATICCALL charges implicit account load for reading code"
+     ],
+     "charges_captured": true,
+     "reconciled": true,
+     "call_cost_check": {
+      "account_loads": 16,
+      "account_load_gas": 4100,
+      "hash_calls": 16,
+      "holds": true
+     },
+     "tree_update": {
+      "gas": 565280,
+      "poseidon_calls": 468180,
+      "tree_storage_writes": 97100,
+      "variables": [
+       "_revocationNodes",
+       "revocationRoot"
+      ]
+     },
+     "token_storage_writes": 20000
+    },
+    "at_sepolia_prices": {
+     "intrinsic": 15204,
+     "poseidon_execution": 464080,
+     "poseidon_call_cost": 4500,
+     "storage_writes": 399540,
+     "storage_reads": 40000,
+     "events": 1125,
+     "memory": 167,
+     "other": 18977,
+     "total": 943593,
+     "storage_writes_by_variable": {
+      "_revocationNodes": 279420,
+      "consents.revoked": 108020,
+      "revocationRoot": 12100
+     },
+     "tree_update": {
+      "gas": 760100
+     },
+     "receipt_of_the_run": 943593,
+     "difference": 0
+    }
+   },
+   "8": {
+    "gas": 367057,
+    "block": 36,
+    "hash_calls": 8,
+    "consent_root": "11920305754280739940524509557441576171898469611514580575313723223035151660985",
+    "revocation_root": "10534832354137499654963149851531919988189208585525120445654964415848737839805",
+    "roots_match_offchain": true,
+    "breakdown": {
+     "receipt_gas": 367057,
+     "intrinsic": 21204,
+     "execution": 345853,
+     "refund_or_floor": 0,
+     "refund_in_trace": 0,
+     "poseidon_execution": 232040,
+     "poseidon_call_cost": 3300,
+     "storage_writes": 77100,
+     "storage_writes_by_variable": {
+      "_revocationNodes": {
+       "gas": 52100,
+       "new": 1,
+       "update": 6,
+       "again": 0,
+       "unchanged": 0,
+       "first_access": 7
+      },
+      "consents.revoked": {
+       "gas": 20000,
+       "new": 1,
+       "update": 0,
+       "again": 0,
+       "unchanged": 0,
+       "first_access": 0
+      },
+      "revocationRoot": {
+       "gas": 5000,
+       "new": 0,
+       "update": 1,
+       "again": 0,
+       "unchanged": 0,
+       "first_access": 1
+      }
+     },
+     "storage_reads": 23200,
+     "events": 1125,
+     "memory": 91,
+     "other": 8997,
+     "poseidon_gas_per_call": [
+      29005
+     ],
+     "call_cost_reasons": [
+      "STATICCALL",
+      "STATICCALL charges implicit account load for reading code"
+     ],
+     "charges_captured": true,
+     "reconciled": true,
+     "call_cost_check": {
+      "account_loads": 8,
+      "account_load_gas": 3300,
+      "hash_calls": 8,
+      "holds": true
+     },
+     "tree_update": {
+      "gas": 292440,
+      "poseidon_calls": 235340,
+      "tree_storage_writes": 57100,
+      "variables": [
+       "_revocationNodes",
+       "revocationRoot"
+      ]
+     },
+     "token_storage_writes": 20000
+    },
+    "at_sepolia_prices": {
+     "intrinsic": 15204,
+     "poseidon_execution": 232040,
+     "poseidon_call_cost": 3700,
+     "storage_writes": 302740,
+     "storage_reads": 23200,
+     "events": 1125,
+     "memory": 91,
+     "other": 8997,
+     "total": 587097,
+     "storage_writes_by_variable": {
+      "_revocationNodes": 182620,
+      "consents.revoked": 108020,
+      "revocationRoot": 12100
+     },
+     "tree_update": {
+      "gas": 430460
+     }
+    }
+   },
+   "difference_16_minus_8": 299696,
+   "difference_per_level": 37462.0
+  }
+ ],
+ "sepolia_prices": {
+  "since": "the network upgrade of 6 October 2026 (EIP-2780, EIP-8037 and EIP-8038)",
+  "base": 15000,
+  "first_account_access": 3000,
+  "first_slot_access": 2100,
+  "later_slot_access": 100,
+  "storage_write": 10000,
+  "new_slot": 97920,
+  "note": "breakdown has the prices from before that upgrade. at_sepolia_prices is the same parts computed at the prices since it, and not a trace of Sepolia",
+  "against_the_receipts": "The parts at the prices of Sepolia since 6 October 2026 add up to the receipt at 16 of 16 steps"
+ },
+ "summary": {
+  "16": {
+   "mint": {
+    "n": 11,
+    "median": 642813,
+    "minimum": 623671,
+    "maximum": 672998,
+    "first": 672998,
+    "all_in_order": [
+     672998,
+     657941,
+     640817,
+     659960,
+     640782,
+     642837,
+     642813,
+     661956,
+     623671,
+     625714,
+     625690
+    ],
+    "poseidon_gas_per_call_inside": [
+     29005
+    ],
+    "tree_update": {
+     "n": 11,
+     "median": 495380,
+     "minimum": 478280,
+     "maximum": 512480,
+     "first": 512480,
+     "all_in_order": [
+      512480,
+      512480,
+      495380,
+      512480,
+      495380,
+      495380,
+      495380,
+      512480,
+      478280,
+      478280,
+      478280
+     ]
+    }
+   },
+   "revoke": {
+    "n": 5,
+    "median": 683945,
+    "minimum": 666753,
+    "maximum": 906381,
+    "first": 906381,
+    "all_in_order": [
+     906381,
+     683945,
+     666787,
+     701033,
+     666753
+    ],
+    "poseidon_gas_per_call_inside": [
+     29005
+    ],
+    "tree_update": {
+     "n": 5,
+     "median": 582380,
+     "minimum": 565280,
+     "maximum": 804680,
+     "first": 804680,
+     "all_in_order": [
+      804680,
+      582380,
+      565280,
+      599480,
+      565280
+     ]
+    }
+   }
+  },
+  "8": {
+   "mint": {
+    "n": 11,
+    "median": 401637,
+    "minimum": 382495,
+    "maximum": 431822,
+    "first": 431822,
+    "all_in_order": [
+     431822,
+     416765,
+     399641,
+     418784,
+     399606,
+     401661,
+     401637,
+     420780,
+     382495,
+     384538,
+     384514
+    ],
+    "poseidon_gas_per_call_inside": [
+     29005
+    ],
+    "tree_update": {
+     "n": 11,
+     "median": 262540,
+     "minimum": 245440,
+     "maximum": 279640,
+     "first": 279640,
+     "all_in_order": [
+      279640,
+      279640,
+      262540,
+      279640,
+      262540,
+      262540,
+      262540,
+      279640,
+      245440,
+      245440,
+      245440
+     ]
+    }
+   },
+   "revoke": {
+    "n": 5,
+    "median": 384249,
+    "minimum": 367057,
+    "maximum": 469885,
+    "first": 469885,
+    "all_in_order": [
+     469885,
+     384249,
+     367091,
+     401337,
+     367057
+    ],
+    "poseidon_gas_per_call_inside": [
+     29005
+    ],
+    "tree_update": {
+     "n": 5,
+     "median": 309540,
+     "minimum": 292440,
+     "maximum": 395040,
+     "first": 395040,
+     "all_in_order": [
+      395040,
+      309540,
+      292440,
+      326640,
+      292440
+     ]
+    }
+   }
+  },
+  "difference_16_minus_8": {
+   "mint": {
+    "n": 11,
+    "median": 241176,
+    "minimum": 241176,
+    "maximum": 241176,
+    "first": 241176,
+    "all_in_order": [
+     241176,
+     241176,
+     241176,
+     241176,
+     241176,
+     241176,
+     241176,
+     241176,
+     241176,
+     241176,
+     241176
+    ]
+   },
+   "revoke": {
+    "n": 5,
+    "median": 299696,
+    "minimum": 299696,
+    "maximum": 436496,
+    "first": 436496,
+    "all_in_order": [
+     436496,
+     299696,
+     299696,
+     299696,
+     299696
+    ]
+   }
+  }
+ },
+ "method": {
+  "gas": "gasUsed of the receipt of each transaction on the in-memory chain (py-evm through eth-tester)",
+  "hash_calls": "calls into the Poseidon contract counted in the trace of each transaction",
+  "breakdown": "every charge of py-evm's gas meter during the transaction, with the reason py-evm gives it, attributed to its call frame: intrinsic + poseidon_execution + poseidon_call_cost + storage_writes + storage_reads + events + memory + other - refund_or_floor = receipt gas; poseidon_call_cost counts only the charges of the call instruction (call_cost_reasons) less the gas forwarded and returned and less poseidon_execution, i.e. the EIP-2929 account access of the calls; a storage write is attributed to its variable from the storage layout of the artefact and the mapping keys of the step. Checks: charges_captured (the parts add up to the execution gas: the recorder captured every charge, true by construction of the parts, not a check of the attribution), reconciled (intrinsic + execution - refund = the receipt gas) and call_cost_check (one account load per hash call, and poseidon_call_cost = their gas)",
+  "tree_update": "a lower bound of the cost of the trees: the Poseidon calls (poseidon_execution + poseidon_call_cost) and the writes of the tree variables. It leaves out the reads of the tree slots, which stay in storage_reads (py-evm gives no slot for a read), and the instructions of the tree loops (the ABI encoding of each call, the _zero lookups, the loop arithmetic), which stay in other and memory. The whole cost of a level is given by the difference method",
+  "difference": "the same step at depth 16 less depth 8: the ERC-721 mint, the record and the events are the same, so the difference is the whole cost of 8 levels of the tree (calls, writes, reads and loop instructions); divided by 8, the whole cost of one level",
+  "poseidon_call": "a transaction that calls poseidon(uint256[2]) once: receipt gas less the intrinsic gas (21,000 and the calldata); the input values do not change the gas of the Poseidon code"
+ },
+ "trace": {
+  "available_here": "py-evm gas meter charges with their reasons (recorded by this script); eth-tester does not serve debug_traceTransaction",
+  "sepolia": "the opcode trace of the Sepolia transactions comes from an explorer or an RPC tracer at run time; the Sepolia gas figures come from the receipts of the run"
+ }
+}

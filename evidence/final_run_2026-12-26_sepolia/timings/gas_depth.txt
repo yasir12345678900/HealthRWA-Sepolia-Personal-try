@@ -1,0 +1,6 @@
+depth 16: mint median 642813 (n=11), revoke median 683945 (n=5), hash calls {'mint': 16, 'revoke': 16}
+depth 8: mint median 401637 (n=11), revoke median 384249 (n=5), hash calls {'mint': 8, 'revoke': 8}
+The parts at the prices of Sepolia since 6 October 2026 add up to the receipt at 16 of 16 steps
+WROTE evidence/final_run_2026-12-26_sepolia/timings/gas_depth.json
+
+exit code 0

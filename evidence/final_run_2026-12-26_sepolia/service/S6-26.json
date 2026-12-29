@@ -1,0 +1,103 @@
+{
+ "called": "present_attestation of the attestation recorded for KTRG (111df434-4cb0-4874-b380-7a7e5c7ea627)",
+ "on": "a copy of the record of K22 (69431aa7-8219-4863-a874-fdbbd0b54611) with the trigger of KTRG added on the copy",
+ "attestation_presented": {
+  "id": "att-f840b0912712",
+  "event": "Hospital admission confirmed",
+  "attester_did": "did:key:zQ3shVirGxqBdF1ugZj8wb9V29FobF7J6oR2WUinE77aY5hbk",
+  "signed_at": "2026-12-26T01:43:36",
+  "signature": "0x3e7abfacb1fdacceac76b7764c10946e53dfe0520b773a2d4498fad31f00498f29e2e5ca1e772fe00294961004f74e24211f4f3f252433213df69612f43c5d9d1c",
+  "consent_id": "111df434-4cb0-4874-b380-7a7e5c7ea627",
+  "signer": "0xA0841EFfA91E97be77fdc1D59d2322458a412d95"
+ },
+ "answer": {
+  "VALID": false,
+  "reason": "ATTESTATION-SIGNATURE-INVALID",
+  "trigger_id": "trg-b2a6c2ea8343",
+  "attestation_id": "att-f840b0912712",
+  "checks": {
+   "Well_formed": true,
+   "Event_match": true,
+   "Fresh": true,
+   "Time_valid": true,
+   "Sig_valid": false,
+   "Attester_valid": true,
+   "credential_id": "urn:halah:vc:doctor:did:key:zQ3shVirGxqBdF1ugZj8wb9V29FobF7J6oR2WUinE77aY5hbk",
+   "issuer": "did:halah:issuer:demo-health-authority",
+   "identity_reason": null,
+   "reason": "ATTESTATION-SIGNATURE-INVALID",
+   "VALID": false
+  }
+ },
+ "trigger_satisfied": false,
+ "rows_in_the_ledger_of_the_tool": [
+  {
+   "timestamp": "2026-12-26T01:44:18.423662",
+   "actor_did": "did:patient:5f01f823-c8e8-9e40-c911-54b7b1ad843a",
+   "actor_role": "Patient",
+   "action": "ADD_TRIGGER",
+   "patient_did": "did:patient:5f01f823-c8e8-9e40-c911-54b7b1ad843a",
+   "consent_id": "69431aa7-8219-4863-a874-fdbbd0b54611",
+   "scope": [
+    "Observation",
+    "Medication"
+   ],
+   "purpose": "Treatment",
+   "result": "SUCCESS",
+   "metadata": {
+    "algorithm": "6.3",
+    "trigger": {
+     "id": "trg-b2a6c2ea8343",
+     "kind": "attestation",
+     "event": "Hospital admission confirmed",
+     "attester_role": "doctor",
+     "satisfied": false,
+     "attestation_id": null
+    },
+    "approvals_recorded": 2
+   },
+   "tx_hash": null,
+   "block_number": null,
+   "ledger": "of the tool"
+  },
+  {
+   "timestamp": "2026-12-26T01:44:18.433173",
+   "actor_did": "did:key:zQ3shVirGxqBdF1ugZj8wb9V29FobF7J6oR2WUinE77aY5hbk",
+   "actor_role": "Doctor",
+   "action": "PRESENT_ATTESTATION",
+   "patient_did": "did:patient:5f01f823-c8e8-9e40-c911-54b7b1ad843a",
+   "consent_id": "69431aa7-8219-4863-a874-fdbbd0b54611",
+   "scope": [
+    "Observation",
+    "Medication"
+   ],
+   "purpose": "Treatment",
+   "result": "REJECTED",
+   "metadata": {
+    "algorithm": "6.3",
+    "trigger_id": "trg-b2a6c2ea8343",
+    "reason": "ATTESTATION-SIGNATURE-INVALID",
+    "presented_at": "2026-12-26T01:44:12",
+    "checks": {
+     "Well_formed": true,
+     "Event_match": true,
+     "Fresh": true,
+     "Time_valid": true,
+     "Sig_valid": false,
+     "Attester_valid": true,
+     "credential_id": "urn:halah:vc:doctor:did:key:zQ3shVirGxqBdF1ugZj8wb9V29FobF7J6oR2WUinE77aY5hbk",
+     "issuer": "did:halah:issuer:demo-health-authority",
+     "identity_reason": null,
+     "reason": "ATTESTATION-SIGNATURE-INVALID",
+     "VALID": false
+    },
+    "attestation_id": "att-f840b0912712",
+    "event": "Hospital admission confirmed",
+    "signed_at": "2026-12-26T01:43:36"
+   },
+   "tx_hash": null,
+   "block_number": null,
+   "ledger": "of the tool"
+  }
+ ]
+}

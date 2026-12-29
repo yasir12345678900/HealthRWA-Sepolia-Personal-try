@@ -1,0 +1,40 @@
+{
+ "called": "notification_check",
+ "consent": "69431aa7-8219-4863-a874-fdbbd0b54611",
+ "with_the_consent_it_replaced": [],
+ "answer": {
+  "consent_id": "69431aa7-8219-4863-a874-fdbbd0b54611",
+  "recipients": [
+   "did:key:zQ3shVirGxqBdF1ugZj8wb9V29FobF7J6oR2WUinE77aY5hbk"
+  ],
+  "notified": [
+   "did:key:zQ3shVirGxqBdF1ugZj8wb9V29FobF7J6oR2WUinE77aY5hbk"
+  ],
+  "missing": [],
+  "complete": true
+ },
+ "notices": [
+  {
+   "notification_id": "42800a76-2caf-48af-b7a0-1a33ffd26a9c",
+   "type": "CONSENT_WITHDRAWN",
+   "recipient_did": "did:key:zQ3shVirGxqBdF1ugZj8wb9V29FobF7J6oR2WUinE77aY5hbk",
+   "withdrawn_at": "2026-12-26T01:47:00",
+   "releases": 2,
+   "first_release": "2026-12-26T01:34:37.821116",
+   "last_release": "2026-12-26T01:35:14.067724",
+   "access_event_ids": [
+    "6a184519-ffd1-4519-a1d2-3928c6d41b56",
+    "15be893f-ab22-4e24-87f8-b8f8629692b9"
+   ],
+   "received_under": [
+    "69431aa7-8219-4863-a874-fdbbd0b54611"
+   ],
+   "message": "The consent under which you received these record modules has been withdrawn. No further access is given under it. The data delivered to you earlier is not recalled by this system.",
+   "error": null,
+   "modules": [
+    "Observation",
+    "Medication"
+   ]
+  }
+ ]
+}

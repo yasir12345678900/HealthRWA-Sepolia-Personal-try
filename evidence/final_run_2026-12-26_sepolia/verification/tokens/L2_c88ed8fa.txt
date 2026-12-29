@@ -1,0 +1,11 @@
+Token of L2 (consent c88ed8fa-92bc-430d-89ff-7ecb622ae47e), checked right after its mint, 2026-12-27T00:59:41, chain 11155111
+  [OK] Consent c88ed8fa-92bc-430d-89ff-7ecb622ae47e: mint 0x82845f4016163e3f80c81d9220fb592ed3348dcab1e1bbf7f70e2381ffd475d3 block 12419931 (ledger 12419931) SUCCESS
+Consent c88ed8fa-92bc-430d-89ff-7ecb622ae47e -> token #11 (mint in block 12419931), checked at its mint
+  [OK] commitment on chain 0x1e59b06ec638fb4cec1fbfef9d586eaaa67c05d043869f3d23aafc03ec331a4b == commitment of the ConsentIssued event
+  [OK] commitment recomputed from the opening held in E (canonical specification and blinding value of the consent record) == commitment on the token
+  [OK] the local record still holds the values that were committed
+  [OK] the local record names token #11 and its per-consent address 0xD9AA42F85e26d1a68c78545f4Cf1522F50E2f664
+  [OK] approvals over the commitment on the token: 1 of N=1 recorded approvals verify (did:patient:fe621c76-a591-b7be-5668-b77f00240d82) -> THRESHOLD-MET
+  [OK] revocation state: chain revoked=False checkValid=True | local revoked=False
+7 checks, 0 failed
+RESULT: ALL CHECKS PASSED

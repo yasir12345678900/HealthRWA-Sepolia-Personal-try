@@ -1,0 +1,11 @@
+Token of KTR2 (consent 6bc3c443-f33b-493f-b2e4-04d650100042), checked right after its mint, 2026-12-27T00:52:42, chain 11155111
+  [OK] Consent 6bc3c443-f33b-493f-b2e4-04d650100042: mint 0xec7915e4c7e28229c82d10d6ecbcc064a2c1da44edfd60c7fadbbd79b488daa8 block 12419900 (ledger 12419900) SUCCESS
+Consent 6bc3c443-f33b-493f-b2e4-04d650100042 -> token #10 (mint in block 12419900), checked at its mint
+  [OK] commitment on chain 0x2616c41808f6848736f75bad156dac7e2b22ad75427221a2a547e582ce1cad79 == commitment of the ConsentIssued event
+  [OK] commitment recomputed from the opening held in E (canonical specification and blinding value of the consent record) == commitment on the token
+  [OK] the local record still holds the values that were committed
+  [OK] the local record names token #10 and its per-consent address 0x753d8183774DD782BC48c9b9711685a293A6a52a
+  [OK] approvals over the commitment on the token: 1 of N=1 recorded approvals verify (did:patient:cba958fc-9355-f095-bf77-d56a20511339) -> THRESHOLD-MET
+  [OK] revocation state: chain revoked=False checkValid=True | local revoked=False
+7 checks, 0 failed
+RESULT: ALL CHECKS PASSED

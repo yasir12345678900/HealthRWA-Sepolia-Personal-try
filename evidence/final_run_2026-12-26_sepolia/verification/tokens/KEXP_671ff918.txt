@@ -1,0 +1,11 @@
+Token of KEXP (consent 671ff918-8fbc-4725-9ad5-eb7bea4b37ef), checked right after its mint, 2026-12-26T01:31:15, chain 11155111
+  [OK] Consent 671ff918-8fbc-4725-9ad5-eb7bea4b37ef: mint 0x6de342cb4ca3f21cbb72329dee90cbb9e193918d8ba6972e4da9a564edfd3f2a block 12413325 (ledger 12413325) SUCCESS
+Consent 671ff918-8fbc-4725-9ad5-eb7bea4b37ef -> token #4 (mint in block 12413325), checked at its mint
+  [OK] commitment on chain 0x1842ce0c6c42e1f381e401b31b917f0dc4b239755636580e8c4e4d4b3b27848e == commitment of the ConsentIssued event
+  [OK] commitment recomputed from the opening held in E (canonical specification and blinding value of the consent record) == commitment on the token
+  [OK] the local record still holds the values that were committed
+  [OK] the local record names token #4 and its per-consent address 0x421E57e6e09641ad603D4988bbbeA6C8f294E45f
+  [OK] approvals over the commitment on the token: 2 of N=2 recorded approvals verify (did:key:zQ3shdBiT2mKUc1ciWwbtC9eeY2Vt7PMZRgZ4rV34xgYoX4zv, did:key:zQ3shrwuBgdhzfpUZUQ7sZ6xY4xMBKA3aVwEA4Ww47Wk7zVpj) -> THRESHOLD-MET
+  [OK] revocation state: chain revoked=False checkValid=True | local revoked=False
+7 checks, 0 failed
+RESULT: ALL CHECKS PASSED

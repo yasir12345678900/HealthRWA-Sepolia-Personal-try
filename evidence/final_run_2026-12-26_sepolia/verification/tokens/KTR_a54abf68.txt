@@ -1,0 +1,11 @@
+Token of KTR (consent a54abf68-521c-49ee-897a-a3e8480bbbe0), checked right after its mint, 2026-12-26T01:45:02, chain 11155111
+  [OK] Consent a54abf68-521c-49ee-897a-a3e8480bbbe0: mint 0xa9daf29737c648faa08df172e568d8b6929d871114c55271e0eb376b2687b7a5 block 12413387 (ledger 12413387) SUCCESS
+Consent a54abf68-521c-49ee-897a-a3e8480bbbe0 -> token #8 (mint in block 12413387), checked at its mint
+  [OK] commitment on chain 0x166a830595c1b7e7a0586639db71fc566b7d22c6460ba82b9babb802c368a2a9 == commitment of the ConsentIssued event
+  [OK] commitment recomputed from the opening held in E (canonical specification and blinding value of the consent record) == commitment on the token
+  [OK] the local record still holds the values that were committed
+  [OK] the local record names token #8 and its per-consent address 0x2BF9C8707f07BD2ddA9f72F73049072205a00a8E
+  [OK] approvals over the commitment on the token: 2 of N=2 recorded approvals verify (did:key:zQ3shdBiT2mKUc1ciWwbtC9eeY2Vt7PMZRgZ4rV34xgYoX4zv, did:key:zQ3shrwuBgdhzfpUZUQ7sZ6xY4xMBKA3aVwEA4Ww47Wk7zVpj) -> THRESHOLD-MET
+  [OK] revocation state: chain revoked=False checkValid=True | local revoked=False
+7 checks, 0 failed
+RESULT: ALL CHECKS PASSED

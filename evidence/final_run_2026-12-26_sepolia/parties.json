@@ -1,0 +1,121 @@
+{
+ "rehearsal": false,
+ "rule": "every party by label, address and did:key; no key is written here",
+ "refusals_account": "0x1669776d64D7f43c1579BA00b37b9f1Db96809cb",
+ "parties": {
+  "did:parent:A": {
+   "who": "the first guardian of the scenario patient and of the transition patient",
+   "signs_with": "a test wallet of the run tool",
+   "address": "0xfD5bD38541FB64C14EfDD4191c14A7cb34DD0364",
+   "did": "did:key:zQ3shdBiT2mKUc1ciWwbtC9eeY2Vt7PMZRgZ4rV34xgYoX4zv"
+  },
+  "did:parent:B": {
+   "who": "the second guardian of the scenario patient and of the transition patient",
+   "signs_with": "a test wallet of the run tool",
+   "address": "0x119c5E312D2F8860192bF90E4AbbCc65C64C5211",
+   "did": "did:key:zQ3shrwuBgdhzfpUZUQ7sZ6xY4xMBKA3aVwEA4Ww47Wk7zVpj"
+  },
+  "did:parent:C": {
+   "who": "a third guardian of the scenario patient",
+   "signs_with": "a test wallet of the run tool",
+   "address": "0x42b6f786223ce09957DA3E76bb7A31E545156c30",
+   "did": "did:key:zQ3shjfmUK52b2owANSKYApRbLDMUYwBEnbYq27uC7p9vrR6M"
+  },
+  "did:parent:D": {
+   "who": "a guardian of the scenario patient whose credential the issuer revokes during the run (S5-11)",
+   "signs_with": "a test wallet of the run tool",
+   "address": "0x61c5c4A8B06355d05af05A8c3a65FBBB55f9ddEa",
+   "did": "did:key:zQ3shXLfVfFuYTM1GGv5Ps6fmfVunVwUGXYjgPyEjMaw7LUNx"
+  },
+  "did:parent:E": {
+   "who": "the fifth guardian of the 3-of-5 consent",
+   "signs_with": "a test wallet of the run tool",
+   "address": "0xb22a910709524a00106F24d5D65d994638D43C00",
+   "did": "did:key:zQ3shN7Akvu2xSagpnh9eknihjZzbKEAjTFUBHnRFH66g5z29"
+  },
+  "did:hospital:001": {
+   "who": "the clinician that the scenario consents name, all but K35, which names did:hospital:004, and KGR, which names did:hospital:005; it treats the scenario and transition patients",
+   "signs_with": "a test wallet of the run tool",
+   "address": "0xA0841EFfA91E97be77fdc1D59d2322458a412d95",
+   "did": "did:key:zQ3shVirGxqBdF1ugZj8wb9V29FobF7J6oR2WUinE77aY5hbk"
+  },
+  "did:hospital:002": {
+   "who": "a clinician with a valid credential whom no scenario consent names",
+   "signs_with": "a test wallet of the run tool",
+   "address": "0x0ee05287a769E7e9bb5fC1B49E08E8e226ba4AFF",
+   "did": "did:key:zQ3shUPLwTAV5ft6v3DDewADEye2aUcvTpJ2DdpyddKrtPXS8"
+  },
+  "did:hospital:003": {
+   "who": "a further clinician of the issuer",
+   "signs_with": "a test wallet of the run tool",
+   "address": "0x4Ffa6A9eADFBB1dAD0D0cAafeA4f580a749A3C42",
+   "did": "did:key:zQ3shjZRYHLEScv4FmRopcmFg54TTHFKHBXtue2WKDbifLyq6"
+  },
+  "did:hospital:004": {
+   "who": "the clinician that K35 names, whose credential is issued for US and names the scenario patient as treated (Chapter 6 point 4, decision D8)",
+   "signs_with": "a test wallet of the run tool",
+   "address": "0xd8733F1A0f4eEef99960c41a77928E2558931B0e",
+   "did": "did:key:zQ3shrjgBpU1dugUDjL8nhWkonWjn8ZcfZRPPzhTyJVppnDmo"
+  },
+  "did:hospital:005": {
+   "who": "the second clinician who treats the scenario patient (decision D33): KGR names it, and it makes the granted request on KGR (S6-02) and the request after its revocation (S6-12)",
+   "signs_with": "a test wallet of the run tool",
+   "address": "0x49C053B90D2Cf5736Ea3Ea3F6f0C73E9CB034995",
+   "did": "did:key:zQ3shpdJ1V33yp3hTUvCRi25aE5yHjoMj4bWmPBtcY1CMTFkB"
+  },
+  "did:hospital:999": {
+   "who": "a clinician wallet whose did:key holds no credential (S5-11, the creation refused)",
+   "signs_with": "a test wallet of the run tool",
+   "address": "0x5ED7D451cDd0Fc7035874a67c3B6cb5029B9cC48",
+   "did": "did:key:zQ3shV3BEP2X4wc2ErF6YwhfftFJXXMhbgFHuzayrZVDfVHgN"
+  },
+  "Faisal": {
+   "who": "Mr Faisal, Layan's father, guardian; he creates her consent on the Patient screen (decision D39)",
+   "signs_with": "MetaMask account Faisal",
+   "address": "0x6D595A3f609324391Fb0d5Be54e3B438A8Fd8bEE",
+   "did": "did:key:zQ3shuPtYQpGvdxeMkmjGvWaRw9wyvm2pp6xiHPLtqQdQ4G5e"
+  },
+  "Huda": {
+   "who": "Mrs Huda, Layan's mother, guardian; also the third guardian of the scenario consent K23, whose approval of K23 is the one replayed on Layan's consent (decision D21)",
+   "signs_with": "MetaMask account Huda",
+   "address": "0xf6b0d8e5F9F0Cc100d36A7Bed3424EB9f530d334",
+   "did": "did:key:zQ3shsscKNaGzpTYQhQJaQ7KRFfP6pFdKpLfUAMPEBZkdc73t"
+  },
+  "Uncle": {
+   "who": "Layan's uncle, who holds a valid guardian credential for another child (the scenario patient) and is not in G of Layan's consent",
+   "signs_with": "MetaMask account Uncle",
+   "address": "0x5056cf2016667A78423d043866E65E51A0d42B2C",
+   "did": "did:key:zQ3shWjt9WSU6GDYCxzzUa23NCxofsk81ydnNUS497LCJgvBb"
+  },
+  "Mitchell": {
+   "who": "Dr Mitchell, the clinician that Layan's consent names",
+   "signs_with": "MetaMask account Dr Mitchell",
+   "address": "0xE61662FDbF5910Ca557551E39FB4E1B7b6c70B70",
+   "did": "did:key:zQ3shRnFHyGZtReuGcxEpAujJ17ns8HQhhgfJAAFznGvd5Gn2"
+  },
+  "Registrar": {
+   "who": "the research registrar, who holds a valid clinician credential and is not named by Layan's consent",
+   "signs_with": "MetaMask account Registrar",
+   "address": "0xdb1A66825804cA1C2019Dd66874da4bBe542B035",
+   "did": "did:key:zQ3shTVstmK5jeojkTK1wfHGSnimzxcBUkuiCxuaqeYPsAbrD"
+  },
+  "did:patient:fe621c76-a591-b7be-5668-b77f00240d82": {
+   "who": "Layan, the patient of the case study",
+   "signs_with": "MetaMask account Layan",
+   "address": "0x52fEDe37017413cE71F61443578E107C0FF25DE5",
+   "did": "did:patient:fe621c76-a591-b7be-5668-b77f00240d82"
+  },
+  "did:patient:5f01f823-c8e8-9e40-c911-54b7b1ad843a": {
+   "who": "the patient of the scenario consents of Chapters 5 to 7",
+   "signs_with": "a test wallet of the run tool",
+   "address": "0x83Eb7DC7Cc271622fBA4Ad33B948f353BD695a7A",
+   "did": "did:patient:5f01f823-c8e8-9e40-c911-54b7b1ad843a"
+  },
+  "did:patient:cba958fc-9355-f095-bf77-d56a20511339": {
+   "who": "the patient of the transition scenario",
+   "signs_with": "a test wallet of the run tool",
+   "address": "0x15B99f070cd2F6431B3892F8E4a152B9a8bdf298",
+   "did": "did:patient:cba958fc-9355-f095-bf77-d56a20511339"
+  }
+ }
+}

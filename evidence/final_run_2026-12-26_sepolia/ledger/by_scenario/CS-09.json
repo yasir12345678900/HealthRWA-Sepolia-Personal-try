@@ -1,0 +1,228 @@
+[
+ {
+  "event_id": "a86843c7-672e-4879-bca7-f386e0c06eb5",
+  "timestamp": "2026-12-28T01:06:06.380115",
+  "actor_did": "System",
+  "actor_role": "ConsentEngine",
+  "action": "STATE_CHECK",
+  "patient_did": "did:patient:fe621c76-a591-b7be-5668-b77f00240d82",
+  "consent_id": "c88ed8fa-92bc-430d-89ff-7ecb622ae47e",
+  "scope": [
+   "Observation",
+   "Medication",
+   "Condition",
+   "Procedure"
+  ],
+  "purpose": "Treatment",
+  "result": "ACTIVE",
+  "metadata": {
+   "lifecycle": {
+    "consent_id": "c88ed8fa-92bc-430d-89ff-7ecb622ae47e",
+    "time": "2026-12-28T01:06:00",
+    "operation": "TRANSITION",
+    "target": "REVOKED",
+    "recorded_state": "ACTIVE",
+    "state": "ACTIVE",
+    "window": [
+     "2026-12-26T01:47:24",
+     "2027-01-25T01:47:24"
+    ],
+    "revoked": false,
+    "VALID": true,
+    "result": "VALID",
+    "deny_code": null,
+    "reason": null
+   },
+   "requested_by": "did:patient:fe621c76-a591-b7be-5668-b77f00240d82",
+   "time": {
+    "source": "block-timestamp",
+    "unix": 1798419960,
+    "block_number": 12426708,
+    "clock_skew_seconds": -6.340947
+   }
+  },
+  "event_digest": "0xdaad956ade3d70829c654634c3a2cd50a1936c09219b869e86665a32e135da97",
+  "onchain": false,
+  "tx_hash": null,
+  "block_number": null
+ },
+ {
+  "event_id": "a4cf92a0-8c5a-48f3-8838-ea928cb8b269",
+  "timestamp": "2026-12-28T01:06:14.046618",
+  "actor_did": "Blockchain",
+  "actor_role": "SmartContract",
+  "action": "ONCHAIN_REVOKE",
+  "patient_did": "did:patient:fe621c76-a591-b7be-5668-b77f00240d82",
+  "consent_id": "c88ed8fa-92bc-430d-89ff-7ecb622ae47e",
+  "scope": null,
+  "purpose": null,
+  "result": "SUCCESS",
+  "metadata": {
+   "gas_used": 943593,
+   "revocation_root": 9662118662734895977568855530844892959317321338150023055565294745615463004640,
+   "error": null,
+   "attempt": 1,
+   "submitted_at": "2026-12-28T01:06:06.421016",
+   "read_before": null,
+   "already_revoked": false,
+   "times": {
+    "submitted_at": 1798419967.305477,
+    "confirmed_at": 1798419973.677454
+   }
+  },
+  "event_digest": "0xc438f1781e34b54ed58fa222ddf627ead5ef78b1987e6cef183b6c86ca54d028",
+  "onchain": true,
+  "tx_hash": "0xfd557f7957d084b9ee782812113dcfc648096a0453da79c33e35a07c0abde4eb",
+  "block_number": 12426709
+ },
+ {
+  "event_id": "cae61b52-1ab3-4112-8aac-3e6600a5555a",
+  "timestamp": "2026-12-28T01:06:14.067340",
+  "actor_did": "System",
+  "actor_role": "NotificationService",
+  "action": "WITHDRAWAL_NOTIFICATION",
+  "patient_did": "did:patient:fe621c76-a591-b7be-5668-b77f00240d82",
+  "consent_id": "c88ed8fa-92bc-430d-89ff-7ecb622ae47e",
+  "scope": [
+   "Observation",
+   "Medication"
+  ],
+  "purpose": "Treatment",
+  "result": "SENT",
+  "metadata": {
+   "notification_id": "cd212b53-8378-45c8-90a6-17c43f880dcc",
+   "type": "CONSENT_WITHDRAWN",
+   "recipient_did": "did:key:zQ3shRnFHyGZtReuGcxEpAujJ17ns8HQhhgfJAAFznGvd5Gn2",
+   "withdrawn_at": "2026-12-28T01:06:00",
+   "releases": 2,
+   "first_release": "2026-12-26T09:51:13.450205",
+   "last_release": "2026-12-28T01:00:01.764318",
+   "access_event_ids": [
+    "8c238c9c-ccfe-4eb9-8b8c-786635056fbb",
+    "d01cd597-e39f-45c7-a712-b45e221e36d7"
+   ],
+   "received_under": [
+    "9ac7ea12-e002-4543-9362-8d71c8fe84e2",
+    "c88ed8fa-92bc-430d-89ff-7ecb622ae47e"
+   ],
+   "message": "The consent under which you received these record modules has been withdrawn. No further access is given under it. The data delivered to you earlier is not recalled by this system.",
+   "error": null
+  },
+  "event_digest": "0x850881a7e471981796d9cd17a8c6c1b1e736e94472c2a7aff1967ffeab41daa3",
+  "onchain": false,
+  "tx_hash": null,
+  "block_number": null
+ },
+ {
+  "event_id": "a1f1c77e-bfea-4686-b585-97c99d320c05",
+  "timestamp": "2026-12-28T01:06:14.072036",
+  "actor_did": "did:patient:fe621c76-a591-b7be-5668-b77f00240d82",
+  "actor_role": "Patient",
+  "action": "REVOKE_CONSENT",
+  "patient_did": "did:patient:fe621c76-a591-b7be-5668-b77f00240d82",
+  "consent_id": "c88ed8fa-92bc-430d-89ff-7ecb622ae47e",
+  "scope": [
+   "Observation",
+   "Medication",
+   "Condition",
+   "Procedure"
+  ],
+  "purpose": "Treatment",
+  "result": "SUCCESS",
+  "metadata": {
+   "onchain": {
+    "status": "SUCCESS",
+    "tx_hash": "0xfd557f7957d084b9ee782812113dcfc648096a0453da79c33e35a07c0abde4eb",
+    "block_number": 12426709,
+    "gas_used": 943593,
+    "revocation_root": 9662118662734895977568855530844892959317321338150023055565294745615463004640,
+    "error": null,
+    "attempt": 1,
+    "submitted_at": "2026-12-28T01:06:06.421016",
+    "read_before": null,
+    "already_revoked": false,
+    "times": {
+     "submitted_at": 1798419967.305477,
+     "confirmed_at": 1798419973.677454
+    },
+    "retry": true,
+    "attempts": 1
+   },
+   "shredded": {
+    "consent_ids": [
+     "c88ed8fa-92bc-430d-89ff-7ecb622ae47e",
+     "9ac7ea12-e002-4543-9362-8d71c8fe84e2"
+    ],
+    "modules_deleted": [
+     "Condition",
+     "Medication",
+     "Observation",
+     "Procedure"
+    ],
+    "keys_destroyed": 4,
+    "key_ids": [
+     "6d667ac3-4e92-495d-87b8-be59ed8e5d60",
+     "fd80c072-e594-46d1-be6a-f659c2ba1e2e",
+     "07d2c8cd-e463-44c6-8ce7-f70d1ed22279",
+     "39bb6cc6-656d-45d4-970d-f76d3fb104b3",
+     "dc202f50-b0c0-4910-a2e7-26f7179b9d16",
+     "7d91a033-09fc-49c6-8c63-810c2f8fcc51",
+     "fa8f4474-1c26-4816-a7ec-685579276e1c",
+     "18156e7c-9190-4aeb-8092-7f31fa56a96b"
+    ],
+    "errors": [],
+    "copies_remaining": 0,
+    "keys_remaining": 0,
+    "shredded": true
+   },
+   "link": {
+    "status": "DELETED",
+    "deleted": [
+     "commitment_opening",
+     "token_address",
+     "token_id",
+     "commitment",
+     "signature_data"
+    ],
+    "deleted_in_replaced": {
+     "9ac7ea12-e002-4543-9362-8d71c8fe84e2": [
+      "commitment_opening",
+      "token_address",
+      "token_id",
+      "commitment",
+      "signature_data"
+     ]
+    },
+    "kept_for_onchain_revoke": [],
+    "errors": []
+   },
+   "recipients": [
+    "did:key:zQ3shRnFHyGZtReuGcxEpAujJ17ns8HQhhgfJAAFznGvd5Gn2"
+   ],
+   "notifications": [
+    {
+     "recipient_did": "did:key:zQ3shRnFHyGZtReuGcxEpAujJ17ns8HQhhgfJAAFznGvd5Gn2",
+     "status": "SENT",
+     "new": true,
+     "notification_id": "cd212b53-8378-45c8-90a6-17c43f880dcc",
+     "error": null
+    }
+   ],
+   "complete": true,
+   "pending": [],
+   "revocation": "REVOKED",
+   "requested_by": "did:patient:fe621c76-a591-b7be-5668-b77f00240d82",
+   "revoked_by": "did:patient:fe621c76-a591-b7be-5668-b77f00240d82",
+   "revoker_role": "Patient",
+   "basis": "patient",
+   "after_majority": true,
+   "revoked_at": "2026-12-28T01:06:00",
+   "requested_at": "2026-12-28T01:06:00",
+   "time_source": "block-timestamp"
+  },
+  "event_digest": "0x573d534593efb9ce6880f5329599cb9e655479ac57672c2c75f499a1faf58fe6",
+  "onchain": false,
+  "tx_hash": null,
+  "block_number": null
+ }
+]

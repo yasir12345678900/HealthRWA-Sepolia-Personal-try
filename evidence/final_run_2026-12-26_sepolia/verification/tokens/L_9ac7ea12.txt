@@ -1,0 +1,11 @@
+Token of L (consent 9ac7ea12-e002-4543-9362-8d71c8fe84e2), checked right after its mint, 2026-12-26T09:42:21, chain 11155111
+  [OK] Consent 9ac7ea12-e002-4543-9362-8d71c8fe84e2: mint 0xd3a88f70f0b15aa8235ab6c324faeec32ee292ee579aa51d014f83de6708ee71 block 12415600 (ledger 12415600) SUCCESS
+Consent 9ac7ea12-e002-4543-9362-8d71c8fe84e2 -> token #9 (mint in block 12415600), checked at its mint
+  [OK] commitment on chain 0x0e2efc4f22db496ad263564bac434438bf995da3e2404afc8d081118691d481d == commitment of the ConsentIssued event
+  [OK] commitment recomputed from the opening held in E (canonical specification and blinding value of the consent record) == commitment on the token
+  [OK] the local record still holds the values that were committed
+  [OK] the local record names token #9 and its per-consent address 0x106734Ce620710223Cd915acb9332f0a2E644fb5
+  [OK] approvals over the commitment on the token: 2 of N=2 recorded approvals verify (did:key:zQ3shsscKNaGzpTYQhQJaQ7KRFfP6pFdKpLfUAMPEBZkdc73t, did:key:zQ3shuPtYQpGvdxeMkmjGvWaRw9wyvm2pp6xiHPLtqQdQ4G5e) -> THRESHOLD-MET
+  [OK] revocation state: chain revoked=False checkValid=True | local revoked=False
+7 checks, 0 failed
+RESULT: ALL CHECKS PASSED

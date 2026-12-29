@@ -1,0 +1,130 @@
+[
+ {
+  "op": "mint",
+  "token": 1,
+  "tx_hash": "0x05e6671b42efc760cb1a70fad1742c70d83003aaaaa801b55af23c01e9f3e327",
+  "consent": "K22",
+  "block_number": 12413225,
+  "gas_used": 1283238
+ },
+ {
+  "op": "mint",
+  "token": 2,
+  "tx_hash": "0x004ab2a24ea325115c60c77658626f1b680aa866760aad0e678226cb5ca5a06f",
+  "consent": "K23",
+  "block_number": 12413231,
+  "gas_used": 1187361
+ },
+ {
+  "op": "mint",
+  "token": 3,
+  "tx_hash": "0xfd9c36b4b09facb05305458096cfa2a1ee662ed96e34a124f5c0088c3dccda4f",
+  "consent": "K35",
+  "block_number": 12413306,
+  "gas_used": 1089417
+ },
+ {
+  "op": "mint",
+  "token": 4,
+  "tx_hash": "0x6de342cb4ca3f21cbb72329dee90cbb9e193918d8ba6972e4da9a564edfd3f2a",
+  "consent": "KEXP",
+  "block_number": 12413325,
+  "gas_used": 1189380
+ },
+ {
+  "op": "mint",
+  "token": 5,
+  "tx_hash": "0x549596d401cbc55eeb93dcde58f75d84983f03028b73e5b76981f3eee46aed7a",
+  "consent": "KPRE",
+  "block_number": 12413334,
+  "gas_used": 1089382
+ },
+ {
+  "op": "mint",
+  "token": 6,
+  "tx_hash": "0x93022b7973f9d23eb05f2b6bce4cb83fc5f638e582f6163ff9023da2c1b768c2",
+  "consent": "KGR",
+  "block_number": 12413363,
+  "gas_used": 1091437
+ },
+ {
+  "op": "revoke",
+  "token": 6,
+  "tx_hash": "0x8e3d36460477164df3399f77d7c00ee1614f9747fb062535af437d76890b971b",
+  "consent": "KGR",
+  "block_number": 12413371,
+  "gas_used": 2314701
+ },
+ {
+  "op": "mint",
+  "token": 7,
+  "tx_hash": "0xc2676a06ed59ead3d3cb2139f670f7b15e9966068963e6dfd90d835c14e51660",
+  "consent": "KTRG",
+  "block_number": 12413378,
+  "gas_used": 1091413
+ },
+ {
+  "op": "mint",
+  "token": 8,
+  "tx_hash": "0xa9daf29737c648faa08df172e568d8b6929d871114c55271e0eb376b2687b7a5",
+  "consent": "KTR",
+  "block_number": 12413387,
+  "gas_used": 1191376
+ },
+ {
+  "op": "revoke",
+  "token": 1,
+  "tx_hash": "0xcd89482a54258fb8b65fa69e2ce2356120e783832d9844c8e55455e6dc272dce",
+  "consent": "K22",
+  "block_number": 12413398,
+  "gas_used": 1041605
+ },
+ {
+  "op": "mint",
+  "token": 9,
+  "tx_hash": "0xd3a88f70f0b15aa8235ab6c324faeec32ee292ee579aa51d014f83de6708ee71",
+  "consent": "L",
+  "block_number": 12415600,
+  "gas_used": 991451
+ },
+ {
+  "op": "mint",
+  "token": 10,
+  "tx_hash": "0xec7915e4c7e28229c82d10d6ecbcc064a2c1da44edfd60c7fadbbd79b488daa8",
+  "consent": "KTR2",
+  "block_number": 12419900,
+  "gas_used": 993494
+ },
+ {
+  "op": "revoke",
+  "token": 8,
+  "tx_hash": "0xb48ca0f289271a3824a695d5f69d91b2c3f18355630ffd031965ad54d783eba7",
+  "consent": "KTR",
+  "block_number": 12419901,
+  "gas_used": 943627
+ },
+ {
+  "op": "mint",
+  "token": 11,
+  "tx_hash": "0x82845f4016163e3f80c81d9220fb592ed3348dcab1e1bbf7f70e2381ffd475d3",
+  "consent": "L2",
+  "block_number": 12419931,
+  "gas_used": 993470
+ },
+ {
+  "op": "revoke",
+  "token": 9,
+  "tx_hash": "0xe5ce96fd62577bbceb4a70bd88539b20ef5c03aac7442e5bd82e0389003a8c2a",
+  "consent": "L",
+  "block_number": 12419932,
+  "gas_used": 1139513
+ },
+ {
+  "op": "revoke",
+  "token": 11,
+  "tx_hash": "0xfd557f7957d084b9ee782812113dcfc648096a0453da79c33e35a07c0abde4eb",
+  "consent": "L2",
+  "block_number": 12426709,
+  "gas_used": 943593
+ }
+]

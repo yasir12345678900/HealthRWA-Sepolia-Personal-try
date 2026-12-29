@@ -1,0 +1,53 @@
+HALAH decision circuit, setup record
+circuit: halah_decision, tree depth 16, constraints 8760, public inputs 7, power 14
+phase one: given file powersOfTau28_hez_final_14.ptau
+phase two: given file halah_decision_final.zkey
+sha256:
+ff4ae9e1056f0524fb43e389adbae1143f5f39494b2204bef1737840b3d070b5  halah_decision.r1cs
+978ab12dc7929324b1e9c1a388a07577e43045d9bd99eac2816aa5cdebf1f110  halah_decision.zkey
+ffd042ff1824734d51b52c112c72352c8afdf932f63865bb043d883514a96a9f  halah_decision_verification_key.json
+489be9e5ac65d524f7b1685baac8a183c6e77924fdb73d2b8105e335f277895d  powersOfTau28_hez_final_14.ptau
+zkey verify (circuit hash and the hash of every phase-two contribution):
+[INFO]  snarkJS: Reading r1cs
+[INFO]  snarkJS: Reading tauG1
+[INFO]  snarkJS: Reading tauG2
+[INFO]  snarkJS: Reading alphatauG1
+[INFO]  snarkJS: Reading betatauG1
+[INFO]  snarkJS: Circuit hash: 
+		dd4e9cde e9a068ae 1cf8cda1 b82209e2
+		a61305de 7502ed13 8e17ea5b 54ae65f7
+		56873e31 367e1cd3 d345cddd 0bbdf726
+		f9210525 9113d5e7 a3a324fb 8b9f55b6
+[INFO]  snarkJS: Circuit Hash: 
+		dd4e9cde e9a068ae 1cf8cda1 b82209e2
+		a61305de 7502ed13 8e17ea5b 54ae65f7
+		56873e31 367e1cd3 d345cddd 0bbdf726
+		f9210525 9113d5e7 a3a324fb 8b9f55b6
+[INFO]  snarkJS: -------------------------
+[INFO]  snarkJS: contribution #3 Final Beacon phase2:
+		a02bcbc2 714c15b7 a23d6ec1 8955f42b
+		998c67e1 d8e44a26 bc12b9f3 57ad77fb
+		369d6adc 566c6fa4 b908ef37 141a6dfb
+		b6290297 7a1c631b 7390799f d67226a2
+[INFO]  snarkJS: Beacon generator: f7860c2d470537866bbbc2770d08747ae6fff0c4b13fae25c698d951bda66f12
+[INFO]  snarkJS: Beacon iterations Exp: 10
+[INFO]  snarkJS: -------------------------
+[INFO]  snarkJS: contribution #2 Contributor 2:
+		3b0aa676 7bd3f9a8 6d11cf0d 88789400
+		b6162c73 a7dbad3d 702f5805 1b67fd76
+		b40124b0 19c35ede e77364a9 21e926ca
+		fb796de5 9073cfb2 8b5b3fc3 e2e2c2f7
+[INFO]  snarkJS: -------------------------
+[INFO]  snarkJS: contribution #1 Contributor 1:
+		e121d635 a0af7ef8 dfb54946 c8922e1a
+		dface55d ad983677 4abf2e2e 2d2acb30
+		d899cd4d 6207ca87 d1692ac6 6b1e89b7
+		67be935e a4f33e26 fbebe037 2d1fa658
+[INFO]  snarkJS: -------------------------
+[INFO]  snarkJS: ZKey Ok!
+key of the ceremony (zk/verify_ceremony.js check-key):
+PASS PHASE-ONE: blake2b of powersOfTau28_hez_final_14.ptau is that of powersOfTau28_hez_final_14.ptau
+PASS CONTRIBUTIONS: 2 contribution(s) besides the beacon, at least 2 needed
+PASS BEACON: the last contribution is the beacon f7860c2d470537866bbbc2770d08747ae6fff0c4b13fae25c698d951bda66f12 at 2^10 iterations
+PASS DELTA: delta of the key is not gamma
+CEREMONY KEY ACCEPTED

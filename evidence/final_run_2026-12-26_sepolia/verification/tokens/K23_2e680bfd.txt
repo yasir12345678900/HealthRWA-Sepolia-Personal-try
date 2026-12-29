@@ -1,0 +1,11 @@
+Token of K23 (consent 2e680bfd-7416-44bd-9255-4cbf66294619), checked right after its mint, 2026-12-26T01:11:26, chain 11155111
+  [OK] Consent 2e680bfd-7416-44bd-9255-4cbf66294619: mint 0x004ab2a24ea325115c60c77658626f1b680aa866760aad0e678226cb5ca5a06f block 12413231 (ledger 12413231) SUCCESS
+Consent 2e680bfd-7416-44bd-9255-4cbf66294619 -> token #2 (mint in block 12413231), checked at its mint
+  [OK] commitment on chain 0x2f1b7d8568e7b1402213585b7f1f0d749b1a9a97f818659debefd465eea0d1e7 == commitment of the ConsentIssued event
+  [OK] commitment recomputed from the opening held in E (canonical specification and blinding value of the consent record) == commitment on the token
+  [OK] the local record still holds the values that were committed
+  [OK] the local record names token #2 and its per-consent address 0x3f139882d4b49025f6b4b80afA35935CAf20edaB
+  [OK] approvals over the commitment on the token: 2 of N=2 recorded approvals verify (did:key:zQ3shdBiT2mKUc1ciWwbtC9eeY2Vt7PMZRgZ4rV34xgYoX4zv, did:key:zQ3shrwuBgdhzfpUZUQ7sZ6xY4xMBKA3aVwEA4Ww47Wk7zVpj) -> THRESHOLD-MET
+  [OK] revocation state: chain revoked=False checkValid=True | local revoked=False
+7 checks, 0 failed
+RESULT: ALL CHECKS PASSED

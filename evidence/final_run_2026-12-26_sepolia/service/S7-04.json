@@ -1,0 +1,16 @@
+{
+ "called": "build_statement, prove_decision (with and without the statement check)",
+ "on": "a copy of the record of K22, the requester claiming the role guardian",
+ "request": {
+  "role": "guardian",
+  "scope": [
+   "Observation"
+  ]
+ },
+ "proof_made": false,
+ "failed_predicates": [
+  "ROLE"
+ ],
+ "circuit_refused": true,
+ "circuit_answer": "PROVE_FAILED Error: Assert Failed. Error in template HalahDecision_158 line: 121"
+}

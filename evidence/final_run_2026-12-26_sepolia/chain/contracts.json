@@ -1,0 +1,36 @@
+[
+ {
+  "contract": "ConsentSBTv4",
+  "address": "0x68804fF98F83679891aFC81155BA12616BCE3691",
+  "owner": "0xD2f6d7A4b0B242E8517bBcC746587e9b03552DCF",
+  "hasher": "0xbdA21d50efDB34c2836989c9296c58B5Db53E49c",
+  "consent_count": 11,
+  "deploy_block": "12412954",
+  "chain_id": 11155111,
+  "code_bytes": 8927,
+  "explorer": "https://sepolia.etherscan.io/address/0x68804fF98F83679891aFC81155BA12616BCE3691"
+ },
+ {
+  "contract": "PoseidonT3",
+  "address": "0xbdA21d50efDB34c2836989c9296c58B5Db53E49c",
+  "chain_id": 11155111,
+  "code_bytes": 9743,
+  "explorer": "https://sepolia.etherscan.io/address/0xbdA21d50efDB34c2836989c9296c58B5Db53E49c"
+ },
+ {
+  "contract": "Groth16Verifier (HalahDecisionVerifier)",
+  "address": "0xc3ff523127e8c860fAb2e4b715A24B4A9D79227B",
+  "chain_id": 11155111,
+  "code_bytes": 1922,
+  "explorer": "https://sepolia.etherscan.io/address/0xc3ff523127e8c860fAb2e4b715A24B4A9D79227B"
+ },
+ {
+  "contract": "ConsentDecisionVerifier",
+  "address": "0x4C56a67c441aa40881f220C3c4d055c46A807F0B",
+  "proof_verifier": "0xc3ff523127e8c860fAb2e4b715A24B4A9D79227B",
+  "consent_token": "0x68804fF98F83679891aFC81155BA12616BCE3691",
+  "chain_id": 11155111,
+  "code_bytes": 1943,
+  "explorer": "https://sepolia.etherscan.io/address/0x4C56a67c441aa40881f220C3c4d055c46A807F0B"
+ }
+]

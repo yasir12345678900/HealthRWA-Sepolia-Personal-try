@@ -1,0 +1,11 @@
+Token of KTRG (consent 111df434-4cb0-4874-b380-7a7e5c7ea627), checked right after its mint, 2026-12-26T01:43:14, chain 11155111
+  [OK] Consent 111df434-4cb0-4874-b380-7a7e5c7ea627: mint 0xc2676a06ed59ead3d3cb2139f670f7b15e9966068963e6dfd90d835c14e51660 block 12413378 (ledger 12413378) SUCCESS
+Consent 111df434-4cb0-4874-b380-7a7e5c7ea627 -> token #7 (mint in block 12413378), checked at its mint
+  [OK] commitment on chain 0x2fb0a89d4d1284c13ee695f03ed3ad18ccd01d1ea48e85b1134af60a53678ad6 == commitment of the ConsentIssued event
+  [OK] commitment recomputed from the opening held in E (canonical specification and blinding value of the consent record) == commitment on the token
+  [OK] the local record still holds the values that were committed
+  [OK] the local record names token #7 and its per-consent address 0x2dA1A5ff5AdB4649F5237fe63D2C78eE75B8b0b9
+  [OK] approvals over the commitment on the token: 2 of N=2 recorded approvals verify (did:key:zQ3shdBiT2mKUc1ciWwbtC9eeY2Vt7PMZRgZ4rV34xgYoX4zv, did:key:zQ3shrwuBgdhzfpUZUQ7sZ6xY4xMBKA3aVwEA4Ww47Wk7zVpj) -> THRESHOLD-MET
+  [OK] revocation state: chain revoked=False checkValid=True | local revoked=False
+7 checks, 0 failed
+RESULT: ALL CHECKS PASSED

@@ -1,0 +1,8 @@
+{
+ "read": "the modules of which the vault of the run holds a sealed copy for K23",
+ "consent": "2e680bfd-7416-44bd-9255-4cbf66294619",
+ "modules_sealed": [
+  "Medication",
+  "Observation"
+ ]
+}

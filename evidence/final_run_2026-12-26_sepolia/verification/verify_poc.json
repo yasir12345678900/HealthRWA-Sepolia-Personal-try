@@ -1,0 +1,894 @@
+{
+ "mode": "closing",
+ "rpc": "https://ethereum-sepolia-rpc.publicnode.com",
+ "consent_contract": "0x68804fF98F83679891aFC81155BA12616BCE3691",
+ "chain_id": 11155111,
+ "head_block": 12426748,
+ "signature_chain_id": 11155111,
+ "time_zone": "UTC, UTC+0000",
+ "consent_count": 11,
+ "verifier_contract": "0x4C56a67c441aa40881f220C3c4d055c46A807F0B",
+ "ledger": {
+  "events": 201,
+  "with_tx_hash": 16
+ },
+ "receipts": [
+  {
+   "action": "ONCHAIN_MINT",
+   "consent_id": "69431aa7-8219-4863-a874-fdbbd0b54611",
+   "tx_hash": "0x05e6671b42efc760cb1a70fad1742c70d83003aaaaa801b55af23c01e9f3e327",
+   "ledger_block": 12413225,
+   "found": true,
+   "block": 12413225,
+   "status": 1,
+   "ok": true
+  },
+  {
+   "action": "ONCHAIN_MINT",
+   "consent_id": "2e680bfd-7416-44bd-9255-4cbf66294619",
+   "tx_hash": "0x004ab2a24ea325115c60c77658626f1b680aa866760aad0e678226cb5ca5a06f",
+   "ledger_block": 12413231,
+   "found": true,
+   "block": 12413231,
+   "status": 1,
+   "ok": true
+  },
+  {
+   "action": "ONCHAIN_MINT",
+   "consent_id": "ef188dde-cea0-49c1-a10a-a3dc4ed68eeb",
+   "tx_hash": "0xfd9c36b4b09facb05305458096cfa2a1ee662ed96e34a124f5c0088c3dccda4f",
+   "ledger_block": 12413306,
+   "found": true,
+   "block": 12413306,
+   "status": 1,
+   "ok": true
+  },
+  {
+   "action": "ONCHAIN_MINT",
+   "consent_id": "671ff918-8fbc-4725-9ad5-eb7bea4b37ef",
+   "tx_hash": "0x6de342cb4ca3f21cbb72329dee90cbb9e193918d8ba6972e4da9a564edfd3f2a",
+   "ledger_block": 12413325,
+   "found": true,
+   "block": 12413325,
+   "status": 1,
+   "ok": true
+  },
+  {
+   "action": "ONCHAIN_MINT",
+   "consent_id": "70c93158-423c-4ffa-878e-72b0d34951e3",
+   "tx_hash": "0x549596d401cbc55eeb93dcde58f75d84983f03028b73e5b76981f3eee46aed7a",
+   "ledger_block": 12413334,
+   "found": true,
+   "block": 12413334,
+   "status": 1,
+   "ok": true
+  },
+  {
+   "action": "ONCHAIN_MINT",
+   "consent_id": "e5781273-c582-45e2-8e8d-781918de3976",
+   "tx_hash": "0x93022b7973f9d23eb05f2b6bce4cb83fc5f638e582f6163ff9023da2c1b768c2",
+   "ledger_block": 12413363,
+   "found": true,
+   "block": 12413363,
+   "status": 1,
+   "ok": true
+  },
+  {
+   "action": "ONCHAIN_REVOKE",
+   "consent_id": "e5781273-c582-45e2-8e8d-781918de3976",
+   "tx_hash": "0x8e3d36460477164df3399f77d7c00ee1614f9747fb062535af437d76890b971b",
+   "ledger_block": 12413371,
+   "found": true,
+   "block": 12413371,
+   "status": 1,
+   "ok": true
+  },
+  {
+   "action": "ONCHAIN_MINT",
+   "consent_id": "111df434-4cb0-4874-b380-7a7e5c7ea627",
+   "tx_hash": "0xc2676a06ed59ead3d3cb2139f670f7b15e9966068963e6dfd90d835c14e51660",
+   "ledger_block": 12413378,
+   "found": true,
+   "block": 12413378,
+   "status": 1,
+   "ok": true
+  },
+  {
+   "action": "ONCHAIN_MINT",
+   "consent_id": "a54abf68-521c-49ee-897a-a3e8480bbbe0",
+   "tx_hash": "0xa9daf29737c648faa08df172e568d8b6929d871114c55271e0eb376b2687b7a5",
+   "ledger_block": 12413387,
+   "found": true,
+   "block": 12413387,
+   "status": 1,
+   "ok": true
+  },
+  {
+   "action": "ONCHAIN_REVOKE",
+   "consent_id": "69431aa7-8219-4863-a874-fdbbd0b54611",
+   "tx_hash": "0xcd89482a54258fb8b65fa69e2ce2356120e783832d9844c8e55455e6dc272dce",
+   "ledger_block": 12413398,
+   "found": true,
+   "block": 12413398,
+   "status": 1,
+   "ok": true
+  },
+  {
+   "action": "ONCHAIN_MINT",
+   "consent_id": "9ac7ea12-e002-4543-9362-8d71c8fe84e2",
+   "tx_hash": "0xd3a88f70f0b15aa8235ab6c324faeec32ee292ee579aa51d014f83de6708ee71",
+   "ledger_block": 12415600,
+   "found": true,
+   "block": 12415600,
+   "status": 1,
+   "ok": true
+  },
+  {
+   "action": "ONCHAIN_MINT",
+   "consent_id": "6bc3c443-f33b-493f-b2e4-04d650100042",
+   "tx_hash": "0xec7915e4c7e28229c82d10d6ecbcc064a2c1da44edfd60c7fadbbd79b488daa8",
+   "ledger_block": 12419900,
+   "found": true,
+   "block": 12419900,
+   "status": 1,
+   "ok": true
+  },
+  {
+   "action": "ONCHAIN_REVOKE",
+   "consent_id": "a54abf68-521c-49ee-897a-a3e8480bbbe0",
+   "tx_hash": "0xb48ca0f289271a3824a695d5f69d91b2c3f18355630ffd031965ad54d783eba7",
+   "ledger_block": 12419901,
+   "found": true,
+   "block": 12419901,
+   "status": 1,
+   "ok": true
+  },
+  {
+   "action": "ONCHAIN_MINT",
+   "consent_id": "c88ed8fa-92bc-430d-89ff-7ecb622ae47e",
+   "tx_hash": "0x82845f4016163e3f80c81d9220fb592ed3348dcab1e1bbf7f70e2381ffd475d3",
+   "ledger_block": 12419931,
+   "found": true,
+   "block": 12419931,
+   "status": 1,
+   "ok": true
+  },
+  {
+   "action": "ONCHAIN_REVOKE",
+   "consent_id": "9ac7ea12-e002-4543-9362-8d71c8fe84e2",
+   "tx_hash": "0xe5ce96fd62577bbceb4a70bd88539b20ef5c03aac7442e5bd82e0389003a8c2a",
+   "ledger_block": 12419932,
+   "found": true,
+   "block": 12419932,
+   "status": 1,
+   "ok": true
+  },
+  {
+   "action": "ONCHAIN_REVOKE",
+   "consent_id": "c88ed8fa-92bc-430d-89ff-7ecb622ae47e",
+   "tx_hash": "0xfd557f7957d084b9ee782812113dcfc648096a0453da79c33e35a07c0abde4eb",
+   "ledger_block": 12426709,
+   "found": true,
+   "block": 12426709,
+   "status": 1,
+   "ok": true
+  }
+ ],
+ "tokens": [
+  {
+   "consent_id": "69431aa7-8219-4863-a874-fdbbd0b54611",
+   "token": 1,
+   "commitment_on_chain": "0x1f31db5bb693669ba8bb04ec928e644b6a9404a2daffbf3f0f1c392742f1e3dc",
+   "event_commitment_matches": true,
+   "opening_held": false,
+   "recomputed": null,
+   "record_holds_committed_values": null,
+   "record_names_token": null,
+   "not_recomputed_because": "the opening was deleted with the revocation (Algorithm 6.4); only the check right after the mint (verify_token) recomputes it",
+   "approvals": {
+    "result": "REJECTED",
+    "reason": "APPROVAL-NOT-VERIFIED",
+    "threshold": 2,
+    "recorded": [
+     "did:key:zQ3shdBiT2mKUc1ciWwbtC9eeY2Vt7PMZRgZ4rV34xgYoX4zv",
+     "did:key:zQ3shrwuBgdhzfpUZUQ7sZ6xY4xMBKA3aVwEA4Ww47Wk7zVpj"
+    ],
+    "counted": [],
+    "not_counted": [
+     "did:key:zQ3shdBiT2mKUc1ciWwbtC9eeY2Vt7PMZRgZ4rV34xgYoX4zv",
+     "did:key:zQ3shrwuBgdhzfpUZUQ7sZ6xY4xMBKA3aVwEA4Ww47Wk7zVpj"
+    ],
+    "bound_to_commitment": false,
+    "checked": false,
+    "ok": null
+   },
+   "revocation": {
+    "chain_revoked": true,
+    "check_valid": false,
+    "local_revoked": true,
+    "ok": true
+   },
+   "ok": null,
+   "status": "NOT RECOMPUTED",
+   "mint_tx": "0x05e6671b42efc760cb1a70fad1742c70d83003aaaaa801b55af23c01e9f3e327",
+   "mint_block": 12413225
+  },
+  {
+   "consent_id": "2e680bfd-7416-44bd-9255-4cbf66294619",
+   "token": 2,
+   "commitment_on_chain": "0x2f1b7d8568e7b1402213585b7f1f0d749b1a9a97f818659debefd465eea0d1e7",
+   "event_commitment_matches": true,
+   "opening_held": true,
+   "recomputed": true,
+   "record_holds_committed_values": true,
+   "record_names_token": true,
+   "not_recomputed_because": null,
+   "approvals": {
+    "result": "THRESHOLD-MET",
+    "reason": null,
+    "threshold": 2,
+    "recorded": [
+     "did:key:zQ3shdBiT2mKUc1ciWwbtC9eeY2Vt7PMZRgZ4rV34xgYoX4zv",
+     "did:key:zQ3shrwuBgdhzfpUZUQ7sZ6xY4xMBKA3aVwEA4Ww47Wk7zVpj",
+     "did:key:zQ3shsscKNaGzpTYQhQJaQ7KRFfP6pFdKpLfUAMPEBZkdc73t"
+    ],
+    "counted": [
+     "did:key:zQ3shdBiT2mKUc1ciWwbtC9eeY2Vt7PMZRgZ4rV34xgYoX4zv",
+     "did:key:zQ3shrwuBgdhzfpUZUQ7sZ6xY4xMBKA3aVwEA4Ww47Wk7zVpj",
+     "did:key:zQ3shsscKNaGzpTYQhQJaQ7KRFfP6pFdKpLfUAMPEBZkdc73t"
+    ],
+    "not_counted": [],
+    "bound_to_commitment": true,
+    "checked": true,
+    "ok": true
+   },
+   "revocation": {
+    "chain_revoked": false,
+    "check_valid": true,
+    "local_revoked": false,
+    "ok": true
+   },
+   "ok": true,
+   "status": "PASSED",
+   "mint_tx": "0x004ab2a24ea325115c60c77658626f1b680aa866760aad0e678226cb5ca5a06f",
+   "mint_block": 12413231
+  },
+  {
+   "consent_id": "ef188dde-cea0-49c1-a10a-a3dc4ed68eeb",
+   "token": 3,
+   "commitment_on_chain": "0x1570bb3c0bd5f8a310913b3fb7ad35c99242bc047a86a0324ffba402397b9957",
+   "event_commitment_matches": true,
+   "opening_held": true,
+   "recomputed": true,
+   "record_holds_committed_values": true,
+   "record_names_token": true,
+   "not_recomputed_because": null,
+   "approvals": {
+    "result": "THRESHOLD-MET",
+    "reason": null,
+    "threshold": 3,
+    "recorded": [
+     "did:key:zQ3shdBiT2mKUc1ciWwbtC9eeY2Vt7PMZRgZ4rV34xgYoX4zv",
+     "did:key:zQ3shjfmUK52b2owANSKYApRbLDMUYwBEnbYq27uC7p9vrR6M",
+     "did:key:zQ3shrwuBgdhzfpUZUQ7sZ6xY4xMBKA3aVwEA4Ww47Wk7zVpj"
+    ],
+    "counted": [
+     "did:key:zQ3shdBiT2mKUc1ciWwbtC9eeY2Vt7PMZRgZ4rV34xgYoX4zv",
+     "did:key:zQ3shjfmUK52b2owANSKYApRbLDMUYwBEnbYq27uC7p9vrR6M",
+     "did:key:zQ3shrwuBgdhzfpUZUQ7sZ6xY4xMBKA3aVwEA4Ww47Wk7zVpj"
+    ],
+    "not_counted": [],
+    "bound_to_commitment": true,
+    "checked": true,
+    "ok": true
+   },
+   "revocation": {
+    "chain_revoked": false,
+    "check_valid": true,
+    "local_revoked": false,
+    "ok": true
+   },
+   "ok": true,
+   "status": "PASSED",
+   "mint_tx": "0xfd9c36b4b09facb05305458096cfa2a1ee662ed96e34a124f5c0088c3dccda4f",
+   "mint_block": 12413306
+  },
+  {
+   "consent_id": "671ff918-8fbc-4725-9ad5-eb7bea4b37ef",
+   "token": 4,
+   "commitment_on_chain": "0x1842ce0c6c42e1f381e401b31b917f0dc4b239755636580e8c4e4d4b3b27848e",
+   "event_commitment_matches": true,
+   "opening_held": true,
+   "recomputed": true,
+   "record_holds_committed_values": true,
+   "record_names_token": true,
+   "not_recomputed_because": null,
+   "approvals": {
+    "result": "THRESHOLD-MET",
+    "reason": null,
+    "threshold": 2,
+    "recorded": [
+     "did:key:zQ3shdBiT2mKUc1ciWwbtC9eeY2Vt7PMZRgZ4rV34xgYoX4zv",
+     "did:key:zQ3shrwuBgdhzfpUZUQ7sZ6xY4xMBKA3aVwEA4Ww47Wk7zVpj"
+    ],
+    "counted": [
+     "did:key:zQ3shdBiT2mKUc1ciWwbtC9eeY2Vt7PMZRgZ4rV34xgYoX4zv",
+     "did:key:zQ3shrwuBgdhzfpUZUQ7sZ6xY4xMBKA3aVwEA4Ww47Wk7zVpj"
+    ],
+    "not_counted": [],
+    "bound_to_commitment": true,
+    "checked": true,
+    "ok": true
+   },
+   "revocation": {
+    "chain_revoked": false,
+    "check_valid": true,
+    "local_revoked": false,
+    "ok": true
+   },
+   "ok": true,
+   "status": "PASSED",
+   "mint_tx": "0x6de342cb4ca3f21cbb72329dee90cbb9e193918d8ba6972e4da9a564edfd3f2a",
+   "mint_block": 12413325
+  },
+  {
+   "consent_id": "70c93158-423c-4ffa-878e-72b0d34951e3",
+   "token": 5,
+   "commitment_on_chain": "0x2edde2b2289ef553f129dfd3bb0770a49689fa2b5b6b2e460e6bec9a04ed16f3",
+   "event_commitment_matches": true,
+   "opening_held": true,
+   "recomputed": true,
+   "record_holds_committed_values": true,
+   "record_names_token": true,
+   "not_recomputed_because": null,
+   "approvals": {
+    "result": "THRESHOLD-MET",
+    "reason": null,
+    "threshold": 2,
+    "recorded": [
+     "did:key:zQ3shdBiT2mKUc1ciWwbtC9eeY2Vt7PMZRgZ4rV34xgYoX4zv",
+     "did:key:zQ3shrwuBgdhzfpUZUQ7sZ6xY4xMBKA3aVwEA4Ww47Wk7zVpj"
+    ],
+    "counted": [
+     "did:key:zQ3shdBiT2mKUc1ciWwbtC9eeY2Vt7PMZRgZ4rV34xgYoX4zv",
+     "did:key:zQ3shrwuBgdhzfpUZUQ7sZ6xY4xMBKA3aVwEA4Ww47Wk7zVpj"
+    ],
+    "not_counted": [],
+    "bound_to_commitment": true,
+    "checked": true,
+    "ok": true
+   },
+   "revocation": {
+    "chain_revoked": false,
+    "check_valid": true,
+    "local_revoked": false,
+    "ok": true
+   },
+   "ok": true,
+   "status": "PASSED",
+   "mint_tx": "0x549596d401cbc55eeb93dcde58f75d84983f03028b73e5b76981f3eee46aed7a",
+   "mint_block": 12413334
+  },
+  {
+   "consent_id": "e5781273-c582-45e2-8e8d-781918de3976",
+   "token": 6,
+   "commitment_on_chain": "0x23049c2731d514e842f5d1728941d89488096b4619305a4a476a554f356345bc",
+   "event_commitment_matches": true,
+   "opening_held": false,
+   "recomputed": null,
+   "record_holds_committed_values": null,
+   "record_names_token": null,
+   "not_recomputed_because": "the opening was deleted with the revocation (Algorithm 6.4); only the check right after the mint (verify_token) recomputes it",
+   "approvals": {
+    "result": "REJECTED",
+    "reason": "APPROVAL-NOT-VERIFIED",
+    "threshold": 2,
+    "recorded": [
+     "did:key:zQ3shdBiT2mKUc1ciWwbtC9eeY2Vt7PMZRgZ4rV34xgYoX4zv",
+     "did:key:zQ3shrwuBgdhzfpUZUQ7sZ6xY4xMBKA3aVwEA4Ww47Wk7zVpj"
+    ],
+    "counted": [],
+    "not_counted": [
+     "did:key:zQ3shdBiT2mKUc1ciWwbtC9eeY2Vt7PMZRgZ4rV34xgYoX4zv",
+     "did:key:zQ3shrwuBgdhzfpUZUQ7sZ6xY4xMBKA3aVwEA4Ww47Wk7zVpj"
+    ],
+    "bound_to_commitment": false,
+    "checked": false,
+    "ok": null
+   },
+   "revocation": {
+    "chain_revoked": true,
+    "check_valid": false,
+    "local_revoked": true,
+    "ok": true
+   },
+   "ok": null,
+   "status": "NOT RECOMPUTED",
+   "mint_tx": "0x93022b7973f9d23eb05f2b6bce4cb83fc5f638e582f6163ff9023da2c1b768c2",
+   "mint_block": 12413363
+  },
+  {
+   "consent_id": "111df434-4cb0-4874-b380-7a7e5c7ea627",
+   "token": 7,
+   "commitment_on_chain": "0x2fb0a89d4d1284c13ee695f03ed3ad18ccd01d1ea48e85b1134af60a53678ad6",
+   "event_commitment_matches": true,
+   "opening_held": true,
+   "recomputed": true,
+   "record_holds_committed_values": true,
+   "record_names_token": true,
+   "not_recomputed_because": null,
+   "approvals": {
+    "result": "THRESHOLD-MET",
+    "reason": null,
+    "threshold": 2,
+    "recorded": [
+     "did:key:zQ3shdBiT2mKUc1ciWwbtC9eeY2Vt7PMZRgZ4rV34xgYoX4zv",
+     "did:key:zQ3shrwuBgdhzfpUZUQ7sZ6xY4xMBKA3aVwEA4Ww47Wk7zVpj"
+    ],
+    "counted": [
+     "did:key:zQ3shdBiT2mKUc1ciWwbtC9eeY2Vt7PMZRgZ4rV34xgYoX4zv",
+     "did:key:zQ3shrwuBgdhzfpUZUQ7sZ6xY4xMBKA3aVwEA4Ww47Wk7zVpj"
+    ],
+    "not_counted": [],
+    "bound_to_commitment": true,
+    "checked": true,
+    "ok": true
+   },
+   "revocation": {
+    "chain_revoked": false,
+    "check_valid": true,
+    "local_revoked": false,
+    "ok": true
+   },
+   "ok": true,
+   "status": "PASSED",
+   "mint_tx": "0xc2676a06ed59ead3d3cb2139f670f7b15e9966068963e6dfd90d835c14e51660",
+   "mint_block": 12413378
+  },
+  {
+   "consent_id": "a54abf68-521c-49ee-897a-a3e8480bbbe0",
+   "token": 8,
+   "commitment_on_chain": "0x166a830595c1b7e7a0586639db71fc566b7d22c6460ba82b9babb802c368a2a9",
+   "event_commitment_matches": true,
+   "opening_held": true,
+   "recomputed": true,
+   "record_holds_committed_values": true,
+   "record_names_token": true,
+   "not_recomputed_because": null,
+   "approvals": {
+    "result": "THRESHOLD-MET",
+    "reason": null,
+    "threshold": 2,
+    "recorded": [
+     "did:key:zQ3shdBiT2mKUc1ciWwbtC9eeY2Vt7PMZRgZ4rV34xgYoX4zv",
+     "did:key:zQ3shrwuBgdhzfpUZUQ7sZ6xY4xMBKA3aVwEA4Ww47Wk7zVpj"
+    ],
+    "counted": [
+     "did:key:zQ3shdBiT2mKUc1ciWwbtC9eeY2Vt7PMZRgZ4rV34xgYoX4zv",
+     "did:key:zQ3shrwuBgdhzfpUZUQ7sZ6xY4xMBKA3aVwEA4Ww47Wk7zVpj"
+    ],
+    "not_counted": [],
+    "bound_to_commitment": true,
+    "checked": true,
+    "ok": true
+   },
+   "revocation": {
+    "chain_revoked": true,
+    "check_valid": false,
+    "local_revoked": true,
+    "ok": true
+   },
+   "ok": true,
+   "status": "PASSED",
+   "mint_tx": "0xa9daf29737c648faa08df172e568d8b6929d871114c55271e0eb376b2687b7a5",
+   "mint_block": 12413387
+  },
+  {
+   "consent_id": "9ac7ea12-e002-4543-9362-8d71c8fe84e2",
+   "token": 9,
+   "commitment_on_chain": "0x0e2efc4f22db496ad263564bac434438bf995da3e2404afc8d081118691d481d",
+   "event_commitment_matches": true,
+   "opening_held": false,
+   "recomputed": null,
+   "record_holds_committed_values": null,
+   "record_names_token": null,
+   "not_recomputed_because": "the opening was deleted with the revocation (Algorithm 6.4); only the check right after the mint (verify_token) recomputes it",
+   "approvals": {
+    "result": "REJECTED",
+    "reason": "APPROVAL-NOT-VERIFIED",
+    "threshold": 2,
+    "recorded": [
+     "did:key:zQ3shsscKNaGzpTYQhQJaQ7KRFfP6pFdKpLfUAMPEBZkdc73t",
+     "did:key:zQ3shuPtYQpGvdxeMkmjGvWaRw9wyvm2pp6xiHPLtqQdQ4G5e"
+    ],
+    "counted": [],
+    "not_counted": [
+     "did:key:zQ3shsscKNaGzpTYQhQJaQ7KRFfP6pFdKpLfUAMPEBZkdc73t",
+     "did:key:zQ3shuPtYQpGvdxeMkmjGvWaRw9wyvm2pp6xiHPLtqQdQ4G5e"
+    ],
+    "bound_to_commitment": false,
+    "checked": false,
+    "ok": null
+   },
+   "revocation": {
+    "chain_revoked": true,
+    "check_valid": false,
+    "local_revoked": true,
+    "ok": true
+   },
+   "ok": null,
+   "status": "NOT RECOMPUTED",
+   "mint_tx": "0xd3a88f70f0b15aa8235ab6c324faeec32ee292ee579aa51d014f83de6708ee71",
+   "mint_block": 12415600
+  },
+  {
+   "consent_id": "6bc3c443-f33b-493f-b2e4-04d650100042",
+   "token": 10,
+   "commitment_on_chain": "0x2616c41808f6848736f75bad156dac7e2b22ad75427221a2a547e582ce1cad79",
+   "event_commitment_matches": true,
+   "opening_held": true,
+   "recomputed": true,
+   "record_holds_committed_values": true,
+   "record_names_token": true,
+   "not_recomputed_because": null,
+   "approvals": {
+    "result": "THRESHOLD-MET",
+    "reason": null,
+    "threshold": 1,
+    "recorded": [
+     "did:patient:cba958fc-9355-f095-bf77-d56a20511339"
+    ],
+    "counted": [
+     "did:patient:cba958fc-9355-f095-bf77-d56a20511339"
+    ],
+    "not_counted": [],
+    "bound_to_commitment": true,
+    "checked": true,
+    "ok": true
+   },
+   "revocation": {
+    "chain_revoked": false,
+    "check_valid": true,
+    "local_revoked": false,
+    "ok": true
+   },
+   "ok": true,
+   "status": "PASSED",
+   "mint_tx": "0xec7915e4c7e28229c82d10d6ecbcc064a2c1da44edfd60c7fadbbd79b488daa8",
+   "mint_block": 12419900
+  },
+  {
+   "consent_id": "c88ed8fa-92bc-430d-89ff-7ecb622ae47e",
+   "token": 11,
+   "commitment_on_chain": "0x1e59b06ec638fb4cec1fbfef9d586eaaa67c05d043869f3d23aafc03ec331a4b",
+   "event_commitment_matches": true,
+   "opening_held": false,
+   "recomputed": null,
+   "record_holds_committed_values": null,
+   "record_names_token": null,
+   "not_recomputed_because": "the opening was deleted with the revocation (Algorithm 6.4); only the check right after the mint (verify_token) recomputes it",
+   "approvals": {
+    "result": "REJECTED",
+    "reason": "APPROVAL-NOT-VERIFIED",
+    "threshold": 1,
+    "recorded": [
+     "did:patient:fe621c76-a591-b7be-5668-b77f00240d82"
+    ],
+    "counted": [],
+    "not_counted": [
+     "did:patient:fe621c76-a591-b7be-5668-b77f00240d82"
+    ],
+    "bound_to_commitment": false,
+    "checked": false,
+    "ok": null
+   },
+   "revocation": {
+    "chain_revoked": true,
+    "check_valid": false,
+    "local_revoked": true,
+    "ok": true
+   },
+   "ok": null,
+   "status": "NOT RECOMPUTED",
+   "mint_tx": "0x82845f4016163e3f80c81d9220fb592ed3348dcab1e1bbf7f70e2381ffd475d3",
+   "mint_block": 12419931
+  }
+ ],
+ "not_recomputed": [
+  {
+   "consent_id": "69431aa7-8219-4863-a874-fdbbd0b54611",
+   "token": 1,
+   "why": "the opening was deleted with the revocation (Algorithm 6.4); only the check right after the mint (verify_token) recomputes it"
+  },
+  {
+   "consent_id": "e5781273-c582-45e2-8e8d-781918de3976",
+   "token": 6,
+   "why": "the opening was deleted with the revocation (Algorithm 6.4); only the check right after the mint (verify_token) recomputes it"
+  },
+  {
+   "consent_id": "9ac7ea12-e002-4543-9362-8d71c8fe84e2",
+   "token": 9,
+   "why": "the opening was deleted with the revocation (Algorithm 6.4); only the check right after the mint (verify_token) recomputes it"
+  },
+  {
+   "consent_id": "c88ed8fa-92bc-430d-89ff-7ecb622ae47e",
+   "token": 11,
+   "why": "the opening was deleted with the revocation (Algorithm 6.4); only the check right after the mint (verify_token) recomputes it"
+  }
+ ],
+ "revocations": [
+  {
+   "tx_hash": "0x8e3d36460477164df3399f77d7c00ee1614f9747fb062535af437d76890b971b",
+   "consent_id": "e5781273-c582-45e2-8e8d-781918de3976",
+   "tokens_named": [
+    6
+   ],
+   "token_of_consent": 6,
+   "ok": true
+  },
+  {
+   "tx_hash": "0xcd89482a54258fb8b65fa69e2ce2356120e783832d9844c8e55455e6dc272dce",
+   "consent_id": "69431aa7-8219-4863-a874-fdbbd0b54611",
+   "tokens_named": [
+    1
+   ],
+   "token_of_consent": 1,
+   "ok": true
+  },
+  {
+   "tx_hash": "0xb48ca0f289271a3824a695d5f69d91b2c3f18355630ffd031965ad54d783eba7",
+   "consent_id": "a54abf68-521c-49ee-897a-a3e8480bbbe0",
+   "tokens_named": [
+    8
+   ],
+   "token_of_consent": 8,
+   "ok": true
+  },
+  {
+   "tx_hash": "0xe5ce96fd62577bbceb4a70bd88539b20ef5c03aac7442e5bd82e0389003a8c2a",
+   "consent_id": "9ac7ea12-e002-4543-9362-8d71c8fe84e2",
+   "tokens_named": [
+    9
+   ],
+   "token_of_consent": 9,
+   "ok": true
+  },
+  {
+   "tx_hash": "0xfd557f7957d084b9ee782812113dcfc648096a0453da79c33e35a07c0abde4eb",
+   "consent_id": "c88ed8fa-92bc-430d-89ff-7ecb622ae47e",
+   "tokens_named": [
+    11
+   ],
+   "token_of_consent": 11,
+   "ok": true
+  }
+ ],
+ "accesses": [
+  {
+   "event_id": "53511f17-1ad3-48eb-805d-9fd3bd447e1c",
+   "requester": "did:key:zQ3shVirGxqBdF1ugZj8wb9V29FobF7J6oR2WUinE77aY5hbk",
+   "consent_id": "671ff918-8fbc-4725-9ad5-eb7bea4b37ef",
+   "scope": [
+    "Observation"
+   ],
+   "tx_hash": "0xf4d09e128d65a5b8e1a071d5caec3e088016d4878f5eeafb7d87a61d0d8a2b12",
+   "verification_found": true,
+   "receipt_ok": true,
+   "public_inputs": {
+    "tag": 3667302128121270885252033604443491274250606760879705394452122968115786368222,
+    "t": 1798248684,
+    "role": 1,
+    "purpose": 1,
+    "context": 16725,
+    "consentRoot": 12698577169651272164711880002183933723595340083889626961427188946589620299467,
+    "revocationRoot": 19217088683336594659449020493828377907203207941212636669271704950158751593251,
+    "result": true
+   },
+   "event_ok": true,
+   "tag_opens": true,
+   "signature_verified": true,
+   "signer": "0xA0841EFfA91E97be77fdc1D59d2322458a412d95",
+   "reverified": true,
+   "ok": true
+  },
+  {
+   "event_id": "6a184519-ffd1-4519-a1d2-3928c6d41b56",
+   "requester": "did:key:zQ3shVirGxqBdF1ugZj8wb9V29FobF7J6oR2WUinE77aY5hbk",
+   "consent_id": "69431aa7-8219-4863-a874-fdbbd0b54611",
+   "scope": [
+    "Observation"
+   ],
+   "tx_hash": "0xd9c1fa38858e097d728571cf2c9bee783877343661cc1a9462b6d9eb3c06e26a",
+   "verification_found": true,
+   "receipt_ok": true,
+   "public_inputs": {
+    "tag": 1220288652536764614960783380502672464516758161471483118579142865452537478092,
+    "t": 1798248852,
+    "role": 1,
+    "purpose": 1,
+    "context": 16725,
+    "consentRoot": 12153124047302230140379687218577105676907099084970450428638750625161582722122,
+    "revocationRoot": 19217088683336594659449020493828377907203207941212636669271704950158751593251,
+    "result": true
+   },
+   "event_ok": true,
+   "tag_opens": true,
+   "signature_verified": true,
+   "signer": "0xA0841EFfA91E97be77fdc1D59d2322458a412d95",
+   "reverified": true,
+   "ok": true
+  },
+  {
+   "event_id": "15be893f-ab22-4e24-87f8-b8f8629692b9",
+   "requester": "did:key:zQ3shVirGxqBdF1ugZj8wb9V29FobF7J6oR2WUinE77aY5hbk",
+   "consent_id": "69431aa7-8219-4863-a874-fdbbd0b54611",
+   "scope": [
+    "Medication"
+   ],
+   "tx_hash": "0x3af00b69933baeb9ee075489782720f787ab3f10dc096d55abaebc64bcc3aa6c",
+   "verification_found": true,
+   "receipt_ok": true,
+   "public_inputs": {
+    "tag": 11277763671327741551273395678737947336135427760128958804937452823051440573630,
+    "t": 1798248888,
+    "role": 1,
+    "purpose": 1,
+    "context": 16725,
+    "consentRoot": 12153124047302230140379687218577105676907099084970450428638750625161582722122,
+    "revocationRoot": 19217088683336594659449020493828377907203207941212636669271704950158751593251,
+    "result": true
+   },
+   "event_ok": true,
+   "tag_opens": true,
+   "signature_verified": true,
+   "signer": "0xA0841EFfA91E97be77fdc1D59d2322458a412d95",
+   "reverified": true,
+   "ok": true
+  },
+  {
+   "event_id": "1633e886-dd4c-4871-9681-6fa0f631f7f0",
+   "requester": "did:key:zQ3shpdJ1V33yp3hTUvCRi25aE5yHjoMj4bWmPBtcY1CMTFkB",
+   "consent_id": "e5781273-c582-45e2-8e8d-781918de3976",
+   "scope": [
+    "Observation"
+   ],
+   "tx_hash": "0x8083c6e2125c8f170f99d0f3c93636311004e77975e67bf1144b66ce01ef575d",
+   "verification_found": true,
+   "receipt_ok": true,
+   "public_inputs": {
+    "tag": 19580635572667864967841397483986610049085936880399537408869816325806216319252,
+    "t": 1798249224,
+    "role": 1,
+    "purpose": 1,
+    "context": 16725,
+    "consentRoot": 21195537388916458125045706819584392696782007873382935769751914555995197281592,
+    "revocationRoot": 19217088683336594659449020493828377907203207941212636669271704950158751593251,
+    "result": true
+   },
+   "event_ok": true,
+   "tag_opens": true,
+   "signature_verified": true,
+   "signer": "0x49C053B90D2Cf5736Ea3Ea3F6f0C73E9CB034995",
+   "reverified": true,
+   "ok": true
+  },
+  {
+   "event_id": "2683f931-96ec-4ff6-874b-2fc134671459",
+   "requester": "did:key:zQ3shVirGxqBdF1ugZj8wb9V29FobF7J6oR2WUinE77aY5hbk",
+   "consent_id": "111df434-4cb0-4874-b380-7a7e5c7ea627",
+   "scope": [
+    "Observation"
+   ],
+   "tx_hash": "0x3609146449413cc44f91fb59f3e5e065d81a8e3e443ee68373810596994a489c",
+   "verification_found": true,
+   "receipt_ok": true,
+   "public_inputs": {
+    "tag": 21325602177914169361636486113677183154318947145244328118231540755013312433619,
+    "t": 1798249428,
+    "role": 1,
+    "purpose": 1,
+    "context": 16725,
+    "consentRoot": 6643501634162079929528029105452996827780594870357038588585204399344501536015,
+    "revocationRoot": 9565173132075562219410588258732701595370215201684555636244116472482835039903,
+    "result": true
+   },
+   "event_ok": true,
+   "tag_opens": true,
+   "signature_verified": true,
+   "signer": "0xA0841EFfA91E97be77fdc1D59d2322458a412d95",
+   "reverified": true,
+   "ok": true
+  },
+  {
+   "event_id": "02fd36a7-10b0-4e03-963e-1d4ae245247c",
+   "requester": "did:key:zQ3shVirGxqBdF1ugZj8wb9V29FobF7J6oR2WUinE77aY5hbk",
+   "consent_id": "a54abf68-521c-49ee-897a-a3e8480bbbe0",
+   "scope": [
+    "Observation"
+   ],
+   "tx_hash": "0xa34746716c3b62f8d9d29dd98642e0c3379894ac2e52a6418c9517775f1f6254",
+   "verification_found": true,
+   "receipt_ok": true,
+   "public_inputs": {
+    "tag": 9517863845870495855093109110356454911556957238021094753850036121668310648478,
+    "t": 1798249512,
+    "role": 1,
+    "purpose": 1,
+    "context": 16725,
+    "consentRoot": 4087082967677926091148343000674876136181661641743759971229589946245176770716,
+    "revocationRoot": 9565173132075562219410588258732701595370215201684555636244116472482835039903,
+    "result": true
+   },
+   "event_ok": true,
+   "tag_opens": true,
+   "signature_verified": true,
+   "signer": "0xA0841EFfA91E97be77fdc1D59d2322458a412d95",
+   "reverified": true,
+   "ok": true
+  },
+  {
+   "event_id": "8c238c9c-ccfe-4eb9-8b8c-786635056fbb",
+   "requester": "did:key:zQ3shRnFHyGZtReuGcxEpAujJ17ns8HQhhgfJAAFznGvd5Gn2",
+   "consent_id": "9ac7ea12-e002-4543-9362-8d71c8fe84e2",
+   "scope": [
+    "Observation",
+    "Medication"
+   ],
+   "tx_hash": "0x3a34ebe631f801d8ec7ce34eca7335a4caed076c3576b2ca6087d733b483e02e",
+   "verification_found": true,
+   "receipt_ok": true,
+   "public_inputs": {
+    "tag": 8659230137087406032748880775303528834982860723861673561548254383504450673349,
+    "t": 1798278540,
+    "role": 1,
+    "purpose": 1,
+    "context": 16725,
+    "consentRoot": 7157818771749413675592977349756914840539480614478403584385900998206978686121,
+    "revocationRoot": 5091759161805411312004920478023566152504892993565270197956064021370559481034,
+    "result": true
+   },
+   "event_ok": true,
+   "tag_opens": true,
+   "signature_verified": true,
+   "signer": "0xE61662FDbF5910Ca557551E39FB4E1B7b6c70B70",
+   "reverified": true,
+   "ok": true
+  },
+  {
+   "event_id": "d01cd597-e39f-45c7-a712-b45e221e36d7",
+   "requester": "did:key:zQ3shRnFHyGZtReuGcxEpAujJ17ns8HQhhgfJAAFznGvd5Gn2",
+   "consent_id": "c88ed8fa-92bc-430d-89ff-7ecb622ae47e",
+   "scope": [
+    "Observation",
+    "Medication"
+   ],
+   "tx_hash": "0x34f367a4d6a0096c0ab8754537cc16c498e61fd8712d2702b1276a2330851dcc",
+   "verification_found": true,
+   "receipt_ok": true,
+   "public_inputs": {
+    "tag": 2054497401707380647259399555763733375818033295457522852634174463414350349388,
+    "t": 1798419480,
+    "role": 1,
+    "purpose": 1,
+    "context": 16725,
+    "consentRoot": 10494444727908902991621332652555797123696657735861242804353703134521977539606,
+    "revocationRoot": 281972221746213863124882326367243663935181672022680681112646972016917354638,
+    "result": true
+   },
+   "event_ok": true,
+   "tag_opens": true,
+   "signature_verified": true,
+   "signer": "0xE61662FDbF5910Ca557551E39FB4E1B7b6c70B70",
+   "reverified": true,
+   "ok": true
+  }
+ ],
+ "time_sources": {
+  "rows": 64,
+  "other": []
+ },
+ "checks": 113,
+ "failed": 0,
+ "passed": true,
+ "result": "ALL CHECKS PASSED"
+}

@@ -1,0 +1,11 @@
+Token of KGR (consent e5781273-c582-45e2-8e8d-781918de3976), checked right after its mint, 2026-12-26T01:40:15, chain 11155111
+  [OK] Consent e5781273-c582-45e2-8e8d-781918de3976: mint 0x93022b7973f9d23eb05f2b6bce4cb83fc5f638e582f6163ff9023da2c1b768c2 block 12413363 (ledger 12413363) SUCCESS
+Consent e5781273-c582-45e2-8e8d-781918de3976 -> token #6 (mint in block 12413363), checked at its mint
+  [OK] commitment on chain 0x23049c2731d514e842f5d1728941d89488096b4619305a4a476a554f356345bc == commitment of the ConsentIssued event
+  [OK] commitment recomputed from the opening held in E (canonical specification and blinding value of the consent record) == commitment on the token
+  [OK] the local record still holds the values that were committed
+  [OK] the local record names token #6 and its per-consent address 0xce906953c1913c3f5dA8AD18664Ed1FD83fD1046
+  [OK] approvals over the commitment on the token: 2 of N=2 recorded approvals verify (did:key:zQ3shdBiT2mKUc1ciWwbtC9eeY2Vt7PMZRgZ4rV34xgYoX4zv, did:key:zQ3shrwuBgdhzfpUZUQ7sZ6xY4xMBKA3aVwEA4Ww47Wk7zVpj) -> THRESHOLD-MET
+  [OK] revocation state: chain revoked=False checkValid=True | local revoked=False
+7 checks, 0 failed
+RESULT: ALL CHECKS PASSED

@@ -1,0 +1,155 @@
+{
+ "called": "the request prepared as prepare_request prepares it, its typed data signed by the test wallet of did:hospital:003, submit_request",
+ "on": "a copy of the record of L (9ac7ea12-e002-4543-9362-8d71c8fe84e2)",
+ "requester": "did:key:zQ3shRnFHyGZtReuGcxEpAujJ17ns8HQhhgfJAAFznGvd5Gn2",
+ "signed_by": "0x4Ffa6A9eADFBB1dAD0D0cAafeA4f580a749A3C42",
+ "outcome": "DENIED",
+ "deny_code": "IDENTITY-INVALID",
+ "deny_codes": [
+  "IDENTITY-INVALID"
+ ],
+ "failed_checks": [
+  "VI"
+ ],
+ "state": "ACTIVE",
+ "modules_released": [],
+ "context": "AU",
+ "rows_in_the_ledger_of_the_tool": [
+  {
+   "timestamp": "2026-12-26T10:01:24.235352",
+   "actor_did": "System",
+   "actor_role": "ConsentEngine",
+   "action": "STATE_CHECK",
+   "patient_did": "did:patient:fe621c76-a591-b7be-5668-b77f00240d82",
+   "consent_id": "9ac7ea12-e002-4543-9362-8d71c8fe84e2",
+   "scope": [
+    "Observation",
+    "Medication",
+    "Condition",
+    "Procedure"
+   ],
+   "purpose": "Treatment",
+   "result": "ACTIVE",
+   "metadata": {
+    "VI": false,
+    "VA": true,
+    "VP": true,
+    "VT": true,
+    "VL": true,
+    "ALLOW": false,
+    "VU": true,
+    "VS": true,
+    "VX": true,
+    "DENY": [
+     "IDENTITY-INVALID"
+    ],
+    "REASONS": {
+     "IDENTITY-INVALID": "the signature does not recover to the key of the requester identifier"
+    },
+    "failed_checks": [
+     "VI"
+    ],
+    "lifecycle": {
+     "consent_id": "9ac7ea12-e002-4543-9362-8d71c8fe84e2",
+     "time": "2026-12-26T10:01:12",
+     "operation": "ACCESS",
+     "target": null,
+     "recorded_state": "ACTIVE",
+     "state": "ACTIVE",
+     "window": [
+      "2026-12-26T01:47:24",
+      "2027-01-25T01:47:24"
+     ],
+     "revoked": false,
+     "VALID": true,
+     "result": "VALID",
+     "deny_code": null,
+     "reason": null
+    },
+    "requester_did": "did:key:zQ3shRnFHyGZtReuGcxEpAujJ17ns8HQhhgfJAAFznGvd5Gn2",
+    "request_purpose": "Treatment",
+    "request_scope": [
+     "Observation"
+    ],
+    "context": "AU",
+    "time": {
+     "source": "block-timestamp",
+     "unix": 1798279272,
+     "block_number": 12415691,
+     "clock_skew_seconds": -10.800161
+    },
+    "requester_identity": {
+     "result": "VALID",
+     "reason": "OK",
+     "credential_id": "urn:halah:vc:doctor:did:key:zQ3shRnFHyGZtReuGcxEpAujJ17ns8HQhhgfJAAFznGvd5Gn2",
+     "issuer": "did:halah:issuer:demo-health-authority"
+    }
+   },
+   "tx_hash": null,
+   "block_number": null,
+   "ledger": "of the tool"
+  },
+  {
+   "timestamp": "2026-12-26T10:01:24.246186",
+   "actor_did": "did:key:zQ3shRnFHyGZtReuGcxEpAujJ17ns8HQhhgfJAAFznGvd5Gn2",
+   "actor_role": "Doctor",
+   "action": "DATA_ACCESS",
+   "patient_did": "did:patient:fe621c76-a591-b7be-5668-b77f00240d82",
+   "consent_id": "9ac7ea12-e002-4543-9362-8d71c8fe84e2",
+   "scope": [
+    "Observation"
+   ],
+   "purpose": "Treatment",
+   "result": "DENIED",
+   "metadata": {
+    "consent_state": "ACTIVE",
+    "decision_matrix": {
+     "VI": false,
+     "VA": true,
+     "VP": true,
+     "VT": true,
+     "VL": true,
+     "ALLOW": false,
+     "VU": true,
+     "VS": true,
+     "VX": true,
+     "DENY": [
+      "IDENTITY-INVALID"
+     ],
+     "REASONS": {
+      "IDENTITY-INVALID": "the signature does not recover to the key of the requester identifier"
+     }
+    },
+    "deny_code": "IDENTITY-INVALID",
+    "deny_codes": [
+     "IDENTITY-INVALID"
+    ],
+    "deny_reasons": {
+     "IDENTITY-INVALID": "the signature does not recover to the key of the requester identifier"
+    },
+    "reason": null,
+    "context": "AU",
+    "consent_purpose": "Treatment",
+    "decision_time": "2026-12-26T10:01:12",
+    "time_source": "block-timestamp",
+    "zk_proof_verified": null,
+    "proof_mode": null,
+    "proof_reference": null,
+    "modules_released": [],
+    "key_references": {},
+    "failed_checks": [
+     "VI"
+    ],
+    "request_signature": {
+     "signature": "0xa33fc9b3cef9b2c3d8e4177c5906b7249bb60bea5a7813e183c562604d4be95436a1c29a1147d0d740a69b1b82f3e413552e40cf72e95c386e83d45ddb7241f21c",
+     "signer": "0x4Ffa6A9eADFBB1dAD0D0cAafeA4f580a749A3C42",
+     "verified": false,
+     "reason": "the signature does not recover to the key of the requester identifier"
+    }
+   },
+   "tx_hash": null,
+   "block_number": null,
+   "ledger": "of the tool"
+  }
+ ]
+}

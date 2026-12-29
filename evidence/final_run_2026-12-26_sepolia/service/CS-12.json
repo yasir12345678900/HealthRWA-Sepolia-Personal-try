@@ -1,0 +1,47 @@
+{
+ "called": "prove_decision with the record of L2 kept from before the revocation",
+ "new_proof": {
+  "request": {
+   "scope": [
+    "Observation"
+   ]
+  },
+  "proof_made": false,
+  "failed_predicates": [
+   "NOT_REVOKED"
+  ],
+  "circuit_refused": true,
+  "circuit_answer": "PROVE_FAILED Error: Assert Failed. Error in template HalahDecision_158 line: 101"
+ },
+ "proof_built_before_the_revocation": {
+  "scenario": "CS-09",
+  "transaction": "the proof built before Layan's revocation, sent at once after it",
+  "function": "verifyDecision",
+  "from": "0x1669776d64D7f43c1579BA00b37b9f1Db96809cb",
+  "to": "0x4C56a67c441aa40881f220C3c4d055c46A807F0B",
+  "call_refused": true,
+  "reason": "revocation root is not current",
+  "sent": true,
+  "tx_hash": "0xfa7e4a75cb89f0803d0c601e71c964b15479a82aa78f99d0afb05850a449b9d5",
+  "status": 0,
+  "block_number": 12426710,
+  "gas_used": 45976,
+  "gas_limit": 600000,
+  "sent_at": "2026-12-28T01:06:22.690824",
+  "confirmed_at": "2026-12-28T01:06:25.946621",
+  "reason_at_block": "revocation root is not current",
+  "public_signals": {
+   "t": "1798419960",
+   "role": "1",
+   "purpose": "1",
+   "context": "16725",
+   "tag": "3584200410231536051731376055239297587677114197620883244408667376990984797825",
+   "consentRoot": "10494444727908902991621332652555797123696657735861242804353703134521977539606",
+   "revocationRoot": "281972221746213863124882326367243663935181672022680681112646972016917354638"
+  },
+  "nonce": 8,
+  "explorer_link": "https://sepolia.etherscan.io/tx/0xfa7e4a75cb89f0803d0c601e71c964b15479a82aa78f99d0afb05850a449b9d5"
+ },
+ "replayed": "0x4fb9a850da32719c036c08370030af3bf39a6f8b80785d0d0060039c02d9f4c6",
+ "tampered": "0x11cc778c6a6e8c7b7299b8819bf0588333783614c1c38cf671084cf376b65a6f"
+}

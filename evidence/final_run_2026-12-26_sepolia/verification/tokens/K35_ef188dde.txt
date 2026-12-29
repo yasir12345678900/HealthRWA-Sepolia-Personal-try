@@ -1,0 +1,11 @@
+Token of K35 (consent ef188dde-cea0-49c1-a10a-a3dc4ed68eeb), checked right after its mint, 2026-12-26T01:27:05, chain 11155111
+  [OK] Consent ef188dde-cea0-49c1-a10a-a3dc4ed68eeb: mint 0xfd9c36b4b09facb05305458096cfa2a1ee662ed96e34a124f5c0088c3dccda4f block 12413306 (ledger 12413306) SUCCESS
+Consent ef188dde-cea0-49c1-a10a-a3dc4ed68eeb -> token #3 (mint in block 12413306), checked at its mint
+  [OK] commitment on chain 0x1570bb3c0bd5f8a310913b3fb7ad35c99242bc047a86a0324ffba402397b9957 == commitment of the ConsentIssued event
+  [OK] commitment recomputed from the opening held in E (canonical specification and blinding value of the consent record) == commitment on the token
+  [OK] the local record still holds the values that were committed
+  [OK] the local record names token #3 and its per-consent address 0x88a00692E368371902A9dd9627112697d19A3B14
+  [OK] approvals over the commitment on the token: 3 of N=3 recorded approvals verify (did:key:zQ3shdBiT2mKUc1ciWwbtC9eeY2Vt7PMZRgZ4rV34xgYoX4zv, did:key:zQ3shjfmUK52b2owANSKYApRbLDMUYwBEnbYq27uC7p9vrR6M, did:key:zQ3shrwuBgdhzfpUZUQ7sZ6xY4xMBKA3aVwEA4Ww47Wk7zVpj) -> THRESHOLD-MET
+  [OK] revocation state: chain revoked=False checkValid=True | local revoked=False
+7 checks, 0 failed
+RESULT: ALL CHECKS PASSED

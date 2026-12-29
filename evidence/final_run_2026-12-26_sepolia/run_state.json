@@ -1,0 +1,4247 @@
+{
+ "started": "2026-12-26T01:06:58",
+ "stages": {
+  "1": {
+   "started": "2026-12-26T01:09:01",
+   "ended": "2026-12-26T10:01:24"
+  },
+  "2": {
+   "started": "2026-12-27T00:51:41",
+   "ended": "2026-12-27T00:59:43"
+  },
+  "3": {
+   "started": "2026-12-28T00:55:41",
+   "ended": "2026-12-28T01:14:37"
+  }
+ },
+ "consents": {
+  "K22": "69431aa7-8219-4863-a874-fdbbd0b54611",
+  "K23": "2e680bfd-7416-44bd-9255-4cbf66294619",
+  "K35": "ef188dde-cea0-49c1-a10a-a3dc4ed68eeb",
+  "KPEND": "ff31c2ae-b2d3-469d-992b-fce6137cc14e",
+  "KEXP": "671ff918-8fbc-4725-9ad5-eb7bea4b37ef",
+  "KPOST": "2dd3342d-c5bd-49fb-bf71-6005d1226824",
+  "KPRE": "70c93158-423c-4ffa-878e-72b0d34951e3",
+  "KGR": "e5781273-c582-45e2-8e8d-781918de3976",
+  "KTRG": "111df434-4cb0-4874-b380-7a7e5c7ea627",
+  "KTR": "a54abf68-521c-49ee-897a-a3e8480bbbe0",
+  "L": "9ac7ea12-e002-4543-9362-8d71c8fe84e2",
+  "KTR2": "6bc3c443-f33b-493f-b2e4-04d650100042",
+  "L2": "c88ed8fa-92bc-430d-89ff-7ecb622ae47e"
+ },
+ "done": [
+  "S5-01:creation and the first approval",
+  "S5-12:",
+  "S5-01:the mint and the token",
+  "S5-02:",
+  "S5-03:",
+  "S5-04:",
+  "S5-05:",
+  "S5-06:",
+  "S5-07:",
+  "S5-08:",
+  "S5-09:",
+  "S5-10:",
+  "S5-11:",
+  "S6-08:creation, issue and the request inside the window",
+  "S6-09:creation and one approval",
+  "S6-07:",
+  "S6-16:",
+  "S6-01:",
+  "S7-01:",
+  "S6-03:",
+  "S6-04:",
+  "S6-05:",
+  "S6-06:",
+  "S6-14:",
+  "S6-15:",
+  "S6-18:",
+  "S6-30:",
+  "S7-04:",
+  "S7-05:",
+  "S7-06:",
+  "S7-07:",
+  "S7-08:",
+  "S7-09:",
+  "S6-02:creation, issue and the granted request",
+  "S7-10:the kept proof",
+  "S6-02:the guardian's revocation",
+  "S7-10:the kept proof presented",
+  "S6-12:",
+  "S6-10:",
+  "S6-25:",
+  "S6-26:",
+  "S6-27:",
+  "S6-28:",
+  "S6-11:creation and the request the day before",
+  "S6-08:after the expiry",
+  "S6-09:after the expiry",
+  "S6-17:",
+  "S7-02:",
+  "S6-20:",
+  "S6-21:",
+  "S6-22:",
+  "S6-23:",
+  "S6-19:",
+  "S7-03:",
+  "S7-11:",
+  "S7-12:",
+  "S7-13:",
+  "CS-01:",
+  "CS-02:",
+  "CS-04:",
+  "CS-03:",
+  "CS-05:",
+  "CS-06:",
+  "S6-29:",
+  "S6-11:the request after midnight",
+  "S6-13:",
+  "CS-07:",
+  "CS-08:",
+  "CS-09:",
+  "CS-10:",
+  "CS-11:",
+  "CS-12:",
+  "CS-13:",
+  "S6-24:"
+ ],
+ "results": {
+  "S5-01": {
+   "evidence": [
+    "screens/S5-01_01_patient_form.png",
+    "screens/S5-01_02_patient_created.png",
+    "screens/S5-01_03_guardian_A_1of2.png",
+    "screens/S5-01_04_guardian_B_2of2_token.png",
+    "verification/tokens/K22_69431aa7.txt",
+    "verification/tokens/K22_69431aa7.json",
+    "chain/mints.json",
+    "screens/S5-01_05_guardian_anchored.png",
+    "chain/calls.json"
+   ],
+   "consents": [
+    "69431aa7-8219-4863-a874-fdbbd0b54611"
+   ],
+   "transactions": [
+    "0x05e6671b42efc760cb1a70fad1742c70d83003aaaaa801b55af23c01e9f3e327"
+   ],
+   "blocks": [
+    12413225
+   ],
+   "observed": {
+    "checks": {
+     "pending with a commitment after creation": true,
+     "the commitment binds the patient's wallet address (decision SEC1)": true,
+     "no token at 1 of 2": true,
+     "the token of K22 passes the check at its mint (c recomputed from the opening held in E)": true,
+     "the mint of K22 has its submit and confirm times": true,
+     "the mint input holds the per-consent address and the commitment only": true,
+     "the stored commitment is the commitment of the record": true,
+     "checkValid is true": true
+    },
+    "outcome": "ISSUED",
+    "state": "ACTIVE",
+    "approvals": "2/2",
+    "onchain_mint": "SUCCESS"
+   },
+   "result": "PASS",
+   "differences": []
+  },
+  "S5-12": {
+   "evidence": [
+    "screens/S5-12_01_clinician_prepared_at_1of2.png",
+    "screens/S5-12_02_clinician_denied_token_pending.png"
+   ],
+   "consents": [
+    "69431aa7-8219-4863-a874-fdbbd0b54611"
+   ],
+   "observed": {
+    "outcome": "DENIED",
+    "deny_code": "TOKEN-PENDING",
+    "deny_codes": [
+     "TOKEN-PENDING"
+    ],
+    "failed_checks": [
+     "VL"
+    ],
+    "state": "PENDING_TOKEN",
+    "modules_released": [],
+    "in_the_interval": true,
+    "checks": {
+     "nothing is released": true,
+     "no proof is made": true
+    }
+   },
+   "result": "PASS",
+   "differences": []
+  },
+  "S5-02": {
+   "evidence": [
+    "screens/S5-02_01_patient_created.png",
+    "screens/S5-02_02_guardian_A_1of2.png",
+    "screens/S5-02_03_guardian_B_2of2_token.png",
+    "verification/tokens/K23_2e680bfd.txt",
+    "verification/tokens/K23_2e680bfd.json",
+    "chain/mints.json",
+    "screens/S5-02_04_guardian_huda_signing_request.png",
+    "screens/S5-02_05_guardian_huda_after_threshold.png"
+   ],
+   "consents": [
+    "2e680bfd-7416-44bd-9255-4cbf66294619"
+   ],
+   "transactions": [
+    "0x004ab2a24ea325115c60c77658626f1b680aa866760aad0e678226cb5ca5a06f"
+   ],
+   "blocks": [
+    12413231
+   ],
+   "notes": [
+    "the screenshot S5-02_05_guardian_huda_after_threshold_metamask.png of the MetaMask request was not saved by hand"
+   ],
+   "observed": {
+    "checks": {
+     "the token of K23 passes the check at its mint (c recomputed from the opening held in E)": true,
+     "the mint of K23 has its submit and confirm times": true,
+     "one mint on chain": true,
+     "three approvals recorded": true,
+     "Mrs Huda's approval is recorded over c of K23": true
+    },
+    "outcome": "ISSUED",
+    "state": "ACTIVE",
+    "approvals": "3/2",
+    "onchain_mint": "SUCCESS",
+    "mint_rows": 1
+   },
+   "result": "PASS",
+   "differences": []
+  },
+  "S5-03": {
+   "evidence": [
+    "screens/S5-03_01_patient_created.png",
+    "screens/S5-03_02_guardian_B_2of3_pending.png",
+    "screens/S5-03_03_guardian_C_3of3_token.png",
+    "verification/tokens/K35_ef188dde.txt",
+    "verification/tokens/K35_ef188dde.json",
+    "chain/mints.json",
+    "screens/S5-03_04_guardian_anchored.png"
+   ],
+   "consents": [
+    "ef188dde-cea0-49c1-a10a-a3dc4ed68eeb"
+   ],
+   "transactions": [
+    "0xfd9c36b4b09facb05305458096cfa2a1ee662ed96e34a124f5c0088c3dccda4f"
+   ],
+   "blocks": [
+    12413306
+   ],
+   "observed": {
+    "checks": {
+     "the token of K35 passes the check at its mint (c recomputed from the opening held in E)": true,
+     "the mint of K35 has its submit and confirm times": true,
+     "no token at 2 of 3": true
+    },
+    "outcome": "ISSUED",
+    "state": "ACTIVE",
+    "approvals": "3/3",
+    "onchain_mint": "SUCCESS"
+   },
+   "result": "PASS",
+   "differences": []
+  },
+  "S5-04": {
+   "evidence": [
+    "screens/S5-04_01_patient_created.png",
+    "screens/S5-04_02_guardian_A_1of2.png",
+    "screens/S5-04_03_clinician_before_request.png",
+    "screens/S5-04_04_clinician_denied.png"
+   ],
+   "consents": [
+    "ff31c2ae-b2d3-469d-992b-fce6137cc14e"
+   ],
+   "observed": {
+    "outcome": "DENIED",
+    "deny_code": "APPROVAL-PENDING",
+    "failed_checks": [
+     "VA",
+     "VL"
+    ],
+    "state": "PENDING_SIGNATURE",
+    "modules_released": [],
+    "time_source": "block-timestamp"
+   },
+   "result": "PASS",
+   "differences": []
+  },
+  "S5-05": {
+   "evidence": [
+    "screens/S5-05_01_guardian_selector_offers_only_G.png",
+    "service/S5-05.json"
+   ],
+   "observed": {
+    "outcome": "REFUSED",
+    "approvals_counted": 1,
+    "threshold_met": false,
+    "failed_checks": [
+     "VA",
+     "VL"
+    ],
+    "deny_code": "APPROVAL-PENDING",
+    "checks": {
+     "the selector offers the guardians of the consent only": true
+    }
+   },
+   "result": "PASS",
+   "differences": []
+  },
+  "S5-06": {
+   "evidence": [
+    "service/S5-06.json"
+   ],
+   "observed": {
+    "outcome": "REFUSED",
+    "signature_verifies": false,
+    "failed_checks": [
+     "VA",
+     "VL"
+    ],
+    "deny_code": "APPROVAL-PENDING",
+    "checks": {
+     "the signature verifies for its own consent": true
+    }
+   },
+   "result": "PASS",
+   "differences": []
+  },
+  "S5-07": {
+   "evidence": [
+    "screens/S5-07_01_guardian_A_second_approval_refused.png",
+    "service/S5-07.json"
+   ],
+   "observed": {
+    "outcome": "REFUSED",
+    "approvals_counted": 1,
+    "sign_rows": 1,
+    "checks": {
+     "the record still holds one approval": true
+    }
+   },
+   "result": "PASS",
+   "differences": []
+  },
+  "S5-08": {
+   "evidence": [
+    "chain/refusals.json",
+    "chain/calls.json"
+   ],
+   "transactions": [
+    "0x2b213732f034776beb8ec12f984d7d19679cd7ab8f394f2664bc7870d5c1948e"
+   ],
+   "blocks": [
+    12413315
+   ],
+   "observed": {
+    "outcome": "REFUSED",
+    "reason_text": "Ownable: caller is not the owner",
+    "transaction_status": 0,
+    "transaction": "0x2b213732f034776beb8ec12f984d7d19679cd7ab8f394f2664bc7870d5c1948e",
+    "checks": {
+     "consentCount is unchanged": true,
+     "the mined transaction reverts for the reason of the call": true
+    }
+   },
+   "result": "PASS",
+   "differences": []
+  },
+  "S5-09": {
+   "evidence": [
+    "chain/refusals.json",
+    "chain/calls.json"
+   ],
+   "transactions": [
+    "0xc5e49beea30088f466c6204a4233cb2a249e2f7e8f23fd881b718da4441675dd"
+   ],
+   "blocks": [
+    12413316
+   ],
+   "observed": {
+    "outcome": "REFUSED",
+    "reason_text": "Ownable: caller is not the owner",
+    "transaction_status": 0,
+    "transaction": "0xc5e49beea30088f466c6204a4233cb2a249e2f7e8f23fd881b718da4441675dd",
+    "check_valid_after": true,
+    "checks": {
+     "the mined transaction reverts for the reason of the call": true
+    }
+   },
+   "result": "PASS",
+   "differences": []
+  },
+  "S5-10": {
+   "evidence": [
+    "chain/refusals.json",
+    "chain/calls.json"
+   ],
+   "transactions": [
+    "0x1a8d9489372daeee23770654e703a9a2543ff635310594ad4bb8949c62953382"
+   ],
+   "blocks": [
+    12413317
+   ],
+   "observed": {
+    "outcome": "REFUSED",
+    "reason_text": "ERC721: caller is not token owner or approved",
+    "holder_reason": "Soulbound Token",
+    "transaction_status": 0,
+    "transaction": "0x1a8d9489372daeee23770654e703a9a2543ff635310594ad4bb8949c62953382",
+    "checks": {
+     "the mined transaction reverts for the reason of the call": true,
+     "the holder is still the per-consent address": true
+    }
+   },
+   "result": "PASS",
+   "differences": []
+  },
+  "S5-11": {
+   "evidence": [
+    "screens/S5-11_01_patient_clinician_without_credential.png",
+    "screens/S5-11_02_guardian_D_revoked_credential_refused.png",
+    "screens/S5-11_03_clinician_wrong_role_denied.png",
+    "service/S5-11.json"
+   ],
+   "consents": [
+    "69431aa7-8219-4863-a874-fdbbd0b54611"
+   ],
+   "observed": {
+    "outcome": "REFUSED",
+    "approval_reason": "CREDENTIAL_REVOKED",
+    "request_failed_checks": [
+     "VI"
+    ],
+    "deny_code": "IDENTITY-INVALID",
+    "forged_valid": 0,
+    "checks": {
+     "creation is refused": true,
+     "the genuine credential is valid": true,
+     "the record of KPEND is unchanged": true,
+     "the refused approval records the status check": true
+    }
+   },
+   "result": "PASS",
+   "differences": []
+  },
+  "S6-08": {
+   "evidence": [
+    "screens/S6-08_01_patient_created_5min.png",
+    "verification/tokens/KEXP_671ff918.txt",
+    "verification/tokens/KEXP_671ff918.json",
+    "chain/mints.json",
+    "screens/S6-08_02_clinician_inside_window.png",
+    "screens/S6-08_03_clinician_expired_before_request.png",
+    "screens/S6-08_04_clinician_denied_expired.png"
+   ],
+   "consents": [
+    "671ff918-8fbc-4725-9ad5-eb7bea4b37ef"
+   ],
+   "transactions": [
+    "0x6de342cb4ca3f21cbb72329dee90cbb9e193918d8ba6972e4da9a564edfd3f2a",
+    "0xf4d09e128d65a5b8e1a071d5caec3e088016d4878f5eeafb7d87a61d0d8a2b12"
+   ],
+   "blocks": [
+    12413325,
+    12413328
+   ],
+   "observed": {
+    "checks": {
+     "the token of KEXP passes the check at its mint (c recomputed from the opening held in E)": true,
+     "the mint of KEXP has its submit and confirm times": true,
+     "the decision time is after the expiry": true,
+     "the time is the block timestamp": true
+    },
+    "inside_the_window": "GRANTED",
+    "outcome": "DENIED",
+    "deny_code": "EXPIRED",
+    "failed_checks": [
+     "VT",
+     "VL"
+    ],
+    "state": "EXPIRED",
+    "modules_released": [],
+    "time_source": "block-timestamp"
+   },
+   "result": "PASS",
+   "differences": []
+  },
+  "S6-09": {
+   "consents": [
+    "2dd3342d-c5bd-49fb-bf71-6005d1226824"
+   ],
+   "evidence": [
+    "screens/S6-09_01_guardian_A_1of2.png",
+    "screens/S6-09_02_clinician_denied_post_validity.png"
+   ],
+   "observed": {
+    "outcome": "DENIED",
+    "deny_code": "APPROVAL-PENDING",
+    "failed_checks": [
+     "VA",
+     "VT",
+     "VL"
+    ],
+    "state": "EXPIRED",
+    "modules_released": [],
+    "time_source": "block-timestamp"
+   },
+   "result": "PASS",
+   "differences": []
+  },
+  "S6-07": {
+   "evidence": [
+    "screens/S6-07_01_patient_created_future_start.png",
+    "verification/tokens/KPRE_70c93158.txt",
+    "verification/tokens/KPRE_70c93158.json",
+    "chain/mints.json",
+    "screens/S6-07_02_clinician_denied_pre_validity.png"
+   ],
+   "consents": [
+    "70c93158-423c-4ffa-878e-72b0d34951e3"
+   ],
+   "transactions": [
+    "0x549596d401cbc55eeb93dcde58f75d84983f03028b73e5b76981f3eee46aed7a"
+   ],
+   "blocks": [
+    12413334
+   ],
+   "observed": {
+    "checks": {
+     "the token of KPRE passes the check at its mint (c recomputed from the opening held in E)": true,
+     "the mint of KPRE has its submit and confirm times": true
+    },
+    "outcome": "DENIED",
+    "deny_code": "NOT-STARTED",
+    "failed_checks": [
+     "VT",
+     "VL"
+    ],
+    "state": "NOT_STARTED",
+    "modules_released": [],
+    "time_source": "block-timestamp"
+   },
+   "result": "PASS",
+   "differences": []
+  },
+  "S6-16": {
+   "evidence": [
+    "screens/S6-16_01_clinician_denied_pre_validity_again.png"
+   ],
+   "consents": [
+    "70c93158-423c-4ffa-878e-72b0d34951e3"
+   ],
+   "observed": {
+    "outcome": "DENIED",
+    "deny_code": "NOT-STARTED",
+    "failed_checks": [
+     "VT",
+     "VL"
+    ],
+    "state": "NOT_STARTED",
+    "modules_released": [],
+    "time_source": "block-timestamp"
+   },
+   "result": "PASS",
+   "differences": []
+  },
+  "S6-01": {
+   "evidence": [
+    "screens/S6-01_01_clinician_matrix_all_pass.png",
+    "screens/S6-01_02_clinician_granted_records.png"
+   ],
+   "consents": [
+    "69431aa7-8219-4863-a874-fdbbd0b54611"
+   ],
+   "transactions": [
+    "0xd9c1fa38858e097d728571cf2c9bee783877343661cc1a9462b6d9eb3c06e26a"
+   ],
+   "blocks": [
+    12413339
+   ],
+   "observed": {
+    "outcome": "GRANTED",
+    "deny_code": null,
+    "failed_checks": [],
+    "state": "ACTIVE",
+    "modules_released": [
+     "Observation"
+    ],
+    "time_source": "block-timestamp",
+    "proof_verified": true,
+    "checks": {
+     "the proof reference names a transaction": true
+    }
+   },
+   "result": "PASS",
+   "differences": []
+  },
+  "S7-01": {
+   "evidence": [
+    "screens/S7-01_01_clinician_granted_proof_on_chain.png",
+    "chain/calls.json",
+    "service/S7-01.json"
+   ],
+   "consents": [
+    "69431aa7-8219-4863-a874-fdbbd0b54611"
+   ],
+   "transactions": [
+    "0x3af00b69933baeb9ee075489782720f787ab3f10dc096d55abaebc64bcc3aa6c"
+   ],
+   "blocks": [
+    12413342
+   ],
+   "observed": {
+    "outcome": "GRANTED",
+    "deny_code": null,
+    "accepted": true,
+    "reverified": true,
+    "tag_opens_to_requester": true,
+    "tag_opens_to_other": false,
+    "checks": {
+     "the event carries the public inputs and the result only": true,
+     "the modules released are the requested ones": true
+    }
+   },
+   "result": "PASS",
+   "differences": []
+  },
+  "S6-03": {
+   "evidence": [
+    "screens/S6-03_01_clinician_denied_out_of_scope.png"
+   ],
+   "consents": [
+    "69431aa7-8219-4863-a874-fdbbd0b54611"
+   ],
+   "observed": {
+    "outcome": "DENIED",
+    "deny_code": "OUT-OF-SCOPE",
+    "failed_checks": [
+     "VP"
+    ],
+    "state": "ACTIVE",
+    "modules_released": [],
+    "time_source": "block-timestamp"
+   },
+   "result": "PASS",
+   "differences": []
+  },
+  "S6-04": {
+   "evidence": [
+    "screens/S6-04_01_clinician_denied_empty_scope.png"
+   ],
+   "consents": [
+    "69431aa7-8219-4863-a874-fdbbd0b54611"
+   ],
+   "observed": {
+    "outcome": "DENIED",
+    "deny_code": "OUT-OF-SCOPE",
+    "failed_checks": [
+     "VP"
+    ],
+    "state": "ACTIVE",
+    "modules_released": [],
+    "time_source": "block-timestamp",
+    "checks": {
+     "the row has the scope []": true
+    }
+   },
+   "result": "PASS",
+   "differences": []
+  },
+  "S6-05": {
+   "evidence": [
+    "screens/S6-05_01_clinician_denied_purpose.png"
+   ],
+   "consents": [
+    "69431aa7-8219-4863-a874-fdbbd0b54611"
+   ],
+   "observed": {
+    "outcome": "DENIED",
+    "deny_code": "PURPOSE-MISMATCH",
+    "failed_checks": [
+     "VP"
+    ],
+    "state": "ACTIVE",
+    "modules_released": [],
+    "time_source": "block-timestamp"
+   },
+   "result": "PASS",
+   "differences": []
+  },
+  "S6-06": {
+   "evidence": [
+    "screens/S6-06_01_clinician_denied_context.png"
+   ],
+   "consents": [
+    "ef188dde-cea0-49c1-a10a-a3dc4ed68eeb"
+   ],
+   "observed": {
+    "outcome": "DENIED",
+    "deny_code": "CONTEXT-MISMATCH",
+    "failed_checks": [
+     "VP"
+    ],
+    "state": "ACTIVE",
+    "modules_released": [],
+    "time_source": "block-timestamp",
+    "deny_codes": [
+     "CONTEXT-MISMATCH"
+    ],
+    "context": "US"
+   },
+   "result": "PASS",
+   "differences": []
+  },
+  "S6-14": {
+   "evidence": [
+    "screens/S6-14_01_clinician_denied_superset.png",
+    "service/S6-14.json"
+   ],
+   "consents": [
+    "2e680bfd-7416-44bd-9255-4cbf66294619"
+   ],
+   "observed": {
+    "outcome": "DENIED",
+    "deny_code": "OUT-OF-SCOPE",
+    "failed_checks": [
+     "VP"
+    ],
+    "state": "ACTIVE",
+    "modules_released": [],
+    "time_source": "block-timestamp",
+    "checks": {
+     "the vault holds no copy of Procedure": true,
+     "the requested scope is recorded": true
+    }
+   },
+   "result": "PASS",
+   "differences": []
+  },
+  "S6-15": {
+   "evidence": [
+    "screens/S6-15_01_clinician_denied_empty_scope.png",
+    "service/S6-15.json"
+   ],
+   "consents": [
+    "2e680bfd-7416-44bd-9255-4cbf66294619"
+   ],
+   "observed": {
+    "outcome": "DENIED",
+    "deny_code": "OUT-OF-SCOPE",
+    "failed_checks": [
+     "VP"
+    ],
+    "state": "ACTIVE",
+    "modules_released": [],
+    "time_source": "block-timestamp",
+    "forms_denied": 5
+   },
+   "result": "PASS",
+   "differences": []
+  },
+  "S6-18": {
+   "evidence": [
+    "screens/S6-18_01_clinician_denied_context.png"
+   ],
+   "consents": [
+    "ef188dde-cea0-49c1-a10a-a3dc4ed68eeb"
+   ],
+   "observed": {
+    "outcome": "DENIED",
+    "deny_code": "CONTEXT-MISMATCH",
+    "failed_checks": [
+     "VP"
+    ],
+    "state": "ACTIVE",
+    "modules_released": [],
+    "time_source": "block-timestamp",
+    "deny_codes": [
+     "CONTEXT-MISMATCH"
+    ],
+    "context": "US"
+   },
+   "result": "PASS",
+   "differences": []
+  },
+  "S6-30": {
+   "evidence": [
+    "service/S6-30.json"
+   ],
+   "observed": {
+    "outcome": "DENIED",
+    "deny_code": "CONTEXT-MISMATCH",
+    "deny_codes": [
+     "CONTEXT-MISMATCH"
+    ],
+    "failed_checks": [
+     "VP"
+    ],
+    "context": "US",
+    "modules_released": []
+   },
+   "result": "PASS",
+   "differences": []
+  },
+  "S7-04": {
+   "evidence": [
+    "service/S7-04.json"
+   ],
+   "observed": {
+    "outcome": "NO PROOF",
+    "failed_predicates": [
+     "ROLE"
+    ],
+    "circuit_refused": true
+   },
+   "result": "PASS",
+   "differences": []
+  },
+  "S7-05": {
+   "evidence": [
+    "service/S7-05.json"
+   ],
+   "observed": {
+    "outcome": "NO PROOF",
+    "failed_predicates": [
+     "PURPOSE"
+    ],
+    "circuit_refused": true
+   },
+   "result": "PASS",
+   "differences": []
+  },
+  "S7-06": {
+   "evidence": [
+    "service/S7-06.json"
+   ],
+   "observed": {
+    "outcome": "NO PROOF",
+    "failed_predicates": [
+     "REQUESTER"
+    ],
+    "circuit_refused": true
+   },
+   "result": "PASS",
+   "differences": []
+  },
+  "S7-07": {
+   "evidence": [
+    "chain/refusals.json",
+    "service/S7-07.json"
+   ],
+   "transactions": [
+    "0xb224bef6222a54fd139685adb0a90f00a3c1eb910cca1d68d568bb36c3e70873",
+    "0x2bda1095189a777e44a8195bf1d1b46e00c585635cc6c6096b094b8900a4775a"
+   ],
+   "blocks": [
+    12413356,
+    12413357
+   ],
+   "observed": {
+    "outcome": "REJECTED",
+    "reason_text": "proof is not valid",
+    "transactions_refused": 2,
+    "transactions": [
+     "0xb224bef6222a54fd139685adb0a90f00a3c1eb910cca1d68d568bb36c3e70873",
+     "0x2bda1095189a777e44a8195bf1d1b46e00c585635cc6c6096b094b8900a4775a"
+    ],
+    "checks": {
+     "both transactions give the same reason": true,
+     "the mined transactions revert for the reason of the call": true,
+     "the tag stays unseen": true
+    }
+   },
+   "result": "PASS",
+   "differences": []
+  },
+  "S7-08": {
+   "evidence": [
+    "chain/refusals.json"
+   ],
+   "transactions": [
+    "0x624557659072239efa81b46b9f345b1da38d6a770886ae216d5fb1a06ff837e6"
+   ],
+   "blocks": [
+    12413358
+   ],
+   "observed": {
+    "outcome": "REJECTED",
+    "reason_text": "tag already seen",
+    "transactions_refused": 1,
+    "transaction": "0x624557659072239efa81b46b9f345b1da38d6a770886ae216d5fb1a06ff837e6",
+    "checks": {
+     "the mined transaction reverts for the reason of the call": true
+    }
+   },
+   "result": "PASS",
+   "differences": []
+  },
+  "S7-09": {
+   "evidence": [
+    "chain/refusals.json",
+    "service/S7-09.json"
+   ],
+   "transactions": [
+    "0x58ef84573f76ae884d488c44b9189f7d29823b86a9eca49a16f3ed29314709d7"
+   ],
+   "blocks": [
+    12413360
+   ],
+   "observed": {
+    "outcome": "REJECTED",
+    "reason_text": "time is too old",
+    "transactions_refused": 1,
+    "transaction": "0x58ef84573f76ae884d488c44b9189f7d29823b86a9eca49a16f3ed29314709d7",
+    "checks": {
+     "the mined transaction reverts for the reason of the call": true
+    }
+   },
+   "result": "PASS",
+   "differences": []
+  },
+  "S6-02": {
+   "consents": [
+    "e5781273-c582-45e2-8e8d-781918de3976"
+   ],
+   "transactions": [
+    "0x93022b7973f9d23eb05f2b6bce4cb83fc5f638e582f6163ff9023da2c1b768c2",
+    "0x8083c6e2125c8f170f99d0f3c93636311004e77975e67bf1144b66ce01ef575d",
+    "0x8e3d36460477164df3399f77d7c00ee1614f9747fb062535af437d76890b971b"
+   ],
+   "blocks": [
+    12413363,
+    12413366,
+    12413371
+   ],
+   "evidence": [
+    "verification/tokens/KGR_e5781273.txt",
+    "verification/tokens/KGR_e5781273.json",
+    "chain/mints.json",
+    "screens/S6-02_01_guardian_anchored.png",
+    "screens/S6-02_02_clinician_granted.png",
+    "screens/S6-02_03_guardian_B_revoked_alone.png"
+   ],
+   "observed": {
+    "checks": {
+     "the token of KGR passes the check at its mint (c recomputed from the opening held in E)": true,
+     "the mint of KGR has its submit and confirm times": true,
+     "the request before the revocation is granted": true,
+     "the request is made by did:hospital:005": true,
+     "the basis is one guardian before majority": true,
+     "the recipient did:hospital:005 is notified": true,
+     "the copy is deleted and its keys are destroyed": true
+    },
+    "outcome": "REVOKED",
+    "revoker_role": "Guardian",
+    "complete": true,
+    "onchain_revoke": "SUCCESS"
+   },
+   "result": "PASS",
+   "differences": []
+  },
+  "S7-10": {
+   "evidence": [
+    "chain/refusals.json",
+    "service/S7-10.json"
+   ],
+   "transactions": [
+    "0x24a2b44879f521010ecbe3b36bed455f7aed65bd792d3be61ff97128ae350150"
+   ],
+   "blocks": [
+    12413372
+   ],
+   "observed": {
+    "checks": {
+     "a valid proof was built before the revocation": true,
+     "the root of the proof is not the root on chain": true,
+     "the mined transaction reverts for the reason of the call": true
+    },
+    "outcome": "REJECTED",
+    "reason_text": "revocation root is not current",
+    "transactions_refused": 1,
+    "transaction": "0x24a2b44879f521010ecbe3b36bed455f7aed65bd792d3be61ff97128ae350150"
+   },
+   "result": "PASS",
+   "differences": []
+  },
+  "S6-12": {
+   "evidence": [
+    "screens/S6-12_01_clinician_revoked_before_request.png",
+    "screens/S6-12_02_clinician_denied_revoked.png"
+   ],
+   "consents": [
+    "e5781273-c582-45e2-8e8d-781918de3976"
+   ],
+   "observed": {
+    "outcome": "DENIED",
+    "deny_code": "REVOKED",
+    "failed_checks": [
+     "VL"
+    ],
+    "state": "REVOKED",
+    "modules_released": [],
+    "time_source": "block-timestamp",
+    "checks": {
+     "VA passes and VL fails": true,
+     "nothing is released": true,
+     "the request is made by did:hospital:005": true
+    }
+   },
+   "result": "PASS",
+   "differences": []
+  },
+  "S6-10": {
+   "evidence": [
+    "screens/S6-10_01_patient_created_with_trigger.png",
+    "verification/tokens/KTRG_111df434.txt",
+    "verification/tokens/KTRG_111df434.json",
+    "chain/mints.json",
+    "screens/S6-10_02_clinician_denied_awaiting_trigger.png",
+    "screens/S6-10_03_clinician_attestation_recorded.png",
+    "screens/S6-10_04_clinician_granted_after_attestation.png"
+   ],
+   "consents": [
+    "111df434-4cb0-4874-b380-7a7e5c7ea627"
+   ],
+   "transactions": [
+    "0xc2676a06ed59ead3d3cb2139f670f7b15e9966068963e6dfd90d835c14e51660",
+    "0x3609146449413cc44f91fb59f3e5e065d81a8e3e443ee68373810596994a489c"
+   ],
+   "blocks": [
+    12413378,
+    12413383
+   ],
+   "observed": {
+    "checks": {
+     "the token of KTRG passes the check at its mint (c recomputed from the opening held in E)": true,
+     "the mint of KTRG has its submit and confirm times": true,
+     "the consent moved into SUSPENDED and back to ACTIVE": true,
+     "the attestation is by the clinician": true
+    },
+    "outcome": "DENIED then GRANTED",
+    "deny_code": "AWAITING-TRIGGER",
+    "failed_checks": [
+     "VL"
+    ],
+    "state": "SUSPENDED",
+    "attestation": "SUCCESS",
+    "second_outcome": "GRANTED"
+   },
+   "result": "PASS",
+   "differences": []
+  },
+  "S6-25": {
+   "evidence": [
+    "service/S6-25.json"
+   ],
+   "observed": {
+    "outcome": "REJECTED",
+    "reason": "ATTESTATION-SIGNATURE-INVALID",
+    "trigger_satisfied": false,
+    "checks": {
+     "the attestation is signed by the wallet of did:hospital:003": true
+    }
+   },
+   "result": "PASS",
+   "differences": []
+  },
+  "S6-26": {
+   "evidence": [
+    "service/S6-26.json"
+   ],
+   "observed": {
+    "outcome": "REJECTED",
+    "reason": "ATTESTATION-SIGNATURE-INVALID",
+    "trigger_satisfied": false,
+    "checks": {
+     "the attestation verifies for KTRG, the consent it was signed for": true
+    }
+   },
+   "result": "PASS",
+   "differences": []
+  },
+  "S6-27": {
+   "evidence": [
+    "service/S6-27.json"
+   ],
+   "observed": {
+    "outcome": "REJECTED",
+    "reason": "ATTESTER-NOT-AUTHORISED",
+    "trigger_satisfied": false,
+    "identity_reason": "AUTHORITY_MISMATCH",
+    "checks": {
+     "the signature of the attestation verifies (Sig_valid)": true
+    }
+   },
+   "result": "PASS",
+   "differences": []
+  },
+  "S6-28": {
+   "evidence": [
+    "service/S6-28.json"
+   ],
+   "observed": {
+    "outcome": "DENIED",
+    "reason": "NOT-A-PARTY",
+    "checks": {
+     "nothing is shredded: the request wrote its REVOKE_CONSENT row alone and the copy is not revoked": true,
+     "the record of K23 and its keys in the key store of the run are unchanged": true
+    }
+   },
+   "result": "PASS",
+   "differences": []
+  },
+  "S6-11": {
+   "evidence": [
+    "screens/S6-11_01_patient_created_minor.png",
+    "verification/tokens/KTR_a54abf68.txt",
+    "verification/tokens/KTR_a54abf68.json",
+    "chain/mints.json",
+    "screens/S6-11_02_clinician_granted_day_before.png",
+    "screens/S6-11_03_clinician_suspended_before_request.png",
+    "screens/S6-11_04_clinician_denied_transition_pending.png"
+   ],
+   "consents": [
+    "a54abf68-521c-49ee-897a-a3e8480bbbe0"
+   ],
+   "transactions": [
+    "0xa9daf29737c648faa08df172e568d8b6929d871114c55271e0eb376b2687b7a5",
+    "0xa34746716c3b62f8d9d29dd98642e0c3379894ac2e52a6418c9517775f1f6254"
+   ],
+   "blocks": [
+    12413387,
+    12413390
+   ],
+   "observed": {
+    "checks": {
+     "the token of KTR passes the check at its mint (c recomputed from the opening held in E)": true,
+     "the mint of KTR has its submit and confirm times": true,
+     "the request the day before is granted": true,
+     "the transition is scheduled": true
+    },
+    "day_before": "GRANTED",
+    "outcome": "DENIED",
+    "deny_code": "TRANSITION-PENDING",
+    "failed_checks": [
+     "VL"
+    ],
+    "state": "SUSPENDED",
+    "modules_released": [],
+    "time_source": "block-timestamp"
+   },
+   "result": "PASS",
+   "differences": []
+  },
+  "S6-17": {
+   "evidence": [
+    "screens/S6-17_01_clinician_denied_expired_again.png"
+   ],
+   "consents": [
+    "671ff918-8fbc-4725-9ad5-eb7bea4b37ef"
+   ],
+   "observed": {
+    "outcome": "DENIED",
+    "deny_code": "EXPIRED",
+    "failed_checks": [
+     "VT",
+     "VL"
+    ],
+    "state": "EXPIRED",
+    "modules_released": [],
+    "time_source": "block-timestamp"
+   },
+   "result": "PASS",
+   "differences": []
+  },
+  "S7-02": {
+   "evidence": [
+    "service/S7-02.json"
+   ],
+   "observed": {
+    "outcome": "NO PROOF",
+    "failed_predicates": [
+     "WINDOW"
+    ],
+    "circuit_refused": true
+   },
+   "result": "PASS",
+   "differences": []
+  },
+  "S6-20": {
+   "evidence": [
+    "screens/S6-20_01_patient_my_consents_before.png",
+    "screens/S6-20_02_patient_revoked_onchain.png",
+    "chain/calls.json"
+   ],
+   "consents": [
+    "69431aa7-8219-4863-a874-fdbbd0b54611"
+   ],
+   "transactions": [
+    "0xcd89482a54258fb8b65fa69e2ce2356120e783832d9844c8e55455e6dc272dce"
+   ],
+   "blocks": [
+    12413398
+   ],
+   "observed": {
+    "outcome": "REVOKED",
+    "revoker_role": "Patient",
+    "onchain_revoke": "SUCCESS",
+    "event": "ConsentRevoked(tokenId)",
+    "check_valid": false,
+    "complete": true,
+    "checks": {
+     "the receipt has status 1 and one log": true,
+     "the revocation root has changed": true,
+     "the record holds the new root": true
+    }
+   },
+   "result": "PASS",
+   "differences": []
+  },
+  "S6-21": {
+   "evidence": [
+    "service/S6-21.json"
+   ],
+   "observed": {
+    "outcome": "PASS",
+    "deletion": true,
+    "copies_remaining": 0,
+    "keys_remaining": 0,
+    "link_deleted": true,
+    "checks": {
+     "the destruction of the keys is recorded": true
+    }
+   },
+   "result": "PASS",
+   "differences": []
+  },
+  "S6-22": {
+   "evidence": [
+    "service/S6-22.json"
+   ],
+   "observed": {
+    "outcome": "REFUSED",
+    "unintelligibility": true,
+    "retained_blobs_opened": [],
+    "checks": {
+     "a copy of the ciphertext was kept": true,
+     "no blob opens": true
+    }
+   },
+   "result": "PASS",
+   "differences": []
+  },
+  "S6-23": {
+   "evidence": [
+    "screens/S6-23_01_clinician_notice.png",
+    "service/S6-23.json"
+   ],
+   "observed": {
+    "outcome": "PASS",
+    "notification": true,
+    "recipients": [
+     "did:hospital:001"
+    ],
+    "missing": [],
+    "checks": {
+     "one notice names the recipient": true,
+     "it names the two releases": true,
+     "it names the modules received": true
+    }
+   },
+   "result": "PASS",
+   "differences": []
+  },
+  "S6-19": {
+   "evidence": [
+    "screens/S6-19_01_clinician_revoked_before_request.png",
+    "screens/S6-19_02_clinician_denied_revoked.png",
+    "chain/calls.json"
+   ],
+   "consents": [
+    "69431aa7-8219-4863-a874-fdbbd0b54611"
+   ],
+   "observed": {
+    "outcome": "DENIED",
+    "deny_code": "REVOKED",
+    "failed_checks": [
+     "VL"
+    ],
+    "state": "REVOKED",
+    "modules_released": [],
+    "time_source": "block-timestamp",
+    "check_valid": false,
+    "checks": {
+     "nothing is released": true,
+     "no proof is made": true
+    }
+   },
+   "result": "PASS",
+   "differences": []
+  },
+  "S7-03": {
+   "evidence": [
+    "service/S7-03.json"
+   ],
+   "observed": {
+    "outcome": "NO PROOF",
+    "failed_predicates": [
+     "NOT_REVOKED"
+    ],
+    "circuit_refused": true,
+    "failed_predicates_now": [
+     "OPENING"
+    ],
+    "checks": {
+     "no proof from the record as it is now": true
+    }
+   },
+   "result": "PASS",
+   "differences": []
+  },
+  "S7-11": {
+   "evidence": [
+    "service/S7-11.json"
+   ],
+   "observed": {
+    "outcome": "NO PROOF",
+    "circuit_refused": true,
+    "refused_at": [
+     "revocationRoot === live.root;",
+     "consentRoot === issued.root;",
+     "consentRoot === issued.root;"
+    ],
+    "checks": {
+     "the honest witness fails NOT_REVOKED alone": true,
+     "the revocation leaf of K22 is 1": true,
+     "the revocation leaf at j is 0 and its path leads to the revocation root of the chain": true
+    }
+   },
+   "result": "PASS",
+   "differences": []
+  },
+  "S7-12": {
+   "evidence": [
+    "service/S7-12.json"
+   ],
+   "observed": {
+    "outcome": "NO PROOF",
+    "circuit_refused": true,
+    "refused_at": [
+     "consentRoot === issued.root;"
+    ],
+    "checks": {
+     "the WINDOW check fails for the honest statement, and no other": true,
+     "the altered window holds t": true,
+     "the leaf index is that of the commitment of KEXP": true,
+     "the altered opening hashes to another commitment": true
+    }
+   },
+   "result": "PASS",
+   "differences": []
+  },
+  "S7-13": {
+   "evidence": [
+    "service/S7-13.json"
+   ],
+   "observed": {
+    "outcome": "NO PROOF",
+    "circuit_refused": true,
+    "refused_at": [
+     "tag === opened.out;",
+     "consentRoot === issued.root;"
+    ],
+    "checks": {
+     "every predicate holds for the honest witness": true,
+     "the tag opens to did:hospital:002 and not to the requester of K23": true
+    }
+   },
+   "result": "PASS",
+   "differences": []
+  },
+  "CS-01": {
+   "evidence": [
+    "screens/CS-01_01_patient_form.png",
+    "screens/CS-01_02_patient_created.png"
+   ],
+   "consents": [
+    "9ac7ea12-e002-4543-9362-8d71c8fe84e2"
+   ],
+   "observed": {
+    "outcome": "CREATED",
+    "state": "PENDING_SIGNATURE",
+    "transition_scheduled": true,
+    "checks": {
+     "the record holds a commitment": true,
+     "nothing is on chain yet": true,
+     "c binds Layan's wallet address": true,
+     "G and N are those Mr Faisal proposed": true
+    }
+   },
+   "result": "PASS",
+   "differences": []
+  },
+  "CS-02": {
+   "evidence": [
+    "screens/CS-02_00_guardian_faisal_signing_request.png",
+    "screens/CS-02_01_guardian_faisal_1of2.png"
+   ],
+   "notes": [
+    "the screenshot CS-02_01_guardian_faisal_1of2_metamask.png of the MetaMask request was not saved by hand"
+   ],
+   "consents": [
+    "9ac7ea12-e002-4543-9362-8d71c8fe84e2"
+   ],
+   "observed": {
+    "outcome": "PENDING",
+    "approvals": "1/2",
+    "state": "PENDING_SIGNATURE",
+    "checks": {
+     "the identity of the guardian was verified": true
+    }
+   },
+   "result": "PASS",
+   "differences": []
+  },
+  "CS-04": {
+   "notes": [
+    "the scenario was run again after an attempt that broke off (the tool was stopped while it ran)"
+   ],
+   "evidence": [
+    "screens/CS-04_01_guardian_selector_without_uncle.png",
+    "screens/CS-04_02_guardian_replayed_signature_refused.png",
+    "service/CS-04.json"
+   ],
+   "observed": {
+    "outcome": "REFUSED",
+    "uncle_identity": "INVALID",
+    "uncle_reason": "AUTHORITY_MISMATCH",
+    "uncle_ward_match": false,
+    "uncle_signature_verifies": true,
+    "count_before": "1/2",
+    "count_after_uncle": "1/2",
+    "replay_verifies_for_its_own_consent": true,
+    "replay_verifies_for_layan": false,
+    "count_after_replay": "1/2",
+    "checks": {
+     "the selector offers the two parents only": true,
+     "the uncle is refused at Ward_match": true,
+     "the uncle's approval is not counted on a copy": true,
+     "the record of L still holds Mr Faisal's approval alone": true
+    }
+   },
+   "result": "PASS",
+   "differences": []
+  },
+  "CS-03": {
+   "evidence": [
+    "screens/CS-03_00_guardian_huda_signing_request.png",
+    "screens/CS-03_01_guardian_huda_2of2_token.png",
+    "verification/tokens/L_9ac7ea12.txt",
+    "verification/tokens/L_9ac7ea12.json",
+    "chain/mints.json",
+    "screens/CS-03_02_guardian_anchored.png",
+    "chain/calls.json"
+   ],
+   "notes": [
+    "the screenshot CS-03_01_guardian_huda_2of2_token_metamask.png of the MetaMask request was not saved by hand"
+   ],
+   "consents": [
+    "9ac7ea12-e002-4543-9362-8d71c8fe84e2"
+   ],
+   "transactions": [
+    "0xd3a88f70f0b15aa8235ab6c324faeec32ee292ee579aa51d014f83de6708ee71"
+   ],
+   "blocks": [
+    12415600
+   ],
+   "observed": {
+    "checks": {
+     "the token of L passes the check at its mint (c recomputed from the opening held in E)": true,
+     "the mint of L has its submit and confirm times": true,
+     "the event carries the token and the commitment": true,
+     "the token stores the commitment and the revocation state": true
+    },
+    "outcome": "ISSUED",
+    "state": "ACTIVE",
+    "approvals": "2/2",
+    "onchain_mint": "SUCCESS"
+   },
+   "result": "PASS",
+   "differences": []
+  },
+  "CS-05": {
+   "evidence": [
+    "screens/CS-05_01_clinician_matrix_all_pass.png",
+    "screens/CS-05_02_clinician_granted_two_modules.png"
+   ],
+   "notes": [
+    "the screenshot CS-05_02_clinician_granted_two_modules_metamask.png of the MetaMask request was not saved by hand"
+   ],
+   "consents": [
+    "9ac7ea12-e002-4543-9362-8d71c8fe84e2"
+   ],
+   "transactions": [
+    "0x3a34ebe631f801d8ec7ce34eca7335a4caed076c3576b2ca6087d733b483e02e"
+   ],
+   "blocks": [
+    12415646
+   ],
+   "observed": {
+    "outcome": "GRANTED",
+    "deny_code": null,
+    "failed_checks": [],
+    "modules_released": [
+     "Observation",
+     "Medication"
+    ],
+    "proof_verified": true,
+    "proving_ms": 2867.831,
+    "checks": {
+     "the time is the block timestamp": true,
+     "the proof was verified on chain": true
+    }
+   },
+   "result": "PASS",
+   "differences": []
+  },
+  "CS-06": {
+   "evidence": [
+    "screens/CS-06_01_clinician_registrar_vi_failed.png",
+    "screens/CS-06_02_clinician_registrar_denied.png"
+   ],
+   "notes": [
+    "the screenshot CS-06_02_clinician_registrar_denied_metamask.png of the MetaMask request was not saved by hand"
+   ],
+   "consents": [
+    "9ac7ea12-e002-4543-9362-8d71c8fe84e2"
+   ],
+   "observed": {
+    "outcome": "DENIED",
+    "deny_code": "REQUESTER-NOT-NAMED",
+    "failed_checks": [
+     "VI",
+     "VP"
+    ],
+    "state": "ACTIVE",
+    "modules_released": [],
+    "time_source": "block-timestamp",
+    "deny_codes": [
+     "REQUESTER-NOT-NAMED",
+     "PURPOSE-MISMATCH"
+    ],
+    "checks": {
+     "the row names the registrar and the request": true,
+     "nothing is released": true
+    }
+   },
+   "result": "PASS",
+   "differences": []
+  },
+  "S6-29": {
+   "evidence": [
+    "service/S6-29.json"
+   ],
+   "observed": {
+    "outcome": "DENIED",
+    "deny_code": "IDENTITY-INVALID",
+    "deny_codes": [
+     "IDENTITY-INVALID"
+    ],
+    "failed_checks": [
+     "VI"
+    ],
+    "modules_released": [],
+    "checks": {
+     "the request is signed by the wallet of did:hospital:003": true
+    }
+   },
+   "result": "PASS",
+   "differences": []
+  },
+  "S6-13": {
+   "evidence": [
+    "screens/S6-13_01_patient_took_over.png",
+    "verification/tokens/KTR2_6bc3c443.txt",
+    "verification/tokens/KTR2_6bc3c443.json",
+    "chain/mints.json",
+    "screens/S6-13_02_guardian_refused_after_majority.png",
+    "service/S6-13.json"
+   ],
+   "consents": [
+    "6bc3c443-f33b-493f-b2e4-04d650100042"
+   ],
+   "transactions": [
+    "0xec7915e4c7e28229c82d10d6ecbcc064a2c1da44edfd60c7fadbbd79b488daa8",
+    "0xb48ca0f289271a3824a695d5f69d91b2c3f18355630ffd031965ad54d783eba7"
+   ],
+   "blocks": [
+    12419900,
+    12419901
+   ],
+   "observed": {
+    "checks": {
+     "the token of KTR2 passes the check at its mint (c recomputed from the opening held in E)": true,
+     "the mint of KTR2 has its submit and confirm times": true,
+     "the transition is recorded": true,
+     "the re-issue is minted on chain": true,
+     "the old token is revoked on chain": true,
+     "the refusal records after_majority": true
+    },
+    "outcome": "REFUSED",
+    "reason": "GUARDIAN-AFTER-MAJORITY",
+    "reason_on_reissue": "FORMER-GUARDIAN",
+    "successor_state": "ACTIVE"
+   },
+   "result": "PASS",
+   "differences": []
+  },
+  "CS-07": {
+   "evidence": [
+    "screens/CS-07_01_patient_majority_reached.png",
+    "screens/CS-07_02_patient_reissued_on_chain.png",
+    "verification/tokens/L2_c88ed8fa.txt",
+    "verification/tokens/L2_c88ed8fa.json",
+    "chain/mints.json",
+    "chain/calls.json"
+   ],
+   "notes": [
+    "the screenshot CS-07_02_patient_reissued_on_chain_metamask.png of the MetaMask request was not saved by hand"
+   ],
+   "consents": [
+    "c88ed8fa-92bc-430d-89ff-7ecb622ae47e"
+   ],
+   "transactions": [
+    "0x82845f4016163e3f80c81d9220fb592ed3348dcab1e1bbf7f70e2381ffd475d3",
+    "0xe5ce96fd62577bbceb4a70bd88539b20ef5c03aac7442e5bd82e0389003a8c2a"
+   ],
+   "blocks": [
+    12419931,
+    12419932
+   ],
+   "observed": {
+    "checks": {
+     "the token of L2 passes the check at its mint (c recomputed from the opening held in E)": true,
+     "the mint of L2 has its submit and confirm times": true,
+     "the re-issue is signed by the patient over its commitment": true,
+     "one mint and one revocation on chain": true,
+     "the old consent names its successor": true,
+     "the transition records the destruction of the copy of L and its keys": true,
+     "no copy and no key of L remain right after": true,
+     "L2 is sealed from the source record": true
+    },
+    "outcome": "COMPLETED",
+    "successor_guardians": [
+     "did:patient:fe621c76-a591-b7be-5668-b77f00240d82"
+    ],
+    "successor_threshold": 1,
+    "old_token_valid": false,
+    "new_token_valid": true,
+    "successor_state": "ACTIVE"
+   },
+   "result": "PASS",
+   "differences": []
+  },
+  "CS-08": {
+   "notes": [
+    "the screenshot CS-08_01_clinician_granted_reissued_metamask.png of the MetaMask request was not saved by hand"
+   ],
+   "evidence": [
+    "screens/CS-08_01_clinician_granted_reissued.png"
+   ],
+   "consents": [
+    "c88ed8fa-92bc-430d-89ff-7ecb622ae47e"
+   ],
+   "transactions": [
+    "0x34f367a4d6a0096c0ab8754537cc16c498e61fd8712d2702b1276a2330851dcc"
+   ],
+   "blocks": [
+    12426681
+   ],
+   "observed": {
+    "outcome": "GRANTED",
+    "deny_code": null,
+    "failed_checks": [],
+    "modules_released": [
+     "Observation",
+     "Medication"
+    ],
+    "following_day": true,
+    "day_of_the_transition": "2026-12-27",
+    "day_of_the_request": "2026-12-28",
+    "checks": {
+     "the proof was verified on chain": true
+    }
+   },
+   "result": "PASS",
+   "differences": []
+  },
+  "CS-09": {
+   "evidence": [
+    "screens/CS-09_01_patient_my_consents_before.png",
+    "screens/CS-09_02_patient_revoked_keys_destroyed.png",
+    "chain/refusals.json",
+    "service/CS-09.json"
+   ],
+   "notes": [
+    "the screenshot CS-09_02_patient_revoked_keys_destroyed_metamask.png of the MetaMask request was not saved by hand"
+   ],
+   "consents": [
+    "c88ed8fa-92bc-430d-89ff-7ecb622ae47e"
+   ],
+   "transactions": [
+    "0xfd557f7957d084b9ee782812113dcfc648096a0453da79c33e35a07c0abde4eb",
+    "0xfa7e4a75cb89f0803d0c601e71c964b15479a82aa78f99d0afb05850a449b9d5"
+   ],
+   "blocks": [
+    12426709,
+    12426710
+   ],
+   "observed": {
+    "outcome": "REVOKED",
+    "revoker_role": "Patient",
+    "deletion": true,
+    "unintelligibility": true,
+    "link_deleted": true,
+    "onchain_revoke": "SUCCESS",
+    "transactions_refused": 1,
+    "transaction": "0xfa7e4a75cb89f0803d0c601e71c964b15479a82aa78f99d0afb05850a449b9d5",
+    "checks": {
+     "copies of both consents were kept from before": true,
+     "no kept blob opens": true,
+     "the token is not valid any more": true,
+     "the revocation root has changed": true,
+     "the proof built before the revocation is refused on the revocation root": true,
+     "the mined transaction reverts for the reason of the call": true
+    }
+   },
+   "result": "PASS",
+   "differences": []
+  },
+  "CS-10": {
+   "evidence": [
+    "screens/CS-10_01_clinician_notice.png",
+    "service/CS-10.json"
+   ],
+   "observed": {
+    "outcome": "PASS",
+    "notification": true,
+    "recipients": [
+     "Mitchell"
+    ],
+    "releases": 2,
+    "missing": [],
+    "checks": {
+     "the registrar is not a recipient": true,
+     "the data was received under both consents": true,
+     "the notice says that delivered data is not recalled": true
+    }
+   },
+   "result": "PASS",
+   "differences": []
+  },
+  "CS-11": {
+   "evidence": [
+    "screens/CS-11_01_clinician_revoked_before_request.png",
+    "screens/CS-11_02_clinician_denied_revoked.png"
+   ],
+   "notes": [
+    "the screenshot CS-11_02_clinician_denied_revoked_metamask.png of the MetaMask request was not saved by hand"
+   ],
+   "consents": [
+    "c88ed8fa-92bc-430d-89ff-7ecb622ae47e"
+   ],
+   "observed": {
+    "outcome": "DENIED",
+    "deny_code": "REVOKED",
+    "failed_checks": [
+     "VL"
+    ],
+    "state": "REVOKED",
+    "modules_released": [],
+    "time_source": "block-timestamp",
+    "checks": {
+     "nothing is released": true
+    }
+   },
+   "result": "PASS",
+   "differences": []
+  },
+  "CS-12": {
+   "evidence": [
+    "chain/refusals.json",
+    "service/CS-12.json"
+   ],
+   "transactions": [
+    "0x4fb9a850da32719c036c08370030af3bf39a6f8b80785d0d0060039c02d9f4c6",
+    "0x11cc778c6a6e8c7b7299b8819bf0588333783614c1c38cf671084cf376b65a6f"
+   ],
+   "blocks": [
+    12426745,
+    12426747
+   ],
+   "observed": {
+    "outcome": "REJECTED",
+    "new_proof": "NO PROOF",
+    "reason_text": "tag already seen",
+    "transactions_refused": 2,
+    "transactions": [
+     "0x4fb9a850da32719c036c08370030af3bf39a6f8b80785d0d0060039c02d9f4c6",
+     "0x11cc778c6a6e8c7b7299b8819bf0588333783614c1c38cf671084cf376b65a6f"
+    ],
+    "checks": {
+     "the new proof fails on NOT_REVOKED": true,
+     "the proof built before is refused on the revocation root": true,
+     "the replayed proof is refused on its tag": true,
+     "the tampered copy is refused on its tag": true,
+     "the mined transactions revert for the reason of the call": true
+    }
+   },
+   "result": "PASS",
+   "differences": []
+  },
+  "CS-13": {
+   "evidence": [
+    "screens/CS-13_01_auditor_lifecycle_L.png",
+    "screens/CS-13_02_auditor_lifecycle_L2.png",
+    "screens/CS-13_03_auditor_ledger.png",
+    "verification/verify_poc.txt",
+    "ledger/audit_ledger.json",
+    "ledger/case_study.json"
+   ],
+   "observed": {
+    "outcome": "ALL CHECKS PASSED",
+    "exit_code": 0
+   },
+   "result": "PASS",
+   "differences": []
+  },
+  "S6-24": {
+   "evidence": [
+    "tests/junit.xml"
+   ],
+   "observed": {
+    "outcome": "NO DATA RELEASED",
+    "tests": {
+     "test_revocation_while_the_proof_is_verified_releases_nothing": "passed",
+     "test_revocation_between_the_verification_and_the_release_releases_nothing": "passed"
+    },
+    "checks": {
+     "test_revocation_while_the_proof_is_verified_releases_nothing passed": true,
+     "test_revocation_between_the_verification_and_the_release_releases_nothing passed": true
+    }
+   },
+   "result": "PASS",
+   "differences": []
+  }
+ },
+ "observed": {
+  "S5-01": {
+   "checks": {
+    "pending with a commitment after creation": true,
+    "the commitment binds the patient's wallet address (decision SEC1)": true,
+    "no token at 1 of 2": true,
+    "the token of K22 passes the check at its mint (c recomputed from the opening held in E)": true,
+    "the mint of K22 has its submit and confirm times": true,
+    "the mint input holds the per-consent address and the commitment only": true,
+    "the stored commitment is the commitment of the record": true,
+    "checkValid is true": true
+   },
+   "outcome": "ISSUED",
+   "state": "ACTIVE",
+   "approvals": "2/2",
+   "onchain_mint": "SUCCESS"
+  },
+  "S5-12": {
+   "outcome": "DENIED",
+   "deny_code": "TOKEN-PENDING",
+   "deny_codes": [
+    "TOKEN-PENDING"
+   ],
+   "failed_checks": [
+    "VL"
+   ],
+   "state": "PENDING_TOKEN",
+   "modules_released": [],
+   "in_the_interval": true,
+   "checks": {
+    "nothing is released": true,
+    "no proof is made": true
+   }
+  },
+  "S5-02": {
+   "checks": {
+    "the token of K23 passes the check at its mint (c recomputed from the opening held in E)": true,
+    "the mint of K23 has its submit and confirm times": true,
+    "one mint on chain": true,
+    "three approvals recorded": true,
+    "Mrs Huda's approval is recorded over c of K23": true
+   },
+   "outcome": "ISSUED",
+   "state": "ACTIVE",
+   "approvals": "3/2",
+   "onchain_mint": "SUCCESS",
+   "mint_rows": 1
+  },
+  "S5-03": {
+   "checks": {
+    "the token of K35 passes the check at its mint (c recomputed from the opening held in E)": true,
+    "the mint of K35 has its submit and confirm times": true,
+    "no token at 2 of 3": true
+   },
+   "outcome": "ISSUED",
+   "state": "ACTIVE",
+   "approvals": "3/3",
+   "onchain_mint": "SUCCESS"
+  },
+  "S5-04": {
+   "outcome": "DENIED",
+   "deny_code": "APPROVAL-PENDING",
+   "failed_checks": [
+    "VA",
+    "VL"
+   ],
+   "state": "PENDING_SIGNATURE",
+   "modules_released": [],
+   "time_source": "block-timestamp"
+  },
+  "S5-05": {
+   "outcome": "REFUSED",
+   "approvals_counted": 1,
+   "threshold_met": false,
+   "failed_checks": [
+    "VA",
+    "VL"
+   ],
+   "deny_code": "APPROVAL-PENDING",
+   "checks": {
+    "the selector offers the guardians of the consent only": true
+   }
+  },
+  "S5-06": {
+   "outcome": "REFUSED",
+   "signature_verifies": false,
+   "failed_checks": [
+    "VA",
+    "VL"
+   ],
+   "deny_code": "APPROVAL-PENDING",
+   "checks": {
+    "the signature verifies for its own consent": true
+   }
+  },
+  "S5-07": {
+   "outcome": "REFUSED",
+   "approvals_counted": 1,
+   "sign_rows": 1,
+   "checks": {
+    "the record still holds one approval": true
+   }
+  },
+  "S5-08": {
+   "outcome": "REFUSED",
+   "reason_text": "Ownable: caller is not the owner",
+   "transaction_status": 0,
+   "transaction": "0x2b213732f034776beb8ec12f984d7d19679cd7ab8f394f2664bc7870d5c1948e",
+   "checks": {
+    "consentCount is unchanged": true,
+    "the mined transaction reverts for the reason of the call": true
+   }
+  },
+  "S5-09": {
+   "outcome": "REFUSED",
+   "reason_text": "Ownable: caller is not the owner",
+   "transaction_status": 0,
+   "transaction": "0xc5e49beea30088f466c6204a4233cb2a249e2f7e8f23fd881b718da4441675dd",
+   "check_valid_after": true,
+   "checks": {
+    "the mined transaction reverts for the reason of the call": true
+   }
+  },
+  "S5-10": {
+   "outcome": "REFUSED",
+   "reason_text": "ERC721: caller is not token owner or approved",
+   "holder_reason": "Soulbound Token",
+   "transaction_status": 0,
+   "transaction": "0x1a8d9489372daeee23770654e703a9a2543ff635310594ad4bb8949c62953382",
+   "checks": {
+    "the mined transaction reverts for the reason of the call": true,
+    "the holder is still the per-consent address": true
+   }
+  },
+  "S5-11": {
+   "outcome": "REFUSED",
+   "approval_reason": "CREDENTIAL_REVOKED",
+   "request_failed_checks": [
+    "VI"
+   ],
+   "deny_code": "IDENTITY-INVALID",
+   "forged_valid": 0,
+   "checks": {
+    "creation is refused": true,
+    "the genuine credential is valid": true,
+    "the record of KPEND is unchanged": true,
+    "the refused approval records the status check": true
+   }
+  },
+  "S6-08": {
+   "checks": {
+    "the token of KEXP passes the check at its mint (c recomputed from the opening held in E)": true,
+    "the mint of KEXP has its submit and confirm times": true,
+    "the decision time is after the expiry": true,
+    "the time is the block timestamp": true
+   },
+   "inside_the_window": "GRANTED",
+   "outcome": "DENIED",
+   "deny_code": "EXPIRED",
+   "failed_checks": [
+    "VT",
+    "VL"
+   ],
+   "state": "EXPIRED",
+   "modules_released": [],
+   "time_source": "block-timestamp"
+  },
+  "S6-07": {
+   "checks": {
+    "the token of KPRE passes the check at its mint (c recomputed from the opening held in E)": true,
+    "the mint of KPRE has its submit and confirm times": true
+   },
+   "outcome": "DENIED",
+   "deny_code": "NOT-STARTED",
+   "failed_checks": [
+    "VT",
+    "VL"
+   ],
+   "state": "NOT_STARTED",
+   "modules_released": [],
+   "time_source": "block-timestamp"
+  },
+  "S6-16": {
+   "outcome": "DENIED",
+   "deny_code": "NOT-STARTED",
+   "failed_checks": [
+    "VT",
+    "VL"
+   ],
+   "state": "NOT_STARTED",
+   "modules_released": [],
+   "time_source": "block-timestamp"
+  },
+  "S6-01": {
+   "outcome": "GRANTED",
+   "deny_code": null,
+   "failed_checks": [],
+   "state": "ACTIVE",
+   "modules_released": [
+    "Observation"
+   ],
+   "time_source": "block-timestamp",
+   "proof_verified": true,
+   "checks": {
+    "the proof reference names a transaction": true
+   }
+  },
+  "S7-01": {
+   "outcome": "GRANTED",
+   "deny_code": null,
+   "accepted": true,
+   "reverified": true,
+   "tag_opens_to_requester": true,
+   "tag_opens_to_other": false,
+   "checks": {
+    "the event carries the public inputs and the result only": true,
+    "the modules released are the requested ones": true
+   }
+  },
+  "S6-03": {
+   "outcome": "DENIED",
+   "deny_code": "OUT-OF-SCOPE",
+   "failed_checks": [
+    "VP"
+   ],
+   "state": "ACTIVE",
+   "modules_released": [],
+   "time_source": "block-timestamp"
+  },
+  "S6-04": {
+   "outcome": "DENIED",
+   "deny_code": "OUT-OF-SCOPE",
+   "failed_checks": [
+    "VP"
+   ],
+   "state": "ACTIVE",
+   "modules_released": [],
+   "time_source": "block-timestamp",
+   "checks": {
+    "the row has the scope []": true
+   }
+  },
+  "S6-05": {
+   "outcome": "DENIED",
+   "deny_code": "PURPOSE-MISMATCH",
+   "failed_checks": [
+    "VP"
+   ],
+   "state": "ACTIVE",
+   "modules_released": [],
+   "time_source": "block-timestamp"
+  },
+  "S6-06": {
+   "outcome": "DENIED",
+   "deny_code": "CONTEXT-MISMATCH",
+   "failed_checks": [
+    "VP"
+   ],
+   "state": "ACTIVE",
+   "modules_released": [],
+   "time_source": "block-timestamp",
+   "deny_codes": [
+    "CONTEXT-MISMATCH"
+   ],
+   "context": "US"
+  },
+  "S6-14": {
+   "outcome": "DENIED",
+   "deny_code": "OUT-OF-SCOPE",
+   "failed_checks": [
+    "VP"
+   ],
+   "state": "ACTIVE",
+   "modules_released": [],
+   "time_source": "block-timestamp",
+   "checks": {
+    "the vault holds no copy of Procedure": true,
+    "the requested scope is recorded": true
+   }
+  },
+  "S6-15": {
+   "outcome": "DENIED",
+   "deny_code": "OUT-OF-SCOPE",
+   "failed_checks": [
+    "VP"
+   ],
+   "state": "ACTIVE",
+   "modules_released": [],
+   "time_source": "block-timestamp",
+   "forms_denied": 5
+  },
+  "S6-18": {
+   "outcome": "DENIED",
+   "deny_code": "CONTEXT-MISMATCH",
+   "failed_checks": [
+    "VP"
+   ],
+   "state": "ACTIVE",
+   "modules_released": [],
+   "time_source": "block-timestamp",
+   "deny_codes": [
+    "CONTEXT-MISMATCH"
+   ],
+   "context": "US"
+  },
+  "S6-30": {
+   "outcome": "DENIED",
+   "deny_code": "CONTEXT-MISMATCH",
+   "deny_codes": [
+    "CONTEXT-MISMATCH"
+   ],
+   "failed_checks": [
+    "VP"
+   ],
+   "context": "US",
+   "modules_released": []
+  },
+  "S7-04": {
+   "outcome": "NO PROOF",
+   "failed_predicates": [
+    "ROLE"
+   ],
+   "circuit_refused": true
+  },
+  "S7-05": {
+   "outcome": "NO PROOF",
+   "failed_predicates": [
+    "PURPOSE"
+   ],
+   "circuit_refused": true
+  },
+  "S7-06": {
+   "outcome": "NO PROOF",
+   "failed_predicates": [
+    "REQUESTER"
+   ],
+   "circuit_refused": true
+  },
+  "S7-07": {
+   "outcome": "REJECTED",
+   "reason_text": "proof is not valid",
+   "transactions_refused": 2,
+   "transactions": [
+    "0xb224bef6222a54fd139685adb0a90f00a3c1eb910cca1d68d568bb36c3e70873",
+    "0x2bda1095189a777e44a8195bf1d1b46e00c585635cc6c6096b094b8900a4775a"
+   ],
+   "checks": {
+    "both transactions give the same reason": true,
+    "the mined transactions revert for the reason of the call": true,
+    "the tag stays unseen": true
+   }
+  },
+  "S7-08": {
+   "outcome": "REJECTED",
+   "reason_text": "tag already seen",
+   "transactions_refused": 1,
+   "transaction": "0x624557659072239efa81b46b9f345b1da38d6a770886ae216d5fb1a06ff837e6",
+   "checks": {
+    "the mined transaction reverts for the reason of the call": true
+   }
+  },
+  "S7-09": {
+   "outcome": "REJECTED",
+   "reason_text": "time is too old",
+   "transactions_refused": 1,
+   "transaction": "0x58ef84573f76ae884d488c44b9189f7d29823b86a9eca49a16f3ed29314709d7",
+   "checks": {
+    "the mined transaction reverts for the reason of the call": true
+   }
+  },
+  "S6-02": {
+   "checks": {
+    "the token of KGR passes the check at its mint (c recomputed from the opening held in E)": true,
+    "the mint of KGR has its submit and confirm times": true,
+    "the request before the revocation is granted": true,
+    "the request is made by did:hospital:005": true,
+    "the basis is one guardian before majority": true,
+    "the recipient did:hospital:005 is notified": true,
+    "the copy is deleted and its keys are destroyed": true
+   },
+   "outcome": "REVOKED",
+   "revoker_role": "Guardian",
+   "complete": true,
+   "onchain_revoke": "SUCCESS"
+  },
+  "S7-10": {
+   "checks": {
+    "a valid proof was built before the revocation": true,
+    "the root of the proof is not the root on chain": true,
+    "the mined transaction reverts for the reason of the call": true
+   },
+   "outcome": "REJECTED",
+   "reason_text": "revocation root is not current",
+   "transactions_refused": 1,
+   "transaction": "0x24a2b44879f521010ecbe3b36bed455f7aed65bd792d3be61ff97128ae350150"
+  },
+  "S6-12": {
+   "outcome": "DENIED",
+   "deny_code": "REVOKED",
+   "failed_checks": [
+    "VL"
+   ],
+   "state": "REVOKED",
+   "modules_released": [],
+   "time_source": "block-timestamp",
+   "checks": {
+    "VA passes and VL fails": true,
+    "nothing is released": true,
+    "the request is made by did:hospital:005": true
+   }
+  },
+  "S6-10": {
+   "checks": {
+    "the token of KTRG passes the check at its mint (c recomputed from the opening held in E)": true,
+    "the mint of KTRG has its submit and confirm times": true,
+    "the consent moved into SUSPENDED and back to ACTIVE": true,
+    "the attestation is by the clinician": true
+   },
+   "outcome": "DENIED then GRANTED",
+   "deny_code": "AWAITING-TRIGGER",
+   "failed_checks": [
+    "VL"
+   ],
+   "state": "SUSPENDED",
+   "attestation": "SUCCESS",
+   "second_outcome": "GRANTED"
+  },
+  "S6-25": {
+   "outcome": "REJECTED",
+   "reason": "ATTESTATION-SIGNATURE-INVALID",
+   "trigger_satisfied": false,
+   "checks": {
+    "the attestation is signed by the wallet of did:hospital:003": true
+   }
+  },
+  "S6-26": {
+   "outcome": "REJECTED",
+   "reason": "ATTESTATION-SIGNATURE-INVALID",
+   "trigger_satisfied": false,
+   "checks": {
+    "the attestation verifies for KTRG, the consent it was signed for": true
+   }
+  },
+  "S6-27": {
+   "outcome": "REJECTED",
+   "reason": "ATTESTER-NOT-AUTHORISED",
+   "trigger_satisfied": false,
+   "identity_reason": "AUTHORITY_MISMATCH",
+   "checks": {
+    "the signature of the attestation verifies (Sig_valid)": true
+   }
+  },
+  "S6-28": {
+   "outcome": "DENIED",
+   "reason": "NOT-A-PARTY",
+   "checks": {
+    "nothing is shredded: the request wrote its REVOKE_CONSENT row alone and the copy is not revoked": true,
+    "the record of K23 and its keys in the key store of the run are unchanged": true
+   }
+  },
+  "S6-11": {
+   "checks": {
+    "the token of KTR passes the check at its mint (c recomputed from the opening held in E)": true,
+    "the mint of KTR has its submit and confirm times": true,
+    "the request the day before is granted": true,
+    "the transition is scheduled": true
+   },
+   "day_before": "GRANTED",
+   "outcome": "DENIED",
+   "deny_code": "TRANSITION-PENDING",
+   "failed_checks": [
+    "VL"
+   ],
+   "state": "SUSPENDED",
+   "modules_released": [],
+   "time_source": "block-timestamp"
+  },
+  "S6-09": {
+   "outcome": "DENIED",
+   "deny_code": "APPROVAL-PENDING",
+   "failed_checks": [
+    "VA",
+    "VT",
+    "VL"
+   ],
+   "state": "EXPIRED",
+   "modules_released": [],
+   "time_source": "block-timestamp"
+  },
+  "S6-17": {
+   "outcome": "DENIED",
+   "deny_code": "EXPIRED",
+   "failed_checks": [
+    "VT",
+    "VL"
+   ],
+   "state": "EXPIRED",
+   "modules_released": [],
+   "time_source": "block-timestamp"
+  },
+  "S7-02": {
+   "outcome": "NO PROOF",
+   "failed_predicates": [
+    "WINDOW"
+   ],
+   "circuit_refused": true
+  },
+  "S6-20": {
+   "outcome": "REVOKED",
+   "revoker_role": "Patient",
+   "onchain_revoke": "SUCCESS",
+   "event": "ConsentRevoked(tokenId)",
+   "check_valid": false,
+   "complete": true,
+   "checks": {
+    "the receipt has status 1 and one log": true,
+    "the revocation root has changed": true,
+    "the record holds the new root": true
+   }
+  },
+  "S6-21": {
+   "outcome": "PASS",
+   "deletion": true,
+   "copies_remaining": 0,
+   "keys_remaining": 0,
+   "link_deleted": true,
+   "checks": {
+    "the destruction of the keys is recorded": true
+   }
+  },
+  "S6-22": {
+   "outcome": "REFUSED",
+   "unintelligibility": true,
+   "retained_blobs_opened": [],
+   "checks": {
+    "a copy of the ciphertext was kept": true,
+    "no blob opens": true
+   }
+  },
+  "S6-23": {
+   "outcome": "PASS",
+   "notification": true,
+   "recipients": [
+    "did:hospital:001"
+   ],
+   "missing": [],
+   "checks": {
+    "one notice names the recipient": true,
+    "it names the two releases": true,
+    "it names the modules received": true
+   }
+  },
+  "S6-19": {
+   "outcome": "DENIED",
+   "deny_code": "REVOKED",
+   "failed_checks": [
+    "VL"
+   ],
+   "state": "REVOKED",
+   "modules_released": [],
+   "time_source": "block-timestamp",
+   "check_valid": false,
+   "checks": {
+    "nothing is released": true,
+    "no proof is made": true
+   }
+  },
+  "S7-03": {
+   "outcome": "NO PROOF",
+   "failed_predicates": [
+    "NOT_REVOKED"
+   ],
+   "circuit_refused": true,
+   "failed_predicates_now": [
+    "OPENING"
+   ],
+   "checks": {
+    "no proof from the record as it is now": true
+   }
+  },
+  "S7-11": {
+   "outcome": "NO PROOF",
+   "circuit_refused": true,
+   "refused_at": [
+    "revocationRoot === live.root;",
+    "consentRoot === issued.root;",
+    "consentRoot === issued.root;"
+   ],
+   "checks": {
+    "the honest witness fails NOT_REVOKED alone": true,
+    "the revocation leaf of K22 is 1": true,
+    "the revocation leaf at j is 0 and its path leads to the revocation root of the chain": true
+   }
+  },
+  "S7-12": {
+   "outcome": "NO PROOF",
+   "circuit_refused": true,
+   "refused_at": [
+    "consentRoot === issued.root;"
+   ],
+   "checks": {
+    "the WINDOW check fails for the honest statement, and no other": true,
+    "the altered window holds t": true,
+    "the leaf index is that of the commitment of KEXP": true,
+    "the altered opening hashes to another commitment": true
+   }
+  },
+  "S7-13": {
+   "outcome": "NO PROOF",
+   "circuit_refused": true,
+   "refused_at": [
+    "tag === opened.out;",
+    "consentRoot === issued.root;"
+   ],
+   "checks": {
+    "every predicate holds for the honest witness": true,
+    "the tag opens to did:hospital:002 and not to the requester of K23": true
+   }
+  },
+  "CS-01": {
+   "outcome": "CREATED",
+   "state": "PENDING_SIGNATURE",
+   "transition_scheduled": true,
+   "checks": {
+    "the record holds a commitment": true,
+    "nothing is on chain yet": true,
+    "c binds Layan's wallet address": true,
+    "G and N are those Mr Faisal proposed": true
+   }
+  },
+  "CS-02": {
+   "outcome": "PENDING",
+   "approvals": "1/2",
+   "state": "PENDING_SIGNATURE",
+   "checks": {
+    "the identity of the guardian was verified": true
+   }
+  },
+  "CS-04": {
+   "outcome": "REFUSED",
+   "uncle_identity": "INVALID",
+   "uncle_reason": "AUTHORITY_MISMATCH",
+   "uncle_ward_match": false,
+   "uncle_signature_verifies": true,
+   "count_before": "1/2",
+   "count_after_uncle": "1/2",
+   "replay_verifies_for_its_own_consent": true,
+   "replay_verifies_for_layan": false,
+   "count_after_replay": "1/2",
+   "checks": {
+    "the selector offers the two parents only": true,
+    "the uncle is refused at Ward_match": true,
+    "the uncle's approval is not counted on a copy": true,
+    "the record of L still holds Mr Faisal's approval alone": true
+   }
+  },
+  "CS-03": {
+   "checks": {
+    "the token of L passes the check at its mint (c recomputed from the opening held in E)": true,
+    "the mint of L has its submit and confirm times": true,
+    "the event carries the token and the commitment": true,
+    "the token stores the commitment and the revocation state": true
+   },
+   "outcome": "ISSUED",
+   "state": "ACTIVE",
+   "approvals": "2/2",
+   "onchain_mint": "SUCCESS"
+  },
+  "CS-05": {
+   "outcome": "GRANTED",
+   "deny_code": null,
+   "failed_checks": [],
+   "modules_released": [
+    "Observation",
+    "Medication"
+   ],
+   "proof_verified": true,
+   "proving_ms": 2867.831,
+   "checks": {
+    "the time is the block timestamp": true,
+    "the proof was verified on chain": true
+   }
+  },
+  "CS-06": {
+   "outcome": "DENIED",
+   "deny_code": "REQUESTER-NOT-NAMED",
+   "failed_checks": [
+    "VI",
+    "VP"
+   ],
+   "state": "ACTIVE",
+   "modules_released": [],
+   "time_source": "block-timestamp",
+   "deny_codes": [
+    "REQUESTER-NOT-NAMED",
+    "PURPOSE-MISMATCH"
+   ],
+   "checks": {
+    "the row names the registrar and the request": true,
+    "nothing is released": true
+   }
+  },
+  "S6-29": {
+   "outcome": "DENIED",
+   "deny_code": "IDENTITY-INVALID",
+   "deny_codes": [
+    "IDENTITY-INVALID"
+   ],
+   "failed_checks": [
+    "VI"
+   ],
+   "modules_released": [],
+   "checks": {
+    "the request is signed by the wallet of did:hospital:003": true
+   }
+  },
+  "S6-13": {
+   "checks": {
+    "the token of KTR2 passes the check at its mint (c recomputed from the opening held in E)": true,
+    "the mint of KTR2 has its submit and confirm times": true,
+    "the transition is recorded": true,
+    "the re-issue is minted on chain": true,
+    "the old token is revoked on chain": true,
+    "the refusal records after_majority": true
+   },
+   "outcome": "REFUSED",
+   "reason": "GUARDIAN-AFTER-MAJORITY",
+   "reason_on_reissue": "FORMER-GUARDIAN",
+   "successor_state": "ACTIVE"
+  },
+  "CS-07": {
+   "checks": {
+    "the token of L2 passes the check at its mint (c recomputed from the opening held in E)": true,
+    "the mint of L2 has its submit and confirm times": true,
+    "the re-issue is signed by the patient over its commitment": true,
+    "one mint and one revocation on chain": true,
+    "the old consent names its successor": true,
+    "the transition records the destruction of the copy of L and its keys": true,
+    "no copy and no key of L remain right after": true,
+    "L2 is sealed from the source record": true
+   },
+   "outcome": "COMPLETED",
+   "successor_guardians": [
+    "did:patient:fe621c76-a591-b7be-5668-b77f00240d82"
+   ],
+   "successor_threshold": 1,
+   "old_token_valid": false,
+   "new_token_valid": true,
+   "successor_state": "ACTIVE"
+  },
+  "CS-08": {
+   "outcome": "GRANTED",
+   "deny_code": null,
+   "failed_checks": [],
+   "modules_released": [
+    "Observation",
+    "Medication"
+   ],
+   "following_day": true,
+   "day_of_the_transition": "2026-12-27",
+   "day_of_the_request": "2026-12-28",
+   "checks": {
+    "the proof was verified on chain": true
+   }
+  },
+  "CS-09": {
+   "outcome": "REVOKED",
+   "revoker_role": "Patient",
+   "deletion": true,
+   "unintelligibility": true,
+   "link_deleted": true,
+   "onchain_revoke": "SUCCESS",
+   "transactions_refused": 1,
+   "transaction": "0xfa7e4a75cb89f0803d0c601e71c964b15479a82aa78f99d0afb05850a449b9d5",
+   "checks": {
+    "copies of both consents were kept from before": true,
+    "no kept blob opens": true,
+    "the token is not valid any more": true,
+    "the revocation root has changed": true,
+    "the proof built before the revocation is refused on the revocation root": true,
+    "the mined transaction reverts for the reason of the call": true
+   }
+  },
+  "CS-10": {
+   "outcome": "PASS",
+   "notification": true,
+   "recipients": [
+    "Mitchell"
+   ],
+   "releases": 2,
+   "missing": [],
+   "checks": {
+    "the registrar is not a recipient": true,
+    "the data was received under both consents": true,
+    "the notice says that delivered data is not recalled": true
+   }
+  },
+  "CS-11": {
+   "outcome": "DENIED",
+   "deny_code": "REVOKED",
+   "failed_checks": [
+    "VL"
+   ],
+   "state": "REVOKED",
+   "modules_released": [],
+   "time_source": "block-timestamp",
+   "checks": {
+    "nothing is released": true
+   }
+  },
+  "CS-12": {
+   "outcome": "REJECTED",
+   "new_proof": "NO PROOF",
+   "reason_text": "tag already seen",
+   "transactions_refused": 2,
+   "transactions": [
+    "0x4fb9a850da32719c036c08370030af3bf39a6f8b80785d0d0060039c02d9f4c6",
+    "0x11cc778c6a6e8c7b7299b8819bf0588333783614c1c38cf671084cf376b65a6f"
+   ],
+   "checks": {
+    "the new proof fails on NOT_REVOKED": true,
+    "the proof built before is refused on the revocation root": true,
+    "the replayed proof is refused on its tag": true,
+    "the tampered copy is refused on its tag": true,
+    "the mined transactions revert for the reason of the call": true
+   }
+  },
+  "CS-13": {
+   "outcome": "ALL CHECKS PASSED",
+   "exit_code": 0
+  },
+  "S6-24": {
+   "outcome": "NO DATA RELEASED",
+   "tests": {
+    "test_revocation_while_the_proof_is_verified_releases_nothing": "passed",
+    "test_revocation_between_the_verification_and_the_release_releases_nothing": "passed"
+   },
+   "checks": {
+    "test_revocation_while_the_proof_is_verified_releases_nothing passed": true,
+    "test_revocation_between_the_verification_and_the_release_releases_nothing passed": true
+   }
+  }
+ },
+ "kept": {
+  "S5-11_revoked_did_parent_D": "did:key:zQ3shXLfVfFuYTM1GGv5Ps6fmfVunVwUGXYjgPyEjMaw7LUNx",
+  "S7-01_tx": "0x3af00b69933baeb9ee075489782720f787ab3f10dc096d55abaebc64bcc3aa6c",
+  "S7-10": {
+   "mode": "groth16",
+   "scheme": "Groth16/BN254 (circom+snarkjs), decision circuit, tree depth 16",
+   "circuit": "halah_decision",
+   "proof": {
+    "pi_a": [
+     "1640752837189953773961297462483248438844071955733226753820851240898040835383",
+     "10720790666790182800391836977853313657745973145551080679344988286108797192906",
+     "1"
+    ],
+    "pi_b": [
+     [
+      "6733791293187617324113906975278436929313899270505591369345150115848246660036",
+      "21224673114564197064741824856927225587363315798661878899312399942053596594190"
+     ],
+     [
+      "18620896987364907541214518774250774291867393526366142062244564264722071214560",
+      "4142453354318348663392751553407933275669381683317146483818862718256239000737"
+     ],
+     [
+      "1",
+      "0"
+     ]
+    ],
+    "pi_c": [
+     "7978956958758380897864874123282687128753473778760539351539772391257601188223",
+     "21711807032278844024823719443738187016770015445376894085215679998592673545324",
+     "1"
+    ],
+    "protocol": "groth16",
+    "curve": "bn128"
+   },
+   "publicSignals": [
+    "1798249248",
+    "1",
+    "1",
+    "16725",
+    "3779886349337055939256156996754403485407579366198896395096865419856891564295",
+    "21195537388916458125045706819584392696782007873382935769751914555995197281592",
+    "19217088683336594659449020493828377907203207941212636669271704950158751593251"
+   ],
+   "public": {
+    "t": "1798249248",
+    "role": "1",
+    "purpose": "1",
+    "context": "16725",
+    "tag": "3779886349337055939256156996754403485407579366198896395096865419856891564295",
+    "consentRoot": "21195537388916458125045706819584392696782007873382935769751914555995197281592",
+    "revocationRoot": "19217088683336594659449020493828377907203207941212636669271704950158751593251"
+   },
+   "tag": "3779886349337055939256156996754403485407579366198896395096865419856891564295",
+   "audit": {
+    "requester_did": "did:key:zQ3shVirGxqBdF1ugZj8wb9V29FobF7J6oR2WUinE77aY5hbk",
+    "nonce": "66304276736474523684895688339237462335751002653673148195467961607908272092",
+    "tag": "3779886349337055939256156996754403485407579366198896395096865419856891564295"
+   }
+  },
+  "retained": {
+   "K22": [
+    "Medication",
+    "Observation"
+   ],
+   "L": [
+    "Condition",
+    "Medication",
+    "Observation",
+    "Procedure"
+   ],
+   "L2": [
+    "Condition",
+    "Medication",
+    "Observation",
+    "Procedure"
+   ]
+  },
+  "root_before_K22": "9565173132075562219410588258732701595370215201684555636244116472482835039903",
+  "CS-04_uncle_signature": "0xd9824fa6cad2c7a622e924750f3054bedaf40c3a322622f5b58c8958c40f0e953b2c8ba7a16ecb8ae4730f6b6572e77a33b7c61c11f9815729ddcf96abef2cdd1c",
+  "transition_day": "2026-12-27",
+  "CS-08_tx": "0x34f367a4d6a0096c0ab8754537cc16c498e61fd8712d2702b1276a2330851dcc",
+  "CS-09": {
+   "proof": {
+    "mode": "groth16",
+    "scheme": "Groth16/BN254 (circom+snarkjs), decision circuit, tree depth 16",
+    "circuit": "halah_decision",
+    "proof": {
+     "pi_a": [
+      "8197795731592242169155199479857343001434595997344723132007715155262776042506",
+      "279914814683295158811356954539284862041512714301796954010598012721201654467",
+      "1"
+     ],
+     "pi_b": [
+      [
+       "3859908559508182625449296449933748066321796161638181130155442561438817099623",
+       "2525933435833125175320732841802289090249088139368191843253564037591337471534"
+      ],
+      [
+       "14466799464963007582694698485127663071718834657758248241042525900335608715810",
+       "19688369392507897280655001754943778343694478159974816147313551937712623129787"
+      ],
+      [
+       "1",
+       "0"
+      ]
+     ],
+     "pi_c": [
+      "7739113076869480905695222563282651829250334872436711240989138740539448131384",
+      "15765015993209612830811786340751898569327594464390751736898179388687849114099",
+      "1"
+     ],
+     "protocol": "groth16",
+     "curve": "bn128"
+    },
+    "publicSignals": [
+     "1798419960",
+     "1",
+     "1",
+     "16725",
+     "3584200410231536051731376055239297587677114197620883244408667376990984797825",
+     "10494444727908902991621332652555797123696657735861242804353703134521977539606",
+     "281972221746213863124882326367243663935181672022680681112646972016917354638"
+    ],
+    "public": {
+     "t": "1798419960",
+     "role": "1",
+     "purpose": "1",
+     "context": "16725",
+     "tag": "3584200410231536051731376055239297587677114197620883244408667376990984797825",
+     "consentRoot": "10494444727908902991621332652555797123696657735861242804353703134521977539606",
+     "revocationRoot": "281972221746213863124882326367243663935181672022680681112646972016917354638"
+    },
+    "tag": "3584200410231536051731376055239297587677114197620883244408667376990984797825"
+   },
+   "built": 33
+  },
+  "root_before_L2": "281972221746213863124882326367243663935181672022680681112646972016917354638"
+ },
+ "added": {
+  "S5-01": [
+   "34f1baf7-f19a-4444-b7dc-1fa491f367ce",
+   "e1205da6-7240-44ef-a92d-e7a0a932080b",
+   "48b192ab-5a6f-45c9-a869-8c856c9acdc6",
+   "4289be51-6b14-47e4-a6d9-54d29e6b9054"
+  ],
+  "S5-12": [
+   "b9a08c25-14cb-40a6-a900-d61d8daf762c",
+   "58f58dff-5725-44d7-8e4c-dea6e511c856",
+   "50b5b4cd-9d8a-4d31-bfee-9c881850f33a",
+   "8df78596-6312-4ff2-8f86-5646b32aa654",
+   "a70676a3-3165-498b-a7e6-64d5db7e57c8",
+   "ba6ca43e-f49f-4221-abf8-87e8a0bf59bb",
+   "caf1ec9d-e440-41f7-a59b-705640668230"
+  ],
+  "S5-02": [
+   "93e7f968-0b8c-4361-96b3-9806dbe40acc",
+   "4cc5a3cf-6dc8-44f4-8846-14a23038b28d",
+   "5df598ad-1f3e-4d81-aa5e-b6588147c5f8",
+   "852e6c05-b911-462b-b58a-0281b48eb955",
+   "b99594bc-d6e1-4f18-bb4c-1aa813259bb4",
+   "8ef3c116-f6eb-4e75-a645-aac93e4d4110",
+   "f7361521-c286-499f-8f1f-78ff9ab0f90d",
+   "df9ea047-008e-4966-a6e0-416aa1f46a66",
+   "0f29f71e-801c-4480-9ad8-6f0f06a64ccf",
+   "8032bd8e-d394-4929-834c-edc914afd4cf"
+  ],
+  "S5-03": [
+   "010c1fa4-11ae-4e5f-a41f-dafdfd4a647b",
+   "9dad5533-f28e-4677-a2ee-c5ac6df68410",
+   "7bc225fa-c90e-4026-b964-451f50bfbab9",
+   "755611cc-82ef-4953-b1df-f8a1e415eda0",
+   "ea638fea-076e-409f-b218-e4ac51ff11a4",
+   "29466858-d10f-4a44-b83e-bb841555d542",
+   "1e4c53e9-6cf2-4237-bf0d-33fb42230522",
+   "af68b5f7-457b-4213-8c0d-f1539d2faad2",
+   "2f1a05cd-a1b2-424e-9221-9d96c081a89f",
+   "bb1c6d2c-52c0-436a-ab20-d55e3e7fd429"
+  ],
+  "S5-04": [
+   "88ee7118-2d5f-40f4-89f3-6d0508afc606",
+   "7ab463be-116a-4922-856e-f89c614fb529",
+   "97f2ed5d-154c-4d55-b23c-70ba7c31728b",
+   "de573c44-c42c-4910-a48b-eb3004d2f971",
+   "670806b1-3c4e-43e4-b76c-2011cdbe56d0",
+   "30474a93-6cc7-49a8-9f81-ec9ae6f56dfa",
+   "43faa5a1-5652-44bd-b5e3-42feaad76057"
+  ],
+  "S5-05": [],
+  "S5-06": [],
+  "S5-07": [],
+  "S5-08": [],
+  "S5-09": [],
+  "S5-10": [],
+  "S5-11": [
+   "f5384827-3a3f-4776-a42a-f01085f70358",
+   "f00d08c1-ab45-410e-a3d5-84ece9749eec",
+   "7c361845-671a-4bb1-ae03-d39de5532b90"
+  ],
+  "S6-08": [
+   "81149e81-787c-496d-9d98-7c79329aad52",
+   "a5cdba5e-6f57-4e98-926b-a0020f066077",
+   "84414975-f43f-460b-b895-9f174017e17d",
+   "45835825-967c-4a27-8aad-a11ebb5dd929",
+   "cbd1197b-752b-4726-9441-936a433b253f",
+   "4b1fa9bf-54d4-4750-abf8-eaa1bbb43d9a",
+   "b26be5f0-68cd-46cb-916f-bac4187a7186",
+   "d8e838aa-fe61-47c1-a080-83e25f20acf5",
+   "d2086abb-7451-4644-bf9c-c5ae7fc55a8f",
+   "07c4026e-2e15-4ee8-b36a-5e2f89830158",
+   "53511f17-1ad3-48eb-805d-9fd3bd447e1c",
+   "51b893e4-2b10-4ced-8c4d-3d8bb66930fe",
+   "c45f9a64-33dc-4443-8c95-e3820afdda57",
+   "b9a37481-62e4-433a-8a04-b9b7cc8bf350"
+  ],
+  "S6-09": [
+   "981e7884-d211-4007-b230-4d6e6a3a9aeb",
+   "ab31dfd1-cc49-498a-84d2-126935a83c28",
+   "891cfe52-7b42-4352-8f86-6a069aa8b009",
+   "c0c30d88-4e44-40fc-a5b3-99df13825f36",
+   "31a11507-d89e-46c9-9da5-443b35188ea8",
+   "4967618b-9f50-44a7-bebf-90ef3c09b9e1",
+   "1b51b5e5-6c94-48f7-a2e1-d7a2647e0e50"
+  ],
+  "S6-07": [
+   "d022888a-f7cd-47fc-b563-fe50e11dca16",
+   "31ac1663-fd6b-4a92-b0d0-d16d197709ee",
+   "9db1b811-3701-4857-ba30-90706fb1aa51",
+   "aad11cef-017a-4dac-af29-6b40d87f3487",
+   "87ee46a0-a20e-4a84-833a-26794265e390",
+   "550ff4ec-b11c-4593-af09-21a141dc558f",
+   "0f626084-57bf-4bf9-b154-7d4cea7c42cb",
+   "ea47712f-af6c-4c1b-9e08-cc35065700e1",
+   "53790001-f251-439f-8126-acb0cebed363",
+   "83d7b44a-52c2-444d-8d76-50fdc3017fb6",
+   "842404a0-4f6c-481a-8f33-cbb1fda9b3fb"
+  ],
+  "S6-16": [
+   "1b4dbd6e-cc62-4d7d-9e3a-916431652e40",
+   "905a9931-8d92-4159-ac14-541db373b3bb",
+   "ea033879-87fc-4651-afb1-59187c0bb5db"
+  ],
+  "S6-01": [
+   "db6895a0-b043-4ed0-a9d2-ac881d8272ec",
+   "29d98620-3373-438a-9f73-6492be318b21",
+   "6a184519-ffd1-4519-a1d2-3928c6d41b56"
+  ],
+  "S7-01": [
+   "7a0c1e1b-e0b3-4550-8c01-e041ef77b0f6",
+   "ab92cdc0-c8d7-4569-af4f-d29659c2f792",
+   "15be893f-ab22-4e24-87f8-b8f8629692b9"
+  ],
+  "S6-03": [
+   "acf34b7c-7b09-4eef-a41e-3dd9767aeb98",
+   "b6ca3436-15f1-49d5-92f3-452f3a06e217",
+   "0fdb3c9f-08e0-4729-8728-ae34e578dab1"
+  ],
+  "S6-04": [
+   "8e2e7844-4846-4b5c-885a-f134d12ebc52",
+   "119ba79e-f7ad-4752-8ce8-4243c254d4cc",
+   "928e3909-b5cd-4896-a869-64e28fef9d89"
+  ],
+  "S6-05": [
+   "407341fb-ec11-421a-8e3d-b200235d98a4",
+   "476931b6-bd7a-4e69-aaff-3a2e52fa06b0",
+   "82c9084e-a200-4da3-bd42-13c59310ebd7"
+  ],
+  "S6-06": [
+   "f388ae53-b074-422c-80da-d558582043b4",
+   "9fc4b9c8-2bc7-4675-b9e6-50d22e7451e0",
+   "bc3a5774-3fc4-4c40-87d8-7d3a9efb85fc"
+  ],
+  "S6-14": [
+   "cf20d265-6039-4c69-ba26-726096d89e3b",
+   "05fd80d7-1a26-43d6-b0a6-66f82a743691",
+   "305d8ad2-4b09-4a2d-947e-c01f582fb7cd"
+  ],
+  "S6-15": [
+   "9743f5c8-b1c7-420d-88ab-2c2cac554389",
+   "42037af0-ac53-49c2-9b00-839976ab33a5",
+   "1fa6e891-3440-4690-bb16-2db80de58c4b"
+  ],
+  "S6-18": [
+   "1d3aeb26-689b-4f4f-aea6-ebf5afffa02c",
+   "85d92ef6-8039-473f-9555-3691674c1706",
+   "375bef6c-4d58-409b-8007-29c8818108d2"
+  ],
+  "S6-30": [],
+  "S7-04": [],
+  "S7-05": [],
+  "S7-06": [],
+  "S7-07": [],
+  "S7-08": [],
+  "S7-09": [],
+  "S6-02": [
+   "d664e3e9-6b69-4238-a953-f5ca131ab8b0",
+   "605e6283-0644-48ae-87a9-57015f5b21cf",
+   "d7d0b28e-4e88-4a49-90bc-ec4122d20ceb",
+   "e817e324-6c9c-4bde-ab47-1359d4f69e4b",
+   "e2416be4-9031-4188-9a93-da05354288d8",
+   "ab3598dd-6d61-4ff8-b811-391c6dc6b715",
+   "5b208fbe-30e1-4312-a0c6-fe6a6a2a22e0",
+   "d8aa2dac-fb1a-4483-a6c4-ef98b01a6793",
+   "e531ba4b-5b80-4e9d-8804-3d73994bccd6",
+   "9d450955-7222-460a-9fde-115f77ed4f39",
+   "1633e886-dd4c-4871-9681-6fa0f631f7f0",
+   "2a52453f-7b3d-46e5-af9c-24fe2fdf1ddf",
+   "8318209b-3824-49a3-ab12-afbbeed79f89",
+   "3258c0a3-163b-442b-8ee7-5656c9b274a0",
+   "e46c2b12-26d6-4618-9231-737a3fef40a9",
+   "cf14d89c-a627-4638-bef6-ac6d5298fb87"
+  ],
+  "S7-10": [],
+  "S6-12": [
+   "cbfd47b8-2981-4799-9d6f-3a44de769b76",
+   "debb13b9-26fb-42e0-9f97-dd0fd38f22af",
+   "48ae0de6-8da2-41a2-9c68-fa2e778cb52c"
+  ],
+  "S6-10": [
+   "41d7de27-e854-46e2-a159-3b4000c2aee7",
+   "a7da4b69-66e2-4716-b5c4-e4c05562bbd0",
+   "ebd3b341-2f2d-4092-997b-caae76b7fd4c",
+   "d98817cd-b2cb-4842-9ad6-82d6502c99cc",
+   "f4df0d35-1383-4032-9a2c-15a091eae326",
+   "cfb9cf8b-623d-482b-b1db-50f4f956bc59",
+   "280e9329-14f0-4388-88bc-1d2aa73e585a",
+   "4dc9a5f1-cd82-4452-ad4c-c40be3bff6ae",
+   "d466c34f-3dc1-4e71-a0f5-15d7b3d92da9",
+   "d9e0630e-1752-4206-b523-58bae2bd2a2f",
+   "7933ccb6-792a-41d0-8cdc-7116caf80248",
+   "eb89061b-a977-4aa0-b26e-083840e404dc",
+   "543542e4-7bf3-4ad9-b6d7-f44a9a6124a9",
+   "896e723f-13cb-4b93-92d4-88c62473a9cb",
+   "b3333281-afd0-48a9-b036-b563a429cf67",
+   "40e80f87-f236-473b-b3dd-0de8a04c7bd1",
+   "ae0fa5a2-43dc-4fc8-95d2-cd8a0fcacd89",
+   "2683f931-96ec-4ff6-874b-2fc134671459"
+  ],
+  "S6-25": [],
+  "S6-26": [],
+  "S6-27": [],
+  "S6-28": [],
+  "S6-11": [
+   "19ac1fd0-b198-401a-8855-1b4fb7757dc9",
+   "bbdb66f3-a8f6-4f08-a586-c7cd6961029d",
+   "54def989-00aa-44fa-9ad9-da9eb22ae144",
+   "1e51a96c-dffc-4210-a00e-9c51409cfae5",
+   "93bac8ac-9257-48de-a416-55288097ce44",
+   "60623735-13fd-4022-b36b-8230792a47bd",
+   "d289a742-9905-48c8-ade6-222fa524f8ce",
+   "8467499e-068d-48e2-870e-e13965986f08",
+   "28515051-0254-4c41-bc86-a3c19f07c1a9",
+   "587590f6-6325-4a2a-927d-00cbeadb44c6",
+   "02fd36a7-10b0-4e03-963e-1d4ae245247c",
+   "a445285b-bf82-4ac1-8695-e10cec2f6733",
+   "7352b60e-6d80-4182-bc7f-2f8147306e39",
+   "1102648e-1395-4b08-bb75-be713242273c",
+   "66524bd4-3b28-48ba-aa34-ed70bd8c13c3"
+  ],
+  "S6-17": [
+   "5301a939-739d-4ed9-8a61-5a585c51049c",
+   "38d442d9-3c52-4328-8b51-f802c1989ba2",
+   "004fc401-f520-4967-9f07-a1683b6f883c"
+  ],
+  "S7-02": [],
+  "S6-20": [
+   "a23d0346-2708-4274-b774-68a586d94675",
+   "1114aef6-fd34-4f14-9a0f-efeaa06ebe3e",
+   "24158a9f-550c-493c-8edf-53a4dcce32f5",
+   "2dcd5b28-41c9-404b-a817-299fcc6e3f89"
+  ],
+  "S6-21": [],
+  "S6-22": [],
+  "S6-23": [],
+  "S6-19": [
+   "cebe6894-85e0-4641-b034-e444cdeb38a1",
+   "9275f641-9286-49b0-bf2c-3bd7766e3f6f",
+   "5c3d21bb-a9ad-4f2b-a5a3-106e336db05f"
+  ],
+  "S7-03": [],
+  "S7-11": [],
+  "S7-12": [],
+  "S7-13": [],
+  "CS-01": [
+   "e4db7184-4aa1-4da9-9391-5c9caee9889e",
+   "c29319a5-4135-4348-8fe5-1e973c65bdcc"
+  ],
+  "CS-02": [
+   "71b3d3c4-e074-4adb-8749-b6fb8c0e198c",
+   "c8aaf40b-3421-43c6-92bd-a38ecf0a3e2e"
+  ],
+  "CS-04": [],
+  "CS-03": [
+   "76e81c06-fb8f-4aeb-b2e7-1b7c1768baeb",
+   "a2ca8197-68af-4e36-9030-5f47b8c714a5",
+   "cf43bafa-3b6c-45ca-beec-a32dc160f01d",
+   "b1132857-a93f-49c3-ba2a-49662f89ac27"
+  ],
+  "CS-05": [
+   "08957295-b8a4-41e4-998b-903fc255f972",
+   "d00a3ace-e7d0-4dad-98df-f493816899ff",
+   "8c238c9c-ccfe-4eb9-8b8c-786635056fbb"
+  ],
+  "CS-06": [
+   "d36326b7-c497-43eb-b670-4c2b8d1d3304",
+   "1ce32091-d6d1-408b-b720-68f02d4cf574",
+   "be7da29a-7738-4529-8f08-6ebdad3644c5"
+  ],
+  "S6-29": [],
+  "S6-13": [
+   "ac9b29a6-8181-495c-a0e0-21d2613be154",
+   "1bbde209-5173-4e8a-ab66-a533874c640d",
+   "48d7b2fa-4d62-441b-8e03-d60d12c6d602",
+   "b7ce4d96-5e22-4291-b735-424cfd834350",
+   "8cc936aa-ddcb-4bb9-b20a-7fe0bc429c11",
+   "194babb9-1d6e-42d7-b478-eab7ba08c006",
+   "25460fd6-eced-4ec2-b242-5e5b8696ab62"
+  ],
+  "CS-07": [
+   "d93339d7-8944-4a1c-8b76-b8263799888e",
+   "49ca7cfc-194b-460e-b4b8-8bc7371b8bb7",
+   "91fdd811-3589-4ad1-b3df-72a4930c96f4",
+   "c987b62b-7727-4eda-ae6a-de447f55f250",
+   "d0b28fc2-98f1-4748-adf3-6a3cb0987563"
+  ],
+  "CS-08": [
+   "ca932598-9e29-4aa4-a5ad-6580ab5dc630",
+   "86ef68c6-94b3-4d7b-9a82-201a656a9e8c",
+   "d01cd597-e39f-45c7-a712-b45e221e36d7"
+  ],
+  "CS-09": [
+   "a86843c7-672e-4879-bca7-f386e0c06eb5",
+   "a4cf92a0-8c5a-48f3-8838-ea928cb8b269",
+   "cae61b52-1ab3-4112-8aac-3e6600a5555a",
+   "a1f1c77e-bfea-4686-b585-97c99d320c05"
+  ],
+  "CS-10": [],
+  "CS-11": [
+   "b2fd95d0-af88-4d22-84c2-296e491620a9",
+   "83f71f54-f772-4895-b627-1606b990e61b",
+   "9a029c38-517a-428f-9449-aff52ea6aed6"
+  ],
+  "CS-12": [],
+  "CS-13": [],
+  "S6-24": []
+ },
+ "time_moves": [],
+ "closed": true,
+ "rehearsal": false,
+ "trial": false,
+ "calls": [
+  {
+   "scenario": "S5-01",
+   "call": "consents(token) of K22",
+   "function": "consents",
+   "from": null,
+   "block": 12413226,
+   "refused": false,
+   "reason": null,
+   "answer": [
+    14109787767287966976827806670488446226297603981410207750239337829645335782364,
+    false
+   ],
+   "token": 1
+  },
+  {
+   "scenario": "S5-01",
+   "call": "checkValid(token) of K22",
+   "function": "checkValid",
+   "from": null,
+   "block": 12413226,
+   "refused": false,
+   "reason": null,
+   "answer": true,
+   "token": 1
+  },
+  {
+   "scenario": "S5-08",
+   "call": "consentCount afterwards",
+   "function": "consentCount",
+   "from": null,
+   "block": 12413315,
+   "refused": false,
+   "reason": null,
+   "answer": 3
+  },
+  {
+   "scenario": "S5-09",
+   "call": "checkValid afterwards",
+   "function": "checkValid",
+   "from": null,
+   "block": 12413316,
+   "refused": false,
+   "reason": null,
+   "answer": true,
+   "token": 1
+  },
+  {
+   "scenario": "S5-10",
+   "call": "transferFrom by the holder of the token",
+   "function": "transferFrom",
+   "from": "0x1e530859EDe7C5B22597863f7b940Ef26A88c93F",
+   "block": 12413317,
+   "refused": true,
+   "reason": "Soulbound Token",
+   "answer": null,
+   "token": 1
+  },
+  {
+   "scenario": "S5-10",
+   "call": "ownerOf afterwards",
+   "function": "ownerOf",
+   "from": null,
+   "block": 12413317,
+   "refused": false,
+   "reason": null,
+   "answer": "0x1e530859EDe7C5B22597863f7b940Ef26A88c93F",
+   "token": 1
+  },
+  {
+   "scenario": "S7-01",
+   "call": "the proof read back from the transaction, verified again",
+   "function": "verifyProof",
+   "from": null,
+   "block": 12413342,
+   "refused": false,
+   "reason": null,
+   "answer": true,
+   "tx_hash": "0x3af00b69933baeb9ee075489782720f787ab3f10dc096d55abaebc64bcc3aa6c",
+   "event": {
+    "tag": "11277763671327741551273395678737947336135427760128958804937452823051440573630",
+    "t": "1798248888",
+    "role": "1",
+    "purpose": "1",
+    "context": "16725",
+    "consentRoot": "12153124047302230140379687218577105676907099084970450428638750625161582722122",
+    "revocationRoot": "19217088683336594659449020493828377907203207941212636669271704950158751593251",
+    "result": true
+   }
+  },
+  {
+   "scenario": "S6-20",
+   "call": "checkValid after the revocation",
+   "function": "checkValid",
+   "from": null,
+   "block": 12413398,
+   "refused": false,
+   "reason": null,
+   "answer": false,
+   "token": 1,
+   "revocation_root_before": "9565173132075562219410588258732701595370215201684555636244116472482835039903",
+   "revocation_root_after": "5091759161805411312004920478023566152504892993565270197956064021370559481034"
+  },
+  {
+   "scenario": "S6-19",
+   "call": "checkValid of the token K22 had",
+   "function": "checkValid",
+   "from": null,
+   "block": 12413401,
+   "refused": false,
+   "reason": null,
+   "answer": false,
+   "token": 1
+  },
+  {
+   "scenario": "CS-03",
+   "call": "consents(token) of Layan's consent",
+   "function": "consents",
+   "from": null,
+   "block": 12415603,
+   "refused": false,
+   "reason": null,
+   "answer": [
+    6415396218731540311615342121168363965062277892434415618317514633102044776477,
+    false
+   ],
+   "token": 9
+  },
+  {
+   "scenario": "CS-07",
+   "call": "checkValid of the old token",
+   "function": "checkValid",
+   "from": null,
+   "block": 12419935,
+   "refused": false,
+   "reason": null,
+   "answer": false,
+   "token": 9
+  },
+  {
+   "scenario": "CS-07",
+   "call": "checkValid of the new token",
+   "function": "checkValid",
+   "from": null,
+   "block": 12419935,
+   "refused": false,
+   "reason": null,
+   "answer": true,
+   "token": 11
+  }
+ ],
+ "contracts": {
+  "token": "0x68804fF98F83679891aFC81155BA12616BCE3691",
+  "verifier": "0x4C56a67c441aa40881f220C3c4d055c46A807F0B"
+ },
+ "build": {
+  "commit": "5fa33aac73058cb34d709d87d3f70fe34b71e742",
+  "working_tree_changed": false,
+  "checksum": "ff6b3f7b08c08d62a67212142faa9038bbe4b64b7b59d2ab2680a2cdd6f9d6bc",
+  "files": {
+   "app.py": "f5a10b30771d2bc3486b5cfac983f54559105067e4fc12fae750db2847251bcf",
+   "halah_theme.py": "3eec661cb05988a19d69a553c62953b866a80e6f3871312877dff2c45127553b",
+   "services/consent_service.py": "701dc219865ecf246b3287994e8409848459a26a5964a108fe8fd0759a66e333",
+   "services/identity_service.py": "9943bf4e967cdac050571283c667e54b8ec61eaa9e522694f59a63bfa7eadf5b",
+   "services/wallet_signing.py": "2fa1331275135d36d2c5fcb852a9fd41c0655048f91a48617beddbf4861bf4fd",
+   "services/merkle_service.py": "116ccfb4f0a1028e6618356aa6bc7bed97444973584c3d35147b98303b926a40",
+   "services/access_service.py": "b833e2831d1ef2989f8c02e55a4e73cc8d2163ec39ed59ea5b31c4e0c4e62357",
+   "services/blockchain_service.py": "950659c5cbd18c2edabfffad6f92c28764f11cae84001ae9422d9f01615bc0c9",
+   "services/zk_service.py": "a00d13ba81545cea814d260c473db1468e5e0bc08a7b554ca5c3efb693e6067f",
+   "services/release_service.py": "957b7d1529a4482bd0c2a78cc94e913bad66b5d2e8dcfa675e0fe0c5dc5674aa",
+   "services/revocation_service.py": "023284acacae8230c8d77b65f97153e654133cbbab99b85b579e6a52bb781471",
+   "services/credential_status.py": "3079cdbb69a60fcac98c5cafcac4191533cd2f862143fc1eb8c5e46c3da6c249",
+   "services/evaluation_service.py": "c14b0f1828f447b3cd3a4c56d6fc9547e4b1eee2e88a79ce11c64759f0ae284a",
+   "services/anchor_service.py": "ed929da0e72f6c852a7256c1868d060ce104dc965a275603bfa23f9e2e7d482c",
+   "services/key_store.py": "66d52520cff1c46b4e5e14f7abfa117c8b0f3c2cf4327d40126caf8777f4231c",
+   "services/commitment_service.py": "d1998e94e51205b52d9618357ef751674efe4ef588bab313f882a4f1e4fe5496",
+   "services/did_resolver.py": "01696ad4392d9bd807bf54c9e00bd126de1258be0e9f95bab5a794f1cd811c48",
+   "services/trigger_service.py": "1a34862656418835159b05c1f95bbf17fc91004e89979de6cbb7aca9b2f1bdfb",
+   "services/request_service.py": "079034c732488dd859c78512f02f0b52f7375e1d7bc19002a7383c772337dcd7",
+   "services/chain_settings.py": "1ea3056e9f74b67e1c294b9faccb97eac94393473632c5315a896fd6a9fa20aa",
+   "services/state_service.py": "d800d841ffdf0e98393b09e8c8576022a3409dd3306209b97bc4a110286659c9",
+   "services/safe_text.py": "c3c0a0beb1bf85dddeca05d41a4c744d5e3465011c68a33a61a476dae4e9cfff",
+   "services/time_source.py": "bb55b920678b3d8e35a4045e6d376c820c79790b9b4560a863b39d8387004701",
+   "services/capacity_service.py": "a8135b7137ee760253c676d08cc1b3bb17c56f4c6d77b650f16631306301d60e",
+   "services/zk_decision_service.py": "f0d5cf6f617c6d44eb6c53c75f7fbbd26c0f94f323f80ae994b3d4e07d26c761",
+   "services/data_vault.py": "f55df9f6e87b682236b295be468543bdcc7eae6836490636fc201b49e6f2448a",
+   "services/notification_service.py": "d1395e7f2a06722604ee125c9dc90ba52a4229c7254a98348b63d17e4c96bc5c",
+   "blockchain/onchain_ui.py": "81d13ffec127b3487c2b24fdbde83266077fe8fb7ab2b7f427a802710b6a80f5",
+   "blockchain/deploy.py": "139e3d2fd18bac205dd171203fafffb85dc634f9897b29d533e2ebf4a15867d9",
+   "blockchain/mint_cli.py": "fc031978f78941dee0744fb9fac91ae963485654fe9a523b289a3c14236d4654",
+   "blockchain/contract_v4.py": "388d9f08d497572a8a2b6a4e13e0f452ec466d11a4dc6e3d855958e9670bd3e2",
+   "blockchain/verify_tx.py": "ce7b95d25e5e539d25bde0cbbc796fbc1b91abb22d83735e4a47ba5a6e6bd338",
+   "blockchain/contract.py": "685493e38e13198bb74a368b2e7992e788d4caa2308f155b9797a0537340bc90",
+   "blockchain/patch_app.py": "aa335fbc8c1a147e45319ebad047a52293fe34a587893692e983dd7526810033",
+   "blockchain/__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "blockchain/sepolia_check.py": "5077d322f169d50def0bb7c37b671a1b2d1a531ba6a9445e96ea67efe9f7255f",
+   "blockchain/deploy_v4.py": "d6b11fe33e4ba7042d5da63ffbd0e6ee56f9819ee6b4fca09e2ce305df6e1974",
+   "blockchain/abi/ConsentSBTv4.json": "433fa4a2c19302ca6f0482181701b4df3317f504aeb8f38b750f075754fbb969",
+   "blockchain/abi/PoseidonT3Deployer.json": "e5990613ba52e19b58651448a2fb95a6258ae71f07be73691de3d97a6bcd4307",
+   "blockchain/abi/ConsentSBTv4_d8.json": "2f8ce4d8a7ff3840562a6a12fb781af50a58a4f07ee05b86d582a286cc637d84",
+   "blockchain/abi/ConsentSBTv2.json": "7a0339b8b029366cb4fe2a03dad8518f31bf6d9913097e78c0fa06c2e4887606",
+   "blockchain/abi/ConsentDecisionVerifier.json": "f7c72a3498999e4cc3533771147530f31d28d74d3a8ae6d0d3ebc6afa2c152d4",
+   "blockchain/abi/ConsentTreeVectors.json": "20848989a64e8e345d3ff354fac9f95b70c430895d4ed1f9d8e60fcdcdcaae2c",
+   "blockchain/abi/HalahDecisionVerifier.json": "825dfbc99d57538e34432f21e4ef9c8092d227d37083f82932e48c0cd4657b80",
+   "blockchain/abi/PoseidonT3.json": "98be0f25f05b8d21b08513627676f85b506858a6f0bebb8660de98f73766d991",
+   "blockchain/abi/MockDecisionVerifier.json": "3acbc52db899d809132372047d442f9a4f1327e8b5ee9764f99174424d25d1d5",
+   "blockchain/abi/ConsentSBTv3.json": "a10c451d0613217d1da587abbfc1bb17ff2a7330373dd4d183b22f45fc58e226",
+   "blockchain/contracts/contract.py": "60af56691e7c566b49c0d7a8e7354bdf4497bb99d86b5192004f315bb2aae406",
+   "database/models.py": "7d69b8b1defccf639f78e97023287d928bdf3f15cb780a56cde7aa4448dcee8a",
+   "database/consent_db.py": "a2699c027bd7b901a20d0b7f67e000d1c9e8f8cfedf54d8ed9a4f062b471d729",
+   "database/repository.py": "cc0bc2253d01c1a2af03c700d59cfbe054808f0a546614cbf8b69bbe3f6e9c00",
+   "database/db.py": "51ad71a5ffdb181477574a4bc23ff47a429fb2b5b65edf1cb47eb589652bed0e",
+   "database/did_mapping.py": "21ef0e86790ac743ba56ce0cc085a269f4568e8b748efa213af5fd6c6f72bc6d",
+   "database/audit_db.py": "5e766f6e8338899e51a4449641f76a9bdb67fa05d7b3457ad6da828089638c36",
+   "models/consent.py": "93442b6766c261004ef231f2b6fb6f5740c49b439ebff3484452dd7cf5f51312",
+   "models/access.py": "7b271f805f90b881f1dc7db595f0e1a73366e08915321f8c62dc63cb36d14f13",
+   "zk/prove_decision.js": "cc587937621c78bcd6ae67e6c3ab657dc2cd5d85a477e3db6b1088a2b6c1536d",
+   "zk/verify_decision.js": "651b5f9176a0a6617ad825d6acfe170b29e9d8927b541b8cb91278909fa3dcf8",
+   "zk/prove.js": "01b633d8c6fd14f4553f2cab32c07d665d1d4d045d76f2be4efd53505209335e",
+   "zk/verify.js": "f7281b91c447742f10de1ba0af7c89a2ef7b5fd3cabe679cc15e6a07f2721d4f",
+   "zk/poseidon_cli.js": "40c82e70852e6e4fb0a558f75ce53ffc61d4924e8e241e06c6bf7d9dd81259a5",
+   "zk/time_proof.js": "50b4b0d071b9a3c23c04bfcac1f4b5442c8c07537469e83e342422bd7dab91f3",
+   "zk/ceremony/halah_decision_verification_key.json": "ffd042ff1824734d51b52c112c72352c8afdf932f63865bb043d883514a96a9f",
+   "zk/ceremony/halah_decision_ceremony.json": "ded16bc667d305cf11c3a27e316ee4184343018ffaf91ab8478ed23ce00edd13",
+   "data/credentials/demo_credentials.json": "49552fe37af457615a47f1d761502fd3614551e50dad85c9ef7aaf0f82b88014",
+   "tools/final_run.py": "acb186f0ef324252f986b360cc87ae63b6c1209ebbc54246963d7dfe091b224d",
+   "tools/final_run_screens.py": "860d4aca0bfe6eea1bf19542f37a64f0f3bf46860aba903f8f79a6f25b82085e",
+   "tools/final_run_scenarios.json": "9d7356b5abb2ac2034271855238ab77e908851f8e4bf47eae68f359fb90ce7fd",
+   "tools/verify_poc.py": "fbe9ddd0bb593ee9e354b8b18618c5fd523e9d9ce90b51f49d0c168ff9888b88",
+   "tools/issue_demo_credentials.py": "7b0ee1344b01c2fbb8599732eaa07aeb99afada0857904698aeee1ecac5bbf8e",
+   "tools/measure_local_timing.py": "fc891f9cf23427992b7bb176710bd6b413ea2ce3b965cd1b27e8964fc54ec83d",
+   "tools/measure_proof_timing.py": "e7835200e557abda32ea94fc8f58f19c7c575fb724f28321a36508d850fe2dea",
+   "tools/submit_confirmation.py": "c3db5d2fcccf8d561b25f140f1bd8a903142ff4dc315d2bee46dea11030c8dd4",
+   "tools/measure_gas_depth.py": "c59c4ce1e3f0156db6afaf8bedeb2a5a0d5821604f8abc440d8364b880c47e39",
+   "tools/linkage_rate.py": "d050ce35f90e5c7cfce81a5068adec03d178bdbe55d19dd4a1fc0603c9cda9bb"
+  }
+ },
+ "credentials": {
+  "issued_at": "2026-12-26T01:09:01",
+  "count": 15,
+  "birth_date_of_layan_and_the_transition_patient": "2008-12-27",
+  "file": "app/credentials/run_credentials.json"
+ },
+ "reached": 3,
+ "attempts": {
+  "S5-01:creation and the first approval": [],
+  "S5-12:": [],
+  "S5-01:the mint and the token": [],
+  "S5-02:": [],
+  "S5-03:": [],
+  "S5-04:": [],
+  "S5-05:": [],
+  "S5-06:": [],
+  "S5-07:": [],
+  "S5-08:": [],
+  "S5-09:": [],
+  "S5-10:": [],
+  "S5-11:": [],
+  "S6-08:creation, issue and the request inside the window": [],
+  "S6-09:creation and one approval": [],
+  "S6-07:": [],
+  "S6-16:": [],
+  "S6-01:": [],
+  "S7-01:": [],
+  "S6-03:": [],
+  "S6-04:": [],
+  "S6-05:": [],
+  "S6-06:": [],
+  "S6-14:": [],
+  "S6-15:": [],
+  "S6-18:": [],
+  "S6-30:": [],
+  "S7-04:": [],
+  "S7-05:": [],
+  "S7-06:": [],
+  "S7-07:": [],
+  "S7-08:": [],
+  "S7-09:": [],
+  "S6-02:creation, issue and the granted request": [],
+  "S7-10:the kept proof": [],
+  "S6-02:the guardian's revocation": [],
+  "S7-10:the kept proof presented": [],
+  "S6-12:": [],
+  "S6-10:": [],
+  "S6-25:": [],
+  "S6-26:": [],
+  "S6-27:": [],
+  "S6-28:": [],
+  "S6-11:creation and the request the day before": [],
+  "S6-08:after the expiry": [],
+  "S6-09:after the expiry": [],
+  "S6-17:": [],
+  "S7-02:": [],
+  "S6-20:": [],
+  "S6-21:": [],
+  "S6-22:": [],
+  "S6-23:": [],
+  "S6-19:": [],
+  "S7-03:": [],
+  "S7-11:": [],
+  "S7-12:": [],
+  "S7-13:": [],
+  "CS-01:": [],
+  "CS-02:": [],
+  "CS-04:": [],
+  "CS-03:": [],
+  "CS-05:": [],
+  "CS-06:": [],
+  "S6-29:": [],
+  "S6-11:the request after midnight": [],
+  "S6-13:": [],
+  "CS-07:": [],
+  "CS-08:": [],
+  "CS-09:": [],
+  "CS-10:": [],
+  "CS-11:": [],
+  "CS-12:": [],
+  "CS-13:": [],
+  "S6-24:": []
+ },
+ "specs": {
+  "K22": {
+   "patient": "did:patient:5f01f823-c8e8-9e40-c911-54b7b1ad843a",
+   "patient_address": "0x83Eb7DC7Cc271622fBA4Ad33B948f353BD695a7A",
+   "clinician": "did:key:zQ3shVirGxqBdF1ugZj8wb9V29FobF7J6oR2WUinE77aY5hbk",
+   "guardians": [
+    "did:key:zQ3shdBiT2mKUc1ciWwbtC9eeY2Vt7PMZRgZ4rV34xgYoX4zv",
+    "did:key:zQ3shrwuBgdhzfpUZUQ7sZ6xY4xMBKA3aVwEA4Ww47Wk7zVpj"
+   ],
+   "threshold": 2,
+   "scope": [
+    "Observation",
+    "Medication"
+   ],
+   "context": "AU",
+   "trigger": null,
+   "start": "2026-12-26 01:08:00",
+   "expiry": "2027-01-25 01:08:00"
+  },
+  "K23": {
+   "patient": "did:patient:5f01f823-c8e8-9e40-c911-54b7b1ad843a",
+   "patient_address": "0x83Eb7DC7Cc271622fBA4Ad33B948f353BD695a7A",
+   "clinician": "did:key:zQ3shVirGxqBdF1ugZj8wb9V29FobF7J6oR2WUinE77aY5hbk",
+   "guardians": [
+    "did:key:zQ3shdBiT2mKUc1ciWwbtC9eeY2Vt7PMZRgZ4rV34xgYoX4zv",
+    "did:key:zQ3shrwuBgdhzfpUZUQ7sZ6xY4xMBKA3aVwEA4Ww47Wk7zVpj",
+    "did:key:zQ3shsscKNaGzpTYQhQJaQ7KRFfP6pFdKpLfUAMPEBZkdc73t"
+   ],
+   "threshold": 2,
+   "scope": [
+    "Observation",
+    "Medication"
+   ],
+   "context": "AU",
+   "trigger": null,
+   "start": "2026-12-26 01:09:24",
+   "expiry": "2027-01-25 01:09:24"
+  },
+  "K35": {
+   "patient": "did:patient:5f01f823-c8e8-9e40-c911-54b7b1ad843a",
+   "patient_address": "0x83Eb7DC7Cc271622fBA4Ad33B948f353BD695a7A",
+   "clinician": "did:key:zQ3shrjgBpU1dugUDjL8nhWkonWjn8ZcfZRPPzhTyJVppnDmo",
+   "guardians": [
+    "did:key:zQ3shdBiT2mKUc1ciWwbtC9eeY2Vt7PMZRgZ4rV34xgYoX4zv",
+    "did:key:zQ3shrwuBgdhzfpUZUQ7sZ6xY4xMBKA3aVwEA4Ww47Wk7zVpj",
+    "did:key:zQ3shjfmUK52b2owANSKYApRbLDMUYwBEnbYq27uC7p9vrR6M",
+    "did:key:zQ3shXLfVfFuYTM1GGv5Ps6fmfVunVwUGXYjgPyEjMaw7LUNx",
+    "did:key:zQ3shN7Akvu2xSagpnh9eknihjZzbKEAjTFUBHnRFH66g5z29"
+   ],
+   "threshold": 3,
+   "scope": [
+    "Observation"
+   ],
+   "context": "AU",
+   "trigger": null,
+   "start": "2026-12-26 01:25:00",
+   "expiry": "2027-01-25 01:25:00"
+  },
+  "KPEND": {
+   "patient": "did:patient:5f01f823-c8e8-9e40-c911-54b7b1ad843a",
+   "patient_address": "0x83Eb7DC7Cc271622fBA4Ad33B948f353BD695a7A",
+   "clinician": "did:key:zQ3shVirGxqBdF1ugZj8wb9V29FobF7J6oR2WUinE77aY5hbk",
+   "guardians": [
+    "did:key:zQ3shdBiT2mKUc1ciWwbtC9eeY2Vt7PMZRgZ4rV34xgYoX4zv",
+    "did:key:zQ3shXLfVfFuYTM1GGv5Ps6fmfVunVwUGXYjgPyEjMaw7LUNx"
+   ],
+   "threshold": 2,
+   "scope": [
+    "Observation"
+   ],
+   "context": "AU",
+   "trigger": null,
+   "start": "2026-12-26 01:26:00",
+   "expiry": "2027-01-25 01:26:00"
+  },
+  "KEXP": {
+   "patient": "did:patient:5f01f823-c8e8-9e40-c911-54b7b1ad843a",
+   "patient_address": "0x83Eb7DC7Cc271622fBA4Ad33B948f353BD695a7A",
+   "clinician": "did:key:zQ3shVirGxqBdF1ugZj8wb9V29FobF7J6oR2WUinE77aY5hbk",
+   "guardians": [
+    "did:key:zQ3shdBiT2mKUc1ciWwbtC9eeY2Vt7PMZRgZ4rV34xgYoX4zv",
+    "did:key:zQ3shrwuBgdhzfpUZUQ7sZ6xY4xMBKA3aVwEA4Ww47Wk7zVpj"
+   ],
+   "threshold": 2,
+   "scope": [
+    "Observation"
+   ],
+   "context": "AU",
+   "trigger": null,
+   "start": "2026-12-26 01:29:24",
+   "expiry": "2026-12-26 01:34:14"
+  },
+  "KPOST": {
+   "patient": "did:patient:5f01f823-c8e8-9e40-c911-54b7b1ad843a",
+   "patient_address": "0x83Eb7DC7Cc271622fBA4Ad33B948f353BD695a7A",
+   "clinician": "did:key:zQ3shVirGxqBdF1ugZj8wb9V29FobF7J6oR2WUinE77aY5hbk",
+   "guardians": [
+    "did:key:zQ3shdBiT2mKUc1ciWwbtC9eeY2Vt7PMZRgZ4rV34xgYoX4zv",
+    "did:key:zQ3shrwuBgdhzfpUZUQ7sZ6xY4xMBKA3aVwEA4Ww47Wk7zVpj"
+   ],
+   "threshold": 2,
+   "scope": [
+    "Observation"
+   ],
+   "context": "AU",
+   "trigger": null,
+   "start": "2026-12-26 01:30:48",
+   "expiry": "2026-12-26 01:35:38"
+  },
+  "KPRE": {
+   "patient": "did:patient:5f01f823-c8e8-9e40-c911-54b7b1ad843a",
+   "patient_address": "0x83Eb7DC7Cc271622fBA4Ad33B948f353BD695a7A",
+   "clinician": "did:key:zQ3shVirGxqBdF1ugZj8wb9V29FobF7J6oR2WUinE77aY5hbk",
+   "guardians": [
+    "did:key:zQ3shdBiT2mKUc1ciWwbtC9eeY2Vt7PMZRgZ4rV34xgYoX4zv",
+    "did:key:zQ3shrwuBgdhzfpUZUQ7sZ6xY4xMBKA3aVwEA4Ww47Wk7zVpj"
+   ],
+   "threshold": 2,
+   "scope": [
+    "Observation"
+   ],
+   "context": "AU",
+   "trigger": null,
+   "start": "2026-12-28 01:32:12",
+   "expiry": "2027-01-25 01:32:12"
+  },
+  "KGR": {
+   "patient": "did:patient:5f01f823-c8e8-9e40-c911-54b7b1ad843a",
+   "patient_address": "0x83Eb7DC7Cc271622fBA4Ad33B948f353BD695a7A",
+   "clinician": "did:key:zQ3shpdJ1V33yp3hTUvCRi25aE5yHjoMj4bWmPBtcY1CMTFkB",
+   "guardians": [
+    "did:key:zQ3shdBiT2mKUc1ciWwbtC9eeY2Vt7PMZRgZ4rV34xgYoX4zv",
+    "did:key:zQ3shrwuBgdhzfpUZUQ7sZ6xY4xMBKA3aVwEA4Ww47Wk7zVpj"
+   ],
+   "threshold": 2,
+   "scope": [
+    "Observation",
+    "Medication"
+   ],
+   "context": "AU",
+   "trigger": null,
+   "start": "2026-12-26 01:38:24",
+   "expiry": "2027-01-25 01:38:24"
+  },
+  "KTRG": {
+   "patient": "did:patient:5f01f823-c8e8-9e40-c911-54b7b1ad843a",
+   "patient_address": "0x83Eb7DC7Cc271622fBA4Ad33B948f353BD695a7A",
+   "clinician": "did:key:zQ3shVirGxqBdF1ugZj8wb9V29FobF7J6oR2WUinE77aY5hbk",
+   "guardians": [
+    "did:key:zQ3shdBiT2mKUc1ciWwbtC9eeY2Vt7PMZRgZ4rV34xgYoX4zv",
+    "did:key:zQ3shrwuBgdhzfpUZUQ7sZ6xY4xMBKA3aVwEA4Ww47Wk7zVpj"
+   ],
+   "threshold": 2,
+   "scope": [
+    "Observation",
+    "Medication"
+   ],
+   "context": "AU",
+   "trigger": "Hospital admission confirmed",
+   "start": "2026-12-26 01:41:12",
+   "expiry": "2027-01-25 01:41:12"
+  },
+  "KTR": {
+   "patient": "did:patient:cba958fc-9355-f095-bf77-d56a20511339",
+   "patient_address": "0x15B99f070cd2F6431B3892F8E4a152B9a8bdf298",
+   "clinician": "did:key:zQ3shVirGxqBdF1ugZj8wb9V29FobF7J6oR2WUinE77aY5hbk",
+   "guardians": [
+    "did:key:zQ3shdBiT2mKUc1ciWwbtC9eeY2Vt7PMZRgZ4rV34xgYoX4zv",
+    "did:key:zQ3shrwuBgdhzfpUZUQ7sZ6xY4xMBKA3aVwEA4Ww47Wk7zVpj"
+   ],
+   "threshold": 2,
+   "scope": [
+    "Observation",
+    "Medication"
+   ],
+   "context": "AU",
+   "trigger": null,
+   "start": "2026-12-26 01:43:12",
+   "expiry": "2027-01-25 01:43:12"
+  },
+  "L": {
+   "patient": "did:patient:fe621c76-a591-b7be-5668-b77f00240d82",
+   "patient_address": "0x52fEDe37017413cE71F61443578E107C0FF25DE5",
+   "clinician": "did:key:zQ3shRnFHyGZtReuGcxEpAujJ17ns8HQhhgfJAAFznGvd5Gn2",
+   "guardians": [
+    "did:key:zQ3shuPtYQpGvdxeMkmjGvWaRw9wyvm2pp6xiHPLtqQdQ4G5e",
+    "did:key:zQ3shsscKNaGzpTYQhQJaQ7KRFfP6pFdKpLfUAMPEBZkdc73t"
+   ],
+   "threshold": 2,
+   "scope": [
+    "Observation",
+    "Medication",
+    "Condition",
+    "Procedure"
+   ],
+   "context": "AU",
+   "trigger": null,
+   "start": "2026-12-26 01:47:24",
+   "expiry": "2027-01-25 01:47:24"
+  }
+ },
+ "mints": {
+  "69431aa7-8219-4863-a874-fdbbd0b54611": {
+   "key": "K22",
+   "consent_id": "69431aa7-8219-4863-a874-fdbbd0b54611",
+   "scenario": "S5-01",
+   "token": 1,
+   "tx_hash": "0x05e6671b42efc760cb1a70fad1742c70d83003aaaaa801b55af23c01e9f3e327",
+   "block_number": 12413225,
+   "gas_used": 1283238,
+   "submitted_at": "2026-12-26T01:10:09.752092+00:00",
+   "confirmed_at": "2026-12-26T01:10:13.852062+00:00",
+   "seconds": 4.1,
+   "no_time": null,
+   "reconciled_from_chain": false,
+   "receipt_read": true,
+   "receipt_not_read_because": null,
+   "file": "K22_69431aa7",
+   "verified": true
+  },
+  "2e680bfd-7416-44bd-9255-4cbf66294619": {
+   "key": "K23",
+   "consent_id": "2e680bfd-7416-44bd-9255-4cbf66294619",
+   "scenario": "S5-02",
+   "token": 2,
+   "tx_hash": "0x004ab2a24ea325115c60c77658626f1b680aa866760aad0e678226cb5ca5a06f",
+   "block_number": 12413231,
+   "gas_used": 1187361,
+   "submitted_at": "2026-12-26T01:11:12.626529+00:00",
+   "confirmed_at": "2026-12-26T01:11:25.985113+00:00",
+   "seconds": 13.359,
+   "no_time": null,
+   "reconciled_from_chain": false,
+   "receipt_read": true,
+   "receipt_not_read_because": null,
+   "file": "K23_2e680bfd",
+   "verified": true
+  },
+  "ef188dde-cea0-49c1-a10a-a3dc4ed68eeb": {
+   "key": "K35",
+   "consent_id": "ef188dde-cea0-49c1-a10a-a3dc4ed68eeb",
+   "scenario": "S5-03",
+   "token": 3,
+   "tx_hash": "0xfd9c36b4b09facb05305458096cfa2a1ee662ed96e34a124f5c0088c3dccda4f",
+   "block_number": 12413306,
+   "gas_used": 1089417,
+   "submitted_at": "2026-12-26T01:26:56.030195+00:00",
+   "confirmed_at": "2026-12-26T01:27:04.185856+00:00",
+   "seconds": 8.156,
+   "no_time": null,
+   "reconciled_from_chain": false,
+   "receipt_read": true,
+   "receipt_not_read_because": null,
+   "file": "K35_ef188dde",
+   "verified": true
+  },
+  "671ff918-8fbc-4725-9ad5-eb7bea4b37ef": {
+   "key": "KEXP",
+   "consent_id": "671ff918-8fbc-4725-9ad5-eb7bea4b37ef",
+   "scenario": "S6-08",
+   "token": 4,
+   "tx_hash": "0x6de342cb4ca3f21cbb72329dee90cbb9e193918d8ba6972e4da9a564edfd3f2a",
+   "block_number": 12413325,
+   "gas_used": 1189380,
+   "submitted_at": "2026-12-26T01:31:08.844463+00:00",
+   "confirmed_at": "2026-12-26T01:31:14.050898+00:00",
+   "seconds": 5.206,
+   "no_time": null,
+   "reconciled_from_chain": false,
+   "receipt_read": true,
+   "receipt_not_read_because": null,
+   "file": "KEXP_671ff918",
+   "verified": true
+  },
+  "70c93158-423c-4ffa-878e-72b0d34951e3": {
+   "key": "KPRE",
+   "consent_id": "70c93158-423c-4ffa-878e-72b0d34951e3",
+   "scenario": "S6-07",
+   "token": 5,
+   "tx_hash": "0x549596d401cbc55eeb93dcde58f75d84983f03028b73e5b76981f3eee46aed7a",
+   "block_number": 12413334,
+   "gas_used": 1089382,
+   "submitted_at": "2026-12-26T01:33:06.596759+00:00",
+   "confirmed_at": "2026-12-26T01:33:26.785842+00:00",
+   "seconds": 20.189,
+   "no_time": null,
+   "reconciled_from_chain": false,
+   "receipt_read": true,
+   "receipt_not_read_because": null,
+   "file": "KPRE_70c93158",
+   "verified": true
+  },
+  "e5781273-c582-45e2-8e8d-781918de3976": {
+   "key": "KGR",
+   "consent_id": "e5781273-c582-45e2-8e8d-781918de3976",
+   "scenario": "S6-02",
+   "token": 6,
+   "tx_hash": "0x93022b7973f9d23eb05f2b6bce4cb83fc5f638e582f6163ff9023da2c1b768c2",
+   "block_number": 12413363,
+   "gas_used": 1091437,
+   "submitted_at": "2026-12-26T01:40:04.732475+00:00",
+   "confirmed_at": "2026-12-26T01:40:14.951826+00:00",
+   "seconds": 10.219,
+   "no_time": null,
+   "reconciled_from_chain": false,
+   "receipt_read": true,
+   "receipt_not_read_because": null,
+   "file": "KGR_e5781273",
+   "verified": true
+  },
+  "111df434-4cb0-4874-b380-7a7e5c7ea627": {
+   "key": "KTRG",
+   "consent_id": "111df434-4cb0-4874-b380-7a7e5c7ea627",
+   "scenario": "S6-10",
+   "token": 7,
+   "tx_hash": "0xc2676a06ed59ead3d3cb2139f670f7b15e9966068963e6dfd90d835c14e51660",
+   "block_number": 12413378,
+   "gas_used": 1091413,
+   "submitted_at": "2026-12-26T01:43:05.757330+00:00",
+   "confirmed_at": "2026-12-26T01:43:13.333869+00:00",
+   "seconds": 7.577,
+   "no_time": null,
+   "reconciled_from_chain": false,
+   "receipt_read": true,
+   "receipt_not_read_because": null,
+   "file": "KTRG_111df434",
+   "verified": true
+  },
+  "a54abf68-521c-49ee-897a-a3e8480bbbe0": {
+   "key": "KTR",
+   "consent_id": "a54abf68-521c-49ee-897a-a3e8480bbbe0",
+   "scenario": "S6-11",
+   "token": 8,
+   "tx_hash": "0xa9daf29737c648faa08df172e568d8b6929d871114c55271e0eb376b2687b7a5",
+   "block_number": 12413387,
+   "gas_used": 1191376,
+   "submitted_at": "2026-12-26T01:44:58.625892+00:00",
+   "confirmed_at": "2026-12-26T01:45:01.923438+00:00",
+   "seconds": 3.298,
+   "no_time": null,
+   "reconciled_from_chain": false,
+   "receipt_read": true,
+   "receipt_not_read_because": null,
+   "file": "KTR_a54abf68",
+   "verified": true
+  },
+  "9ac7ea12-e002-4543-9362-8d71c8fe84e2": {
+   "key": "L",
+   "consent_id": "9ac7ea12-e002-4543-9362-8d71c8fe84e2",
+   "scenario": "CS-03",
+   "token": 9,
+   "tx_hash": "0xd3a88f70f0b15aa8235ab6c324faeec32ee292ee579aa51d014f83de6708ee71",
+   "block_number": 12415600,
+   "gas_used": 991451,
+   "submitted_at": "2026-12-26T09:41:42.619561+00:00",
+   "confirmed_at": "2026-12-26T09:41:50.130865+00:00",
+   "seconds": 7.511,
+   "no_time": null,
+   "reconciled_from_chain": false,
+   "receipt_read": true,
+   "receipt_not_read_because": null,
+   "file": "L_9ac7ea12",
+   "verified": true
+  },
+  "6bc3c443-f33b-493f-b2e4-04d650100042": {
+   "key": "KTR2",
+   "consent_id": "6bc3c443-f33b-493f-b2e4-04d650100042",
+   "scenario": "S6-13",
+   "token": "SBT-10",
+   "tx_hash": "0xec7915e4c7e28229c82d10d6ecbcc064a2c1da44edfd60c7fadbbd79b488daa8",
+   "block_number": 12419900,
+   "gas_used": 993494,
+   "submitted_at": "2026-12-27T00:52:13.254983+00:00",
+   "confirmed_at": "2026-12-27T00:52:26.054906+00:00",
+   "seconds": 12.8,
+   "no_time": null,
+   "reconciled_from_chain": false,
+   "receipt_read": true,
+   "receipt_not_read_because": null,
+   "file": "KTR2_6bc3c443",
+   "verified": true
+  },
+  "c88ed8fa-92bc-430d-89ff-7ecb622ae47e": {
+   "key": "L2",
+   "consent_id": "c88ed8fa-92bc-430d-89ff-7ecb622ae47e",
+   "scenario": "CS-07",
+   "token": "SBT-11",
+   "tx_hash": "0x82845f4016163e3f80c81d9220fb592ed3348dcab1e1bbf7f70e2381ffd475d3",
+   "block_number": 12419931,
+   "gas_used": 993470,
+   "submitted_at": "2026-12-27T00:58:37.953174+00:00",
+   "confirmed_at": "2026-12-27T00:58:50.151968+00:00",
+   "seconds": 12.199,
+   "no_time": null,
+   "reconciled_from_chain": false,
+   "receipt_read": true,
+   "receipt_not_read_because": null,
+   "file": "L2_c88ed8fa",
+   "verified": true
+  }
+ },
+ "hand_steps": [
+  {
+   "scenario": "S5-02",
+   "party": "Huda",
+   "what": "approve the consent K23 (2e680bfd-7416-44bd-9255-4cbf66294619) as Huda.",
+   "asked_at": "2026-12-26T01:11:37",
+   "recorded_at": "2026-12-26T01:25:23"
+  },
+  {
+   "scenario": "CS-02",
+   "party": "Faisal",
+   "what": "approve the consent L (9ac7ea12-e002-4543-9362-8d71c8fe84e2) as Faisal.",
+   "asked_at": "2026-12-26T01:49:02",
+   "recorded_at": "2026-12-26T02:00:15"
+  },
+  {
+   "scenario": "CS-03",
+   "party": "Huda",
+   "what": "approve the consent L (9ac7ea12-e002-4543-9362-8d71c8fe84e2) as Huda.",
+   "asked_at": "2026-12-26T09:24:00",
+   "recorded_at": "2026-12-26T09:41:41"
+  },
+  {
+   "scenario": "CS-05",
+   "party": "Mitchell",
+   "what": "request Observation, Medication for Treatment on the consent L (9ac7ea12-e002-4543-9362-8d71c8fe84e2) as Mitchell.",
+   "asked_at": "2026-12-26T09:42:45",
+   "recorded_at": "2026-12-26T09:51:14"
+  },
+  {
+   "scenario": "CS-06",
+   "party": "Registrar",
+   "what": "request Procedure for Research on the consent L (9ac7ea12-e002-4543-9362-8d71c8fe84e2) as Registrar.",
+   "asked_at": "2026-12-26T09:52:14",
+   "recorded_at": "2026-12-26T10:00:36"
+  },
+  {
+   "scenario": "CS-07",
+   "party": "did:patient:fe621c76-a591-b7be-5668-b77f00240d82",
+   "what": "take over the consent L (9ac7ea12-e002-4543-9362-8d71c8fe84e2) as the patient did:patient:fe621c76-a591-b7be-5668-b77f00240d82.",
+   "asked_at": "2026-12-27T00:53:06",
+   "recorded_at": "2026-12-27T00:59:04"
+  },
+  {
+   "scenario": "CS-08",
+   "party": "Mitchell",
+   "what": "request Observation, Medication for Treatment on the consent L2 (c88ed8fa-92bc-430d-89ff-7ecb622ae47e) as Mitchell.",
+   "asked_at": "2026-12-28T00:55:53",
+   "recorded_at": "2026-12-28T01:00:02"
+  },
+  {
+   "scenario": "CS-09",
+   "party": "did:patient:fe621c76-a591-b7be-5668-b77f00240d82",
+   "what": "revoke the consent L2 (c88ed8fa-92bc-430d-89ff-7ecb622ae47e) as the patient did:patient:fe621c76-a591-b7be-5668-b77f00240d82.",
+   "asked_at": "2026-12-28T01:00:33",
+   "recorded_at": "2026-12-28T01:06:14"
+  },
+  {
+   "scenario": "CS-11",
+   "party": "Mitchell",
+   "what": "request Observation for Treatment on the consent L2 (c88ed8fa-92bc-430d-89ff-7ecb622ae47e) as Mitchell.",
+   "asked_at": "2026-12-28T01:06:50",
+   "recorded_at": "2026-12-28T01:12:41"
+  }
+ ],
+ "refusals": [
+  {
+   "scenario": "S5-08",
+   "transaction": "mintConsent by the Refusals account",
+   "function": "mintConsent",
+   "from": "0x1669776d64D7f43c1579BA00b37b9f1Db96809cb",
+   "to": "0x68804fF98F83679891aFC81155BA12616BCE3691",
+   "call_refused": true,
+   "reason": "Ownable: caller is not the owner",
+   "sent": true,
+   "tx_hash": "0x2b213732f034776beb8ec12f984d7d19679cd7ab8f394f2664bc7870d5c1948e",
+   "status": 0,
+   "block_number": 12413315,
+   "gas_used": 19352,
+   "gas_limit": 300000,
+   "sent_at": "2026-12-26T01:28:36.381816",
+   "confirmed_at": "2026-12-26T01:29:01.024730",
+   "reason_at_block": "Ownable: caller is not the owner",
+   "nonce": 0,
+   "explorer_link": "https://sepolia.etherscan.io/tx/0x2b213732f034776beb8ec12f984d7d19679cd7ab8f394f2664bc7870d5c1948e"
+  },
+  {
+   "scenario": "S5-09",
+   "transaction": "revoke by the Refusals account",
+   "function": "revoke",
+   "from": "0x1669776d64D7f43c1579BA00b37b9f1Db96809cb",
+   "to": "0x68804fF98F83679891aFC81155BA12616BCE3691",
+   "call_refused": true,
+   "reason": "Ownable: caller is not the owner",
+   "sent": true,
+   "tx_hash": "0xc5e49beea30088f466c6204a4233cb2a249e2f7e8f23fd881b718da4441675dd",
+   "status": 0,
+   "block_number": 12413316,
+   "gas_used": 17734,
+   "gas_limit": 300000,
+   "sent_at": "2026-12-26T01:29:02.967178",
+   "confirmed_at": "2026-12-26T01:29:13.768455",
+   "reason_at_block": "Ownable: caller is not the owner",
+   "token": 1,
+   "nonce": 1,
+   "explorer_link": "https://sepolia.etherscan.io/tx/0xc5e49beea30088f466c6204a4233cb2a249e2f7e8f23fd881b718da4441675dd"
+  },
+  {
+   "scenario": "S5-10",
+   "transaction": "transferFrom by the Refusals account",
+   "function": "transferFrom",
+   "from": "0x1669776d64D7f43c1579BA00b37b9f1Db96809cb",
+   "to": "0x68804fF98F83679891aFC81155BA12616BCE3691",
+   "call_refused": true,
+   "reason": "ERC721: caller is not token owner or approved",
+   "sent": true,
+   "tx_hash": "0x1a8d9489372daeee23770654e703a9a2543ff635310594ad4bb8949c62953382",
+   "status": 0,
+   "block_number": 12413317,
+   "gas_used": 23797,
+   "gas_limit": 300000,
+   "sent_at": "2026-12-26T01:29:15.996004",
+   "confirmed_at": "2026-12-26T01:29:36.951077",
+   "reason_at_block": "ERC721: caller is not token owner or approved",
+   "token": 1,
+   "nonce": 2,
+   "explorer_link": "https://sepolia.etherscan.io/tx/0x1a8d9489372daeee23770654e703a9a2543ff635310594ad4bb8949c62953382"
+  },
+  {
+   "scenario": "S7-07",
+   "transaction": "the proof with its purpose signal changed",
+   "function": "verifyDecision",
+   "from": "0x1669776d64D7f43c1579BA00b37b9f1Db96809cb",
+   "to": "0x4C56a67c441aa40881f220C3c4d055c46A807F0B",
+   "call_refused": true,
+   "reason": "proof is not valid",
+   "sent": true,
+   "tx_hash": "0xb224bef6222a54fd139685adb0a90f00a3c1eb910cca1d68d568bb36c3e70873",
+   "status": 0,
+   "block_number": 12413356,
+   "gas_used": 268472,
+   "gas_limit": 600000,
+   "sent_at": "2026-12-26T01:38:14.889744",
+   "confirmed_at": "2026-12-26T01:38:25.866584",
+   "reason_at_block": "proof is not valid",
+   "public_signals": {
+    "t": "1798249080",
+    "role": "1",
+    "purpose": "2",
+    "context": "16725",
+    "tag": "1536759984687686256763347046285554440428635441250944143775251471606642284987",
+    "consentRoot": "12153124047302230140379687218577105676907099084970450428638750625161582722122",
+    "revocationRoot": "19217088683336594659449020493828377907203207941212636669271704950158751593251"
+   },
+   "nonce": 3,
+   "explorer_link": "https://sepolia.etherscan.io/tx/0xb224bef6222a54fd139685adb0a90f00a3c1eb910cca1d68d568bb36c3e70873"
+  },
+  {
+   "scenario": "S7-07",
+   "transaction": "the proof with one coordinate of its first point changed",
+   "function": "verifyDecision",
+   "from": "0x1669776d64D7f43c1579BA00b37b9f1Db96809cb",
+   "to": "0x4C56a67c441aa40881f220C3c4d055c46A807F0B",
+   "call_refused": true,
+   "reason": "proof is not valid",
+   "sent": true,
+   "tx_hash": "0x2bda1095189a777e44a8195bf1d1b46e00c585635cc6c6096b094b8900a4775a",
+   "status": 0,
+   "block_number": 12413357,
+   "gas_used": 583731,
+   "gas_limit": 600000,
+   "sent_at": "2026-12-26T01:38:27.278386",
+   "confirmed_at": "2026-12-26T01:38:50.416495",
+   "reason_at_block": "proof is not valid",
+   "public_signals": {
+    "t": "1798249080",
+    "role": "1",
+    "purpose": "1",
+    "context": "16725",
+    "tag": "1536759984687686256763347046285554440428635441250944143775251471606642284987",
+    "consentRoot": "12153124047302230140379687218577105676907099084970450428638750625161582722122",
+    "revocationRoot": "19217088683336594659449020493828377907203207941212636669271704950158751593251"
+   },
+   "nonce": 4,
+   "explorer_link": "https://sepolia.etherscan.io/tx/0x2bda1095189a777e44a8195bf1d1b46e00c585635cc6c6096b094b8900a4775a"
+  },
+  {
+   "scenario": "S7-08",
+   "transaction": "the accepted proof of S7-01, sent a second time",
+   "function": "verifyDecision",
+   "from": "0x1669776d64D7f43c1579BA00b37b9f1Db96809cb",
+   "to": "0x4C56a67c441aa40881f220C3c4d055c46A807F0B",
+   "call_refused": true,
+   "reason": "tag already seen",
+   "sent": true,
+   "tx_hash": "0x624557659072239efa81b46b9f345b1da38d6a770886ae216d5fb1a06ff837e6",
+   "status": 0,
+   "block_number": 12413358,
+   "gas_used": 45976,
+   "gas_limit": 600000,
+   "sent_at": "2026-12-26T01:38:52.519791",
+   "confirmed_at": "2026-12-26T01:39:01.211556",
+   "reason_at_block": "tag already seen",
+   "public_signals": {
+    "t": "1798248888",
+    "role": "1",
+    "purpose": "1",
+    "context": "16725",
+    "tag": "11277763671327741551273395678737947336135427760128958804937452823051440573630",
+    "consentRoot": "12153124047302230140379687218577105676907099084970450428638750625161582722122",
+    "revocationRoot": "19217088683336594659449020493828377907203207941212636669271704950158751593251"
+   },
+   "nonce": 5,
+   "explorer_link": "https://sepolia.etherscan.io/tx/0x624557659072239efa81b46b9f345b1da38d6a770886ae216d5fb1a06ff837e6"
+  },
+  {
+   "scenario": "S7-09",
+   "transaction": "a proof whose time is TOLERANCE + 1 seconds before the latest block",
+   "function": "verifyDecision",
+   "from": "0x1669776d64D7f43c1579BA00b37b9f1Db96809cb",
+   "to": "0x4C56a67c441aa40881f220C3c4d055c46A807F0B",
+   "call_refused": true,
+   "reason": "time is too old",
+   "sent": true,
+   "tx_hash": "0x58ef84573f76ae884d488c44b9189f7d29823b86a9eca49a16f3ed29314709d7",
+   "status": 0,
+   "block_number": 12413360,
+   "gas_used": 45976,
+   "gas_limit": 600000,
+   "sent_at": "2026-12-26T01:39:09.577362",
+   "confirmed_at": "2026-12-26T01:39:25.976838",
+   "reason_at_block": "time is too old",
+   "public_signals": {
+    "t": "1798248875",
+    "role": "1",
+    "purpose": "1",
+    "context": "16725",
+    "tag": "6086578433661893695389093093001078048599265174317067647621614792232310617055",
+    "consentRoot": "12153124047302230140379687218577105676907099084970450428638750625161582722122",
+    "revocationRoot": "19217088683336594659449020493828377907203207941212636669271704950158751593251"
+   },
+   "nonce": 6,
+   "explorer_link": "https://sepolia.etherscan.io/tx/0x58ef84573f76ae884d488c44b9189f7d29823b86a9eca49a16f3ed29314709d7"
+  },
+  {
+   "scenario": "S7-10",
+   "transaction": "the proof built before the revocation of KGR, sent after it",
+   "function": "verifyDecision",
+   "from": "0x1669776d64D7f43c1579BA00b37b9f1Db96809cb",
+   "to": "0x4C56a67c441aa40881f220C3c4d055c46A807F0B",
+   "call_refused": true,
+   "reason": "revocation root is not current",
+   "sent": true,
+   "tx_hash": "0x24a2b44879f521010ecbe3b36bed455f7aed65bd792d3be61ff97128ae350150",
+   "status": 0,
+   "block_number": 12413372,
+   "gas_used": 45976,
+   "gas_limit": 600000,
+   "sent_at": "2026-12-26T01:41:56.995811",
+   "confirmed_at": "2026-12-26T01:42:01.218606",
+   "reason_at_block": "revocation root is not current",
+   "public_signals": {
+    "t": "1798249248",
+    "role": "1",
+    "purpose": "1",
+    "context": "16725",
+    "tag": "3779886349337055939256156996754403485407579366198896395096865419856891564295",
+    "consentRoot": "21195537388916458125045706819584392696782007873382935769751914555995197281592",
+    "revocationRoot": "19217088683336594659449020493828377907203207941212636669271704950158751593251"
+   },
+   "nonce": 7,
+   "explorer_link": "https://sepolia.etherscan.io/tx/0x24a2b44879f521010ecbe3b36bed455f7aed65bd792d3be61ff97128ae350150"
+  },
+  {
+   "scenario": "CS-09",
+   "transaction": "the proof built before Layan's revocation, sent at once after it",
+   "function": "verifyDecision",
+   "from": "0x1669776d64D7f43c1579BA00b37b9f1Db96809cb",
+   "to": "0x4C56a67c441aa40881f220C3c4d055c46A807F0B",
+   "call_refused": true,
+   "reason": "revocation root is not current",
+   "sent": true,
+   "tx_hash": "0xfa7e4a75cb89f0803d0c601e71c964b15479a82aa78f99d0afb05850a449b9d5",
+   "status": 0,
+   "block_number": 12426710,
+   "gas_used": 45976,
+   "gas_limit": 600000,
+   "sent_at": "2026-12-28T01:06:22.690824",
+   "confirmed_at": "2026-12-28T01:06:25.946621",
+   "reason_at_block": "revocation root is not current",
+   "public_signals": {
+    "t": "1798419960",
+    "role": "1",
+    "purpose": "1",
+    "context": "16725",
+    "tag": "3584200410231536051731376055239297587677114197620883244408667376990984797825",
+    "consentRoot": "10494444727908902991621332652555797123696657735861242804353703134521977539606",
+    "revocationRoot": "281972221746213863124882326367243663935181672022680681112646972016917354638"
+   },
+   "nonce": 8,
+   "explorer_link": "https://sepolia.etherscan.io/tx/0xfa7e4a75cb89f0803d0c601e71c964b15479a82aa78f99d0afb05850a449b9d5"
+  },
+  {
+   "scenario": "CS-12",
+   "transaction": "the accepted proof of CS-08, sent again",
+   "function": "verifyDecision",
+   "from": "0x1669776d64D7f43c1579BA00b37b9f1Db96809cb",
+   "to": "0x4C56a67c441aa40881f220C3c4d055c46A807F0B",
+   "call_refused": true,
+   "reason": "tag already seen",
+   "sent": true,
+   "tx_hash": "0x4fb9a850da32719c036c08370030af3bf39a6f8b80785d0d0060039c02d9f4c6",
+   "status": 0,
+   "block_number": 12426745,
+   "gas_used": 45976,
+   "gas_limit": 600000,
+   "sent_at": "2026-12-28T01:13:38.203374",
+   "confirmed_at": "2026-12-28T01:14:00.808338",
+   "reason_at_block": "tag already seen",
+   "public_signals": {
+    "t": "1798419480",
+    "role": "1",
+    "purpose": "1",
+    "context": "16725",
+    "tag": "2054497401707380647259399555763733375818033295457522852634174463414350349388",
+    "consentRoot": "10494444727908902991621332652555797123696657735861242804353703134521977539606",
+    "revocationRoot": "281972221746213863124882326367243663935181672022680681112646972016917354638"
+   },
+   "nonce": 9,
+   "explorer_link": "https://sepolia.etherscan.io/tx/0x4fb9a850da32719c036c08370030af3bf39a6f8b80785d0d0060039c02d9f4c6"
+  },
+  {
+   "scenario": "CS-12",
+   "transaction": "the accepted proof of CS-08 with one public signal changed",
+   "function": "verifyDecision",
+   "from": "0x1669776d64D7f43c1579BA00b37b9f1Db96809cb",
+   "to": "0x4C56a67c441aa40881f220C3c4d055c46A807F0B",
+   "call_refused": true,
+   "reason": "tag already seen",
+   "sent": true,
+   "tx_hash": "0x11cc778c6a6e8c7b7299b8819bf0588333783614c1c38cf671084cf376b65a6f",
+   "status": 0,
+   "block_number": 12426747,
+   "gas_used": 45976,
+   "gas_limit": 600000,
+   "sent_at": "2026-12-28T01:14:02.200482",
+   "confirmed_at": "2026-12-28T01:14:37.467411",
+   "reason_at_block": "tag already seen",
+   "public_signals": {
+    "t": "1798419480",
+    "role": "1",
+    "purpose": "2",
+    "context": "16725",
+    "tag": "2054497401707380647259399555763733375818033295457522852634174463414350349388",
+    "consentRoot": "10494444727908902991621332652555797123696657735861242804353703134521977539606",
+    "revocationRoot": "281972221746213863124882326367243663935181672022680681112646972016917354638"
+   },
+   "nonce": 10,
+   "explorer_link": "https://sepolia.etherscan.io/tx/0x11cc778c6a6e8c7b7299b8819bf0588333783614c1c38cf671084cf376b65a6f"
+  }
+ ],
+ "cut_off": [],
+ "verified_rows": 201,
+ "time_sources": {
+  "rows": 64,
+  "other": []
+ },
+ "closing_checks": {
+  "every token was checked at its mint": {
+   "passed": true,
+   "detail": "11 tokens checked (verification/tokens/)"
+  },
+  "every mint has its submit and confirm times": {
+   "passed": true,
+   "detail": "11 mints in chain/receipts.csv and chain/mints.json"
+  },
+  "submit-to-confirmation times": {
+   "passed": true,
+   "detail": "Submit to confirmation, 11 mints: median 8.156 s, minimum 3.298 s, maximum 20.189 s. Submit to confirmation, 5 revokes: median 9.392 s, minimum 6.372 s, maximum 35.198 s. Submit to confirmation, 8 verifications: median 7.777 s, minimum 2.038 s, maximum 14.287 s."
+  },
+  "linkage measured": {
+   "passed": true,
+   "detail": "linkage_rate.json written. Task 1: 6 of 8 proofs matched to their token (rate 0.7500), chance level 0.1765 (anonymity sets 4, 5, 5, 6, 6, 7, 7, 7). Task 2: 18 of 28 pairs of proofs judged right (rate 0.6429), chance level 0.5; 11 of 28 pairs of one clinician (share 0.3929), 3 clinician(s) in all. Transition at majority: 2 of 2 transitions paired by the observer (blocks from the mint to the revoke: 1, 1); 0 other pair(s)."
+  },
+  "gas of the mints and revokes at depths 16 and 8": {
+   "passed": true,
+   "detail": "16 steps of the run, timings/gas_depth.json. The parts at the prices of Sepolia since 6 October 2026 add up to the receipt at 16 of 16 steps"
+  }
+ },
+ "tests": "970 passed, 10 skipped, 7 warnings in 3752.54s (1:02:32) | 3755 s"
+}

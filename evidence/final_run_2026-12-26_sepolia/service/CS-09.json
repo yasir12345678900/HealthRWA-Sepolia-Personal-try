@@ -1,0 +1,55 @@
+{
+ "called": "revocation_evidence with the copies of the ciphertext kept from before",
+ "consents": {
+  "L": "9ac7ea12-e002-4543-9362-8d71c8fe84e2",
+  "L2": "c88ed8fa-92bc-430d-89ff-7ecb622ae47e"
+ },
+ "blobs_kept": [
+  "L2:Condition",
+  "L2:Medication",
+  "L2:Observation",
+  "L2:Procedure",
+  "L:Condition",
+  "L:Medication",
+  "L:Observation",
+  "L:Procedure"
+ ],
+ "revocation_evidence": {
+  "consent_id": "c88ed8fa-92bc-430d-89ff-7ecb622ae47e",
+  "consent_ids": [
+   "c88ed8fa-92bc-430d-89ff-7ecb622ae47e",
+   "9ac7ea12-e002-4543-9362-8d71c8fe84e2"
+  ],
+  "deletion": true,
+  "unintelligibility": true,
+  "link_deleted": true,
+  "retained_blobs_tested": 8,
+  "retained_blobs_opened": [],
+  "notification": true,
+  "recipients": [
+   "did:key:zQ3shRnFHyGZtReuGcxEpAujJ17ns8HQhhgfJAAFznGvd5Gn2"
+  ],
+  "missing_notifications": []
+ },
+ "proof_kept_from_before_sent_after": {
+  "proofs_built": 33,
+  "public_signals": [
+   "1798419960",
+   "1",
+   "1",
+   "16725",
+   "3584200410231536051731376055239297587677114197620883244408667376990984797825",
+   "10494444727908902991621332652555797123696657735861242804353703134521977539606",
+   "281972221746213863124882326367243663935181672022680681112646972016917354638"
+  ],
+  "wait_for_the_root": {
+   "revocation_root_of_the_proof": "281972221746213863124882326367243663935181672022680681112646972016917354638",
+   "revocation_root_on_chain": "9662118662734895977568855530844892959317321338150023055565294745615463004640",
+   "tolerance_s": 264,
+   "age_of_the_proof_s": 12,
+   "bound_s": 252,
+   "waited_s": 0.3
+  },
+  "transaction": "0xfa7e4a75cb89f0803d0c601e71c964b15479a82aa78f99d0afb05850a449b9d5"
+ }
+}

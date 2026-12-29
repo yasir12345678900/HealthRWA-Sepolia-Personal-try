@@ -1,0 +1,35 @@
+{
+ "called": "build_statement and assemble_witness (the honest witness), then run_prover on the witness changed by the prover, with no check before it",
+ "on": "the record of K22 kept from before its revocation (69431aa7-8219-4863-a874-fdbbd0b54611), with the two trees of the chain after it",
+ "predicates_that_do_not_hold": [
+  "NOT_REVOKED"
+ ],
+ "index_of_k22": 0,
+ "position_j": 1,
+ "prover_calls": [
+  {
+   "witness": "the index of K22 (0) with the revocation path of position 1",
+   "proof_made": false,
+   "circuit_refused": true,
+   "circuit_answer": "PROVE_FAILED Error: Assert Failed. Error in template HalahDecision_158 line: 101",
+   "line": 101,
+   "source": "revocationRoot === live.root;"
+  },
+  {
+   "witness": "the index 1 for both trees, with the revocation path of position 1 and the consent path of K22",
+   "proof_made": false,
+   "circuit_refused": true,
+   "circuit_answer": "PROVE_FAILED Error: Assert Failed. Error in template HalahDecision_158 line: 92",
+   "line": 92,
+   "source": "consentRoot === issued.root;"
+  },
+  {
+   "witness": "the index 1 for both trees, with the revocation path of position 1 and the consent path of position 1",
+   "proof_made": false,
+   "circuit_refused": true,
+   "circuit_answer": "PROVE_FAILED Error: Assert Failed. Error in template HalahDecision_158 line: 92",
+   "line": 92,
+   "source": "consentRoot === issued.root;"
+  }
+ ]
+}

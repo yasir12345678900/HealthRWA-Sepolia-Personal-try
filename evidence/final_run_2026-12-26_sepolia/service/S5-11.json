@@ -1,0 +1,26 @@
+{
+ "called": "verify_identity('did:key:zQ3shVirGxqBdF1ugZj8wb9V29FobF7J6oR2WUinE77aY5hbk' (did:hospital:001), role='doctor', credential=<forged>)",
+ "the_genuine_credential": "VALID",
+ "forged": {
+  "signed by a key that is not the issuer's": {
+   "result": "INVALID",
+   "reason": "CREDENTIAL_SIGNATURE_INVALID"
+  },
+  "from an issuer that is not trusted": {
+   "result": "INVALID",
+   "reason": "CREDENTIAL_ISSUER_UNTRUSTED"
+  },
+  "with a changed role claim": {
+   "result": "INVALID",
+   "reason": "CREDENTIAL_SIGNATURE_INVALID"
+  },
+  "issued to another identifier": {
+   "result": "INVALID",
+   "reason": "CREDENTIAL_SUBJECT_MISMATCH"
+  },
+  "expired": {
+   "result": "INVALID",
+   "reason": "CREDENTIAL_TIME_INVALID"
+  }
+ }
+}

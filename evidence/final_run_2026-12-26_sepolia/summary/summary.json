@@ -1,0 +1,2307 @@
+{
+ "counts": {
+  "PASS": 68,
+  "FAIL": 0,
+  "ERROR": 0,
+  "NOT RUN": 0
+ },
+ "by_class": {
+  "valid": {
+   "PASS": 9,
+   "FAIL": 0,
+   "ERROR": 0,
+   "NOT RUN": 0
+  },
+  "negative": {
+   "PASS": 18,
+   "FAIL": 0,
+   "ERROR": 0,
+   "NOT RUN": 0
+  },
+  "adversarial": {
+   "PASS": 28,
+   "FAIL": 0,
+   "ERROR": 0,
+   "NOT RUN": 0
+  },
+  "case study": {
+   "PASS": 13,
+   "FAIL": 0,
+   "ERROR": 0,
+   "NOT RUN": 0
+  }
+ },
+ "rows": [
+  {
+   "scenario": "S5-01",
+   "chapter": "5",
+   "section": "5.6.1",
+   "class": "valid",
+   "attack": "",
+   "what": "A 2-of-2 consent passes from PENDING through the first approval, which leaves it pending at 1 of 2, to the second, which reaches the threshold, records the token and anchors it on ConsentSBTv4.",
+   "runs in": "browser, contract call",
+   "expected decision": "ISSUED",
+   "expected deny code": "",
+   "observed decision": "ISSUED",
+   "observed deny code": "",
+   "observed failed checks": "",
+   "result": "PASS",
+   "consent": "69431aa7",
+   "blocks": "12413225",
+   "transactions": "0x05e6671b42...",
+   "evidence files": "screens/S5-01_01_patient_form.png, screens/S5-01_02_patient_created.png, screens/S5-01_03_guardian_A_1of2.png, screens/S5-01_04_guardian_B_2of2_token.png, verification/tokens/K22_69431aa7.txt, verification/tokens/K22_69431aa7.json, chain/mints.json, screens/S5-01_05_guardian_anchored.png, chain/calls.json",
+   "automated tests": "tests/test_guardian_screen.py: 8 passed, 0 failed",
+   "remark": ""
+  },
+  {
+   "scenario": "S5-02",
+   "chapter": "5",
+   "section": "5.6.1",
+   "class": "valid",
+   "attack": "",
+   "what": "A 2-of-3 consent is issued at the second distinct approval, and the third approval, Mrs Huda's by hand, adds a signature and mints nothing.",
+   "runs in": "browser, by hand",
+   "expected decision": "ISSUED",
+   "expected deny code": "",
+   "observed decision": "ISSUED",
+   "observed deny code": "",
+   "observed failed checks": "",
+   "result": "PASS",
+   "consent": "2e680bfd",
+   "blocks": "12413231",
+   "transactions": "0x004ab2a24e...",
+   "evidence files": "screens/S5-02_01_patient_created.png, screens/S5-02_02_guardian_A_1of2.png, screens/S5-02_03_guardian_B_2of2_token.png, verification/tokens/K23_2e680bfd.txt, verification/tokens/K23_2e680bfd.json, chain/mints.json, screens/S5-02_04_guardian_huda_signing_request.png, screens/S5-02_05_guardian_huda_after_threshold.png",
+   "automated tests": "test_two_of_three_is_issued_at_the_second_approval_and_the_third_mints_nothing: passed",
+   "remark": "the screenshot S5-02_05_guardian_huda_after_threshold_metamask.png of the MetaMask request was not saved by hand"
+  },
+  {
+   "scenario": "S5-03",
+   "chapter": "5",
+   "section": "5.6.1",
+   "class": "valid",
+   "attack": "",
+   "what": "A 3-of-5 consent stays pending at two approvals and is issued at the third.",
+   "runs in": "browser",
+   "expected decision": "ISSUED",
+   "expected deny code": "",
+   "observed decision": "ISSUED",
+   "observed deny code": "",
+   "observed failed checks": "",
+   "result": "PASS",
+   "consent": "ef188dde",
+   "blocks": "12413306",
+   "transactions": "0xfd9c36b4b0...",
+   "evidence files": "screens/S5-03_01_patient_created.png, screens/S5-03_02_guardian_B_2of3_pending.png, screens/S5-03_03_guardian_C_3of3_token.png, verification/tokens/K35_ef188dde.txt, verification/tokens/K35_ef188dde.json, chain/mints.json, screens/S5-03_04_guardian_anchored.png",
+   "automated tests": "",
+   "remark": ""
+  },
+  {
+   "scenario": "S5-04",
+   "chapter": "5",
+   "section": "5.6.1",
+   "class": "negative",
+   "attack": "",
+   "what": "A request by the named clinician on a consent that has one approval of two is refused before the threshold.",
+   "runs in": "browser",
+   "expected decision": "DENIED",
+   "expected deny code": "APPROVAL-PENDING",
+   "observed decision": "DENIED",
+   "observed deny code": "APPROVAL-PENDING",
+   "observed failed checks": "VA, VL",
+   "result": "PASS",
+   "consent": "ff31c2ae",
+   "blocks": "",
+   "transactions": "",
+   "evidence files": "screens/S5-04_01_patient_created.png, screens/S5-04_02_guardian_A_1of2.png, screens/S5-04_03_clinician_before_request.png, screens/S5-04_04_clinician_denied.png",
+   "automated tests": "",
+   "remark": ""
+  },
+  {
+   "scenario": "S5-05",
+   "chapter": "5",
+   "section": "5.6.2",
+   "class": "adversarial",
+   "attack": "A1",
+   "what": "A1: an approval signed by a party outside G does not count towards the threshold.",
+   "runs in": "browser, service call, test suite",
+   "expected decision": "REFUSED",
+   "expected deny code": "APPROVAL-PENDING",
+   "observed decision": "REFUSED",
+   "observed deny code": "APPROVAL-PENDING",
+   "observed failed checks": "VA, VL",
+   "result": "PASS",
+   "consent": "",
+   "blocks": "",
+   "transactions": "",
+   "evidence files": "screens/S5-05_01_guardian_selector_offers_only_G.png, service/S5-05.json",
+   "automated tests": "test_A1_signer_outside_G_is_not_counted: passed; test_A1_v2_signer_outside_G_is_not_counted: passed",
+   "remark": ""
+  },
+  {
+   "scenario": "S5-06",
+   "chapter": "5",
+   "section": "5.6.2",
+   "class": "adversarial",
+   "attack": "A2",
+   "what": "A2: a guardian's signature replayed from another consent is rejected.",
+   "runs in": "service call, test suite",
+   "expected decision": "REFUSED",
+   "expected deny code": "APPROVAL-PENDING",
+   "observed decision": "REFUSED",
+   "observed deny code": "APPROVAL-PENDING",
+   "observed failed checks": "VA, VL",
+   "result": "PASS",
+   "consent": "",
+   "blocks": "",
+   "transactions": "",
+   "evidence files": "service/S5-06.json",
+   "automated tests": "test_A2_replayed_signature_is_rejected: passed; test_A2_v2_replayed_signature_is_rejected: passed",
+   "remark": ""
+  },
+  {
+   "scenario": "S5-07",
+   "chapter": "5",
+   "section": "5.6.2",
+   "class": "adversarial",
+   "attack": "A3",
+   "what": "A3: the same guardian approving twice does not advance the count.",
+   "runs in": "browser, service call, test suite",
+   "expected decision": "REFUSED",
+   "expected deny code": "",
+   "observed decision": "REFUSED",
+   "observed deny code": "",
+   "observed failed checks": "",
+   "result": "PASS",
+   "consent": "",
+   "blocks": "",
+   "transactions": "",
+   "evidence files": "screens/S5-07_01_guardian_A_second_approval_refused.png, service/S5-07.json",
+   "automated tests": "test_A3_duplicate_approval_does_not_reach_threshold: passed; test_A3_v2_duplicate_approval_does_not_reach_threshold: passed",
+   "remark": ""
+  },
+  {
+   "scenario": "S5-08",
+   "chapter": "5",
+   "section": "5.6.2",
+   "class": "adversarial",
+   "attack": "A11",
+   "what": "A11: a mint by an account that is not the owner is refused by the deployed contract.",
+   "runs in": "transaction, contract call, test suite",
+   "expected decision": "REFUSED (Ownable: caller is not the owner)",
+   "expected deny code": "",
+   "observed decision": "REFUSED (Ownable: caller is not the owner)",
+   "observed deny code": "",
+   "observed failed checks": "",
+   "result": "PASS",
+   "consent": "",
+   "blocks": "12413315",
+   "transactions": "0x2b213732f0...",
+   "evidence files": "chain/refusals.json, chain/calls.json",
+   "automated tests": "test_A11_non_owner_cannot_mint: passed; test_A11_non_owner_cannot_mint_or_revoke: passed",
+   "remark": ""
+  },
+  {
+   "scenario": "S5-09",
+   "chapter": "5",
+   "section": "5.6.2",
+   "class": "adversarial",
+   "attack": "A11",
+   "what": "A11: a revoke by an account that is not the owner is refused by the deployed contract.",
+   "runs in": "transaction, contract call, test suite",
+   "expected decision": "REFUSED (Ownable: caller is not the owner)",
+   "expected deny code": "",
+   "observed decision": "REFUSED (Ownable: caller is not the owner)",
+   "observed deny code": "",
+   "observed failed checks": "",
+   "result": "PASS",
+   "consent": "",
+   "blocks": "12413316",
+   "transactions": "0xc5e49beea3...",
+   "evidence files": "chain/refusals.json, chain/calls.json",
+   "automated tests": "test_A11_non_owner_cannot_revoke: passed; test_A11_non_owner_cannot_mint_or_revoke: passed",
+   "remark": ""
+  },
+  {
+   "scenario": "S5-10",
+   "chapter": "5",
+   "section": "5.6.2",
+   "class": "adversarial",
+   "attack": "A11",
+   "what": "A11: a transfer of the token is refused by the deployed contract, also for its holder.",
+   "runs in": "transaction, contract call, test suite",
+   "expected decision": "REFUSED (ERC721: caller is not token owner or approved)",
+   "expected deny code": "",
+   "observed decision": "REFUSED (ERC721: caller is not token owner or approved)",
+   "observed deny code": "",
+   "observed failed checks": "",
+   "result": "PASS",
+   "consent": "",
+   "blocks": "12413317",
+   "transactions": "0x1a8d948937...",
+   "evidence files": "chain/refusals.json, chain/calls.json",
+   "automated tests": "test_A11_token_cannot_be_transferred: passed; test_A11_non_owner_cannot_mint_or_revoke: passed",
+   "remark": ""
+  },
+  {
+   "scenario": "S5-11",
+   "chapter": "5",
+   "section": "5.6.2",
+   "class": "adversarial",
+   "attack": "A12",
+   "what": "A12: an invalid or forged credential is refused at creation, at the approval and at the request.",
+   "runs in": "browser, service call, test suite",
+   "expected decision": "REFUSED (CREDENTIAL_REVOKED)",
+   "expected deny code": "IDENTITY-INVALID",
+   "observed decision": "REFUSED (CREDENTIAL_REVOKED)",
+   "observed deny code": "IDENTITY-INVALID",
+   "observed failed checks": "",
+   "result": "PASS",
+   "consent": "69431aa7",
+   "blocks": "",
+   "transactions": "",
+   "evidence files": "screens/S5-11_01_patient_clinician_without_credential.png, screens/S5-11_02_guardian_D_revoked_credential_refused.png, screens/S5-11_03_clinician_wrong_role_denied.png, service/S5-11.json",
+   "automated tests": "test_A12_forged_or_invalid_credential_is_refused_by_algorithm_5_1: passed; test_A12_invalid_or_forged_credential_is_rejected: passed; test_guardian_without_valid_credential_is_refused_and_recorded: passed",
+   "remark": ""
+  },
+  {
+   "scenario": "S5-12",
+   "chapter": "5",
+   "section": "5.6.1",
+   "class": "negative",
+   "attack": "",
+   "what": "A request made between THRESHOLD-MET and the receipt of the mint is refused: the consent becomes ACTIVE only when the receipt of its mint is confirmed (decision D9).",
+   "runs in": "browser, test suite",
+   "expected decision": "DENIED",
+   "expected deny code": "TOKEN-PENDING",
+   "observed decision": "DENIED",
+   "observed deny code": "TOKEN-PENDING",
+   "observed failed checks": "VL",
+   "result": "PASS",
+   "consent": "69431aa7",
+   "blocks": "",
+   "transactions": "",
+   "evidence files": "screens/S5-12_01_clinician_prepared_at_1of2.png, screens/S5-12_02_clinician_denied_token_pending.png",
+   "automated tests": "test_consent_is_pending_token_from_the_nth_approval_to_the_receipt_and_active_after_it: passed",
+   "remark": ""
+  },
+  {
+   "scenario": "S6-01",
+   "chapter": "6",
+   "section": "6.6.1",
+   "class": "valid",
+   "attack": "",
+   "what": "The named clinician requests one consented module within the window for the declared purpose and context, and the request is allowed with all five checks passing.",
+   "runs in": "browser",
+   "expected decision": "GRANTED",
+   "expected deny code": "",
+   "observed decision": "GRANTED",
+   "observed deny code": "",
+   "observed failed checks": "",
+   "result": "PASS",
+   "consent": "69431aa7",
+   "blocks": "12413339",
+   "transactions": "0xd9c1fa3885...",
+   "evidence files": "screens/S6-01_01_clinician_matrix_all_pass.png, screens/S6-01_02_clinician_granted_records.png",
+   "automated tests": "",
+   "remark": ""
+  },
+  {
+   "scenario": "S6-02",
+   "chapter": "6",
+   "section": "6.6.4",
+   "class": "valid",
+   "attack": "",
+   "what": "One guardian alone revokes the consent of a minor patient before majority, through the guardian screen.",
+   "runs in": "browser",
+   "expected decision": "REVOKED",
+   "expected deny code": "",
+   "observed decision": "REVOKED",
+   "observed deny code": "",
+   "observed failed checks": "",
+   "result": "PASS",
+   "consent": "e5781273",
+   "blocks": "12413363, 12413366, 12413371",
+   "transactions": "0x93022b7973..., 0x8083c6e212..., 0x8e3d364604...",
+   "evidence files": "verification/tokens/KGR_e5781273.txt, verification/tokens/KGR_e5781273.json, chain/mints.json, screens/S6-02_01_guardian_anchored.png, screens/S6-02_02_clinician_granted.png, screens/S6-02_03_guardian_B_revoked_alone.png",
+   "automated tests": "test_one_guardian_alone_revokes_before_majority: passed",
+   "remark": ""
+  },
+  {
+   "scenario": "S6-03",
+   "chapter": "6",
+   "section": "6.6.1",
+   "class": "negative",
+   "attack": "",
+   "what": "An over-scope request: the named clinician asks for a module the consent does not cover.",
+   "runs in": "browser",
+   "expected decision": "DENIED",
+   "expected deny code": "OUT-OF-SCOPE",
+   "observed decision": "DENIED",
+   "observed deny code": "OUT-OF-SCOPE",
+   "observed failed checks": "VP",
+   "result": "PASS",
+   "consent": "69431aa7",
+   "blocks": "",
+   "transactions": "",
+   "evidence files": "screens/S6-03_01_clinician_denied_out_of_scope.png",
+   "automated tests": "tests/test_core_v2.py: 70 passed, 0 failed",
+   "remark": ""
+  },
+  {
+   "scenario": "S6-04",
+   "chapter": "6",
+   "section": "6.6.1",
+   "class": "negative",
+   "attack": "",
+   "what": "An empty scope: the named clinician submits the request without selecting a module.",
+   "runs in": "browser",
+   "expected decision": "DENIED",
+   "expected deny code": "OUT-OF-SCOPE",
+   "observed decision": "DENIED",
+   "observed deny code": "OUT-OF-SCOPE",
+   "observed failed checks": "VP",
+   "result": "PASS",
+   "consent": "69431aa7",
+   "blocks": "",
+   "transactions": "",
+   "evidence files": "screens/S6-04_01_clinician_denied_empty_scope.png",
+   "automated tests": "",
+   "remark": ""
+  },
+  {
+   "scenario": "S6-05",
+   "chapter": "6",
+   "section": "6.6.1",
+   "class": "negative",
+   "attack": "",
+   "what": "A mismatched purpose: the named clinician declares Research for a consent given for Treatment.",
+   "runs in": "browser",
+   "expected decision": "DENIED",
+   "expected deny code": "PURPOSE-MISMATCH",
+   "observed decision": "DENIED",
+   "observed deny code": "PURPOSE-MISMATCH",
+   "observed failed checks": "VP",
+   "result": "PASS",
+   "consent": "69431aa7",
+   "blocks": "",
+   "transactions": "",
+   "evidence files": "screens/S6-05_01_clinician_denied_purpose.png",
+   "automated tests": "",
+   "remark": ""
+  },
+  {
+   "scenario": "S6-06",
+   "chapter": "6",
+   "section": "6.6.1",
+   "class": "negative",
+   "attack": "",
+   "what": "A mismatched context: the clinician that K35 names, did:hospital:004, whose credential is issued for US, requests on K35, a consent given for AU. The context of a request is the context of the requester's credential (decision D8).",
+   "runs in": "browser",
+   "expected decision": "DENIED",
+   "expected deny code": "CONTEXT-MISMATCH",
+   "observed decision": "DENIED",
+   "observed deny code": "CONTEXT-MISMATCH",
+   "observed failed checks": "VP",
+   "result": "PASS",
+   "consent": "ef188dde",
+   "blocks": "",
+   "transactions": "",
+   "evidence files": "screens/S6-06_01_clinician_denied_context.png",
+   "automated tests": "",
+   "remark": ""
+  },
+  {
+   "scenario": "S6-07",
+   "chapter": "6",
+   "section": "6.6.1",
+   "class": "negative",
+   "attack": "",
+   "what": "A request before the start of the window of an issued consent.",
+   "runs in": "browser",
+   "expected decision": "DENIED",
+   "expected deny code": "NOT-STARTED",
+   "observed decision": "DENIED",
+   "observed deny code": "NOT-STARTED",
+   "observed failed checks": "VT, VL",
+   "result": "PASS",
+   "consent": "70c93158",
+   "blocks": "12413334",
+   "transactions": "0x549596d401...",
+   "evidence files": "screens/S6-07_01_patient_created_future_start.png, verification/tokens/KPRE_70c93158.txt, verification/tokens/KPRE_70c93158.json, chain/mints.json, screens/S6-07_02_clinician_denied_pre_validity.png",
+   "automated tests": "",
+   "remark": ""
+  },
+  {
+   "scenario": "S6-08",
+   "chapter": "6",
+   "section": "6.6.3",
+   "class": "negative",
+   "attack": "",
+   "what": "The expiry run: a consent with a window of just under five minutes is refused once the window has passed, and the state code is reported, because VT and VL fail together.",
+   "runs in": "browser",
+   "expected decision": "DENIED",
+   "expected deny code": "EXPIRED",
+   "observed decision": "DENIED",
+   "observed deny code": "EXPIRED",
+   "observed failed checks": "VT, VL",
+   "result": "PASS",
+   "consent": "671ff918",
+   "blocks": "12413325, 12413328",
+   "transactions": "0x6de342cb4c..., 0xf4d09e128d...",
+   "evidence files": "screens/S6-08_01_patient_created_5min.png, verification/tokens/KEXP_671ff918.txt, verification/tokens/KEXP_671ff918.json, chain/mints.json, screens/S6-08_02_clinician_inside_window.png, screens/S6-08_03_clinician_expired_before_request.png, screens/S6-08_04_clinician_denied_expired.png",
+   "automated tests": "test_window_codes_follow_the_state_code_in_the_order_of_the_table: passed",
+   "remark": ""
+  },
+  {
+   "scenario": "S6-09",
+   "chapter": "6",
+   "section": "6.6.1",
+   "class": "negative",
+   "attack": "",
+   "what": "The window has passed for a consent that was never issued: the window code POST-VALIDITY is reached.",
+   "runs in": "browser",
+   "expected decision": "DENIED",
+   "expected deny code": "APPROVAL-PENDING",
+   "observed decision": "DENIED",
+   "observed deny code": "APPROVAL-PENDING",
+   "observed failed checks": "VA, VT, VL",
+   "result": "PASS",
+   "consent": "2dd3342d",
+   "blocks": "",
+   "transactions": "",
+   "evidence files": "screens/S6-09_01_guardian_A_1of2.png, screens/S6-09_02_clinician_denied_post_validity.png",
+   "automated tests": "",
+   "remark": ""
+  },
+  {
+   "scenario": "S6-10",
+   "chapter": "6",
+   "section": "6.6.3",
+   "class": "negative",
+   "attack": "",
+   "what": "The trigger run: a consent that awaits its trigger refuses the request, a clinician-signed attestation satisfies the trigger, and the same request is then allowed.",
+   "runs in": "browser",
+   "expected decision": "DENIED then GRANTED",
+   "expected deny code": "AWAITING-TRIGGER",
+   "observed decision": "DENIED then GRANTED",
+   "observed deny code": "AWAITING-TRIGGER",
+   "observed failed checks": "VL",
+   "result": "PASS",
+   "consent": "111df434",
+   "blocks": "12413378, 12413383",
+   "transactions": "0xc2676a06ed..., 0x3609146449...",
+   "evidence files": "screens/S6-10_01_patient_created_with_trigger.png, verification/tokens/KTRG_111df434.txt, verification/tokens/KTRG_111df434.json, chain/mints.json, screens/S6-10_02_clinician_denied_awaiting_trigger.png, screens/S6-10_03_clinician_attestation_recorded.png, screens/S6-10_04_clinician_granted_after_attestation.png",
+   "automated tests": "test_clinician_attestation_satisfies_the_trigger_and_is_recorded: passed",
+   "remark": ""
+  },
+  {
+   "scenario": "S6-11",
+   "chapter": "6",
+   "section": "6.6.3",
+   "class": "negative",
+   "attack": "",
+   "what": "A transition pending: on the day the patient reaches majority the consent is suspended until the patient takes it over.",
+   "runs in": "browser",
+   "expected decision": "DENIED",
+   "expected deny code": "TRANSITION-PENDING",
+   "observed decision": "DENIED",
+   "observed deny code": "TRANSITION-PENDING",
+   "observed failed checks": "VL",
+   "result": "PASS",
+   "consent": "a54abf68",
+   "blocks": "12413387, 12413390",
+   "transactions": "0xa9daf29737..., 0xa34746716c...",
+   "evidence files": "screens/S6-11_01_patient_created_minor.png, verification/tokens/KTR_a54abf68.txt, verification/tokens/KTR_a54abf68.json, chain/mints.json, screens/S6-11_02_clinician_granted_day_before.png, screens/S6-11_03_clinician_suspended_before_request.png, screens/S6-11_04_clinician_denied_transition_pending.png",
+   "automated tests": "test_consent_is_suspended_from_the_day_of_majority: passed",
+   "remark": ""
+  },
+  {
+   "scenario": "S6-12",
+   "chapter": "6",
+   "section": "6.6.1",
+   "class": "negative",
+   "attack": "",
+   "what": "A revoked consent: the named clinician asks again after the guardian's revocation.",
+   "runs in": "browser",
+   "expected decision": "DENIED",
+   "expected deny code": "REVOKED",
+   "observed decision": "DENIED",
+   "observed deny code": "REVOKED",
+   "observed failed checks": "VL",
+   "result": "PASS",
+   "consent": "e5781273",
+   "blocks": "",
+   "transactions": "",
+   "evidence files": "screens/S6-12_01_clinician_revoked_before_request.png, screens/S6-12_02_clinician_denied_revoked.png",
+   "automated tests": "",
+   "remark": ""
+  },
+  {
+   "scenario": "S6-13",
+   "chapter": "6",
+   "section": "6.6.1",
+   "class": "negative",
+   "attack": "",
+   "what": "A revocation requested by a former guardian after the transition is refused.",
+   "runs in": "browser, service call",
+   "expected decision": "REFUSED (GUARDIAN-AFTER-MAJORITY; on the re-issue: FORMER-GUARDIAN)",
+   "expected deny code": "",
+   "observed decision": "REFUSED (GUARDIAN-AFTER-MAJORITY; on the re-issue: FORMER-GUARDIAN)",
+   "observed deny code": "",
+   "observed failed checks": "",
+   "result": "PASS",
+   "consent": "6bc3c443",
+   "blocks": "12419900, 12419901",
+   "transactions": "0xec7915e4c7..., 0xb48ca0f289...",
+   "evidence files": "screens/S6-13_01_patient_took_over.png, verification/tokens/KTR2_6bc3c443.txt, verification/tokens/KTR2_6bc3c443.json, chain/mints.json, screens/S6-13_02_guardian_refused_after_majority.png, service/S6-13.json",
+   "automated tests": "test_guardian_cannot_revoke_after_majority: passed; test_former_guardian_cannot_revoke_the_reissued_consent: passed",
+   "remark": ""
+  },
+  {
+   "scenario": "S6-14",
+   "chapter": "6",
+   "section": "6.6.2",
+   "class": "adversarial",
+   "attack": "A4",
+   "what": "A4: a request for a consented module together with a module outside the consent is refused as a whole.",
+   "runs in": "browser, service call, test suite",
+   "expected decision": "DENIED",
+   "expected deny code": "OUT-OF-SCOPE",
+   "observed decision": "DENIED",
+   "observed deny code": "OUT-OF-SCOPE",
+   "observed failed checks": "VP",
+   "result": "PASS",
+   "consent": "2e680bfd",
+   "blocks": "",
+   "transactions": "",
+   "evidence files": "screens/S6-14_01_clinician_denied_superset.png, service/S6-14.json",
+   "automated tests": "test_A4_over_scope_request_is_rejected: passed; test_release_cannot_open_a_module_outside_the_consent_scope_even_on_a_wrong_decision: passed",
+   "remark": ""
+  },
+  {
+   "scenario": "S6-15",
+   "chapter": "6",
+   "section": "6.6.2",
+   "class": "adversarial",
+   "attack": "A5",
+   "what": "A5: an empty or malformed request scope is refused.",
+   "runs in": "browser, service call, test suite",
+   "expected decision": "DENIED",
+   "expected deny code": "OUT-OF-SCOPE",
+   "observed decision": "DENIED",
+   "observed deny code": "OUT-OF-SCOPE",
+   "observed failed checks": "VP",
+   "result": "PASS",
+   "consent": "2e680bfd",
+   "blocks": "",
+   "transactions": "",
+   "evidence files": "screens/S6-15_01_clinician_denied_empty_scope.png, service/S6-15.json",
+   "automated tests": "test_A5_empty_scope_is_rejected: passed",
+   "remark": ""
+  },
+  {
+   "scenario": "S6-16",
+   "chapter": "6",
+   "section": "6.6.2",
+   "class": "adversarial",
+   "attack": "A6",
+   "what": "A6: a request outside the window, before the start.",
+   "runs in": "browser, test suite",
+   "expected decision": "DENIED",
+   "expected deny code": "NOT-STARTED",
+   "observed decision": "DENIED",
+   "observed deny code": "NOT-STARTED",
+   "observed failed checks": "VT, VL",
+   "result": "PASS",
+   "consent": "70c93158",
+   "blocks": "",
+   "transactions": "",
+   "evidence files": "screens/S6-16_01_clinician_denied_pre_validity_again.png",
+   "automated tests": "test_A6_outside_validity_interval_is_denied: passed",
+   "remark": ""
+  },
+  {
+   "scenario": "S6-17",
+   "chapter": "6",
+   "section": "6.6.2",
+   "class": "adversarial",
+   "attack": "A6",
+   "what": "A6: a request outside the window, after the expiry.",
+   "runs in": "browser, test suite",
+   "expected decision": "DENIED",
+   "expected deny code": "EXPIRED",
+   "observed decision": "DENIED",
+   "observed deny code": "EXPIRED",
+   "observed failed checks": "VT, VL",
+   "result": "PASS",
+   "consent": "671ff918",
+   "blocks": "",
+   "transactions": "",
+   "evidence files": "screens/S6-17_01_clinician_denied_expired_again.png",
+   "automated tests": "test_A6_outside_validity_interval_is_denied: passed",
+   "remark": ""
+  },
+  {
+   "scenario": "S6-18",
+   "chapter": "6",
+   "section": "6.6.2",
+   "class": "adversarial",
+   "attack": "A7",
+   "what": "A7: a request whose context is not the context of the consent: did:hospital:004, whose credential is issued for US, requests on K35, a consent given for AU.",
+   "runs in": "browser, test suite",
+   "expected decision": "DENIED",
+   "expected deny code": "CONTEXT-MISMATCH",
+   "observed decision": "DENIED",
+   "observed deny code": "CONTEXT-MISMATCH",
+   "observed failed checks": "VP",
+   "result": "PASS",
+   "consent": "ef188dde",
+   "blocks": "",
+   "transactions": "",
+   "evidence files": "screens/S6-18_01_clinician_denied_context.png",
+   "automated tests": "test_A7_jurisdiction_mismatch_is_denied: passed; test_requester_claims_give_the_context_of_vx_and_open_treatment_only_to_the_treating_clinician: passed",
+   "remark": ""
+  },
+  {
+   "scenario": "S6-19",
+   "chapter": "6",
+   "section": "6.6.2",
+   "class": "adversarial",
+   "attack": "A8",
+   "what": "A8: access after revocation is refused, and the token is reported as not valid by the contract.",
+   "runs in": "browser, contract call, test suite",
+   "expected decision": "DENIED",
+   "expected deny code": "REVOKED",
+   "observed decision": "DENIED",
+   "observed deny code": "REVOKED",
+   "observed failed checks": "VL",
+   "result": "PASS",
+   "consent": "69431aa7",
+   "blocks": "",
+   "transactions": "",
+   "evidence files": "screens/S6-19_01_clinician_revoked_before_request.png, screens/S6-19_02_clinician_denied_revoked.png, chain/calls.json",
+   "automated tests": "test_A8_revoked_consent_is_denied: passed; test_revoked_consent_releases_nothing_even_if_its_record_is_changed_back: passed",
+   "remark": ""
+  },
+  {
+   "scenario": "S6-20",
+   "chapter": "6",
+   "section": "6.6.4",
+   "class": "valid",
+   "attack": "",
+   "what": "The patient revokes through the application: the on-chain revoke with its gas and latency and the ConsentRevoked event.",
+   "runs in": "browser, service call, contract call",
+   "expected decision": "REVOKED",
+   "expected deny code": "",
+   "observed decision": "REVOKED",
+   "observed deny code": "",
+   "observed failed checks": "",
+   "result": "PASS",
+   "consent": "69431aa7",
+   "blocks": "12413398",
+   "transactions": "0xcd89482a54...",
+   "evidence files": "screens/S6-20_01_patient_my_consents_before.png, screens/S6-20_02_patient_revoked_onchain.png, chain/calls.json",
+   "automated tests": "test_onchain_revoke_through_the_injected_callable_on_an_in_memory_chain: passed",
+   "remark": ""
+  },
+  {
+   "scenario": "S6-21",
+   "chapter": "6",
+   "section": "6.6.4",
+   "class": "valid",
+   "attack": "",
+   "what": "The deletion test: after the revocation the consent-bound copy is gone from the store and its keys are destroyed.",
+   "runs in": "service call",
+   "expected decision": "PASS",
+   "expected deny code": "",
+   "observed decision": "PASS",
+   "observed deny code": "",
+   "observed failed checks": "",
+   "result": "PASS",
+   "consent": "",
+   "blocks": "",
+   "transactions": "",
+   "evidence files": "service/S6-21.json",
+   "automated tests": "test_consent_bound_copy_of_a_synthea_patient_is_released_and_shredded: passed",
+   "remark": ""
+  },
+  {
+   "scenario": "S6-22",
+   "chapter": "6",
+   "section": "6.6.4",
+   "class": "adversarial",
+   "attack": "",
+   "what": "The unintelligibility test: a copy of the ciphertext retained from before the revocation cannot be decrypted by anyone.",
+   "runs in": "service call, test suite",
+   "expected decision": "REFUSED",
+   "expected deny code": "",
+   "observed decision": "REFUSED",
+   "observed deny code": "",
+   "observed failed checks": "",
+   "result": "PASS",
+   "consent": "",
+   "blocks": "",
+   "transactions": "",
+   "evidence files": "service/S6-22.json",
+   "automated tests": "test_backup_of_the_ciphertext_cannot_be_decrypted_after_the_keys_are_destroyed: passed; test_destroyed_key_bytes_are_overwritten_in_the_key_store_file: passed",
+   "remark": ""
+  },
+  {
+   "scenario": "S6-23",
+   "chapter": "6",
+   "section": "6.6.4",
+   "class": "valid",
+   "attack": "",
+   "what": "The notification test: every recipient recorded in the ledger was notified of the withdrawal, and the clinician screen shows the notice.",
+   "runs in": "browser, service call",
+   "expected decision": "PASS",
+   "expected deny code": "",
+   "observed decision": "PASS",
+   "observed deny code": "",
+   "observed failed checks": "",
+   "result": "PASS",
+   "consent": "",
+   "blocks": "",
+   "transactions": "",
+   "evidence files": "screens/S6-23_01_clinician_notice.png, service/S6-23.json",
+   "automated tests": "test_every_recipient_recorded_in_the_ledger_is_notified_once: passed",
+   "remark": ""
+  },
+  {
+   "scenario": "S6-24",
+   "chapter": "6",
+   "section": "6.6.2",
+   "class": "adversarial",
+   "attack": "",
+   "what": "A revocation during the request path: a request allowed before a revocation and released after it delivers nothing, whether the revocation lands while the proof is verified or between the verification and the release.",
+   "runs in": "test suite",
+   "expected decision": "NO DATA RELEASED",
+   "expected deny code": "",
+   "observed decision": "NO DATA RELEASED",
+   "observed deny code": "",
+   "observed failed checks": "",
+   "result": "PASS",
+   "consent": "",
+   "blocks": "",
+   "transactions": "",
+   "evidence files": "tests/junit.xml",
+   "automated tests": "test_revocation_while_the_proof_is_verified_releases_nothing: passed; test_revocation_between_the_verification_and_the_release_releases_nothing: passed",
+   "remark": ""
+  },
+  {
+   "scenario": "S6-25",
+   "chapter": "6",
+   "section": "6.6.2",
+   "class": "adversarial",
+   "attack": "",
+   "what": "A forged trigger attestation: an attestation that names did:hospital:001 as its attester and is signed by the wallet of did:hospital:003.",
+   "runs in": "service call",
+   "expected decision": "REJECTED (ATTESTATION-SIGNATURE-INVALID)",
+   "expected deny code": "",
+   "observed decision": "REJECTED (ATTESTATION-SIGNATURE-INVALID)",
+   "observed deny code": "",
+   "observed failed checks": "",
+   "result": "PASS",
+   "consent": "",
+   "blocks": "",
+   "transactions": "",
+   "evidence files": "service/S6-25.json",
+   "automated tests": "test_forged_attestation_is_refused_and_recorded: passed",
+   "remark": ""
+  },
+  {
+   "scenario": "S6-26",
+   "chapter": "6",
+   "section": "6.6.2",
+   "class": "adversarial",
+   "attack": "",
+   "what": "A trigger attestation replayed from another consent: the attestation that the clinician signed for KTRG in S6-10, with its signature, presented for the same event on another consent.",
+   "runs in": "service call",
+   "expected decision": "REJECTED (ATTESTATION-SIGNATURE-INVALID)",
+   "expected deny code": "",
+   "observed decision": "REJECTED (ATTESTATION-SIGNATURE-INVALID)",
+   "observed deny code": "",
+   "observed failed checks": "",
+   "result": "PASS",
+   "consent": "",
+   "blocks": "",
+   "transactions": "",
+   "evidence files": "service/S6-26.json",
+   "automated tests": "test_attestation_replayed_from_another_consent_is_refused_and_recorded: passed",
+   "remark": ""
+  },
+  {
+   "scenario": "S6-27",
+   "chapter": "6",
+   "section": "6.6.2",
+   "class": "adversarial",
+   "attack": "",
+   "what": "A trigger attestation by a participant without the authority to attest: did:parent:B, a participant whose credential carries another role (a guardian), as decision D23 allows, signs it in its own wallet.",
+   "runs in": "service call",
+   "expected decision": "REJECTED (ATTESTER-NOT-AUTHORISED)",
+   "expected deny code": "",
+   "observed decision": "REJECTED (ATTESTER-NOT-AUTHORISED)",
+   "observed deny code": "",
+   "observed failed checks": "",
+   "result": "PASS",
+   "consent": "",
+   "blocks": "",
+   "transactions": "",
+   "evidence files": "service/S6-27.json",
+   "automated tests": "test_attestation_by_a_clinician_with_no_authority_is_refused_and_recorded: 2 passed, 0 failed",
+   "remark": ""
+  },
+  {
+   "scenario": "S6-28",
+   "chapter": "6",
+   "section": "6.6.2",
+   "class": "adversarial",
+   "attack": "",
+   "what": "A revocation requested by a party with no role in the consent: did:hospital:003, neither the patient nor a guardian of K23, signs a revocation request of K23 in its own wallet.",
+   "runs in": "service call",
+   "expected decision": "DENIED (NOT-A-PARTY)",
+   "expected deny code": "",
+   "observed decision": "DENIED (NOT-A-PARTY)",
+   "observed deny code": "",
+   "observed failed checks": "",
+   "result": "PASS",
+   "consent": "",
+   "blocks": "",
+   "transactions": "",
+   "evidence files": "service/S6-28.json",
+   "automated tests": "test_revocation_request_must_be_signed_by_a_party_of_the_consent: passed",
+   "remark": ""
+  },
+  {
+   "scenario": "S6-29",
+   "chapter": "6",
+   "section": "6.6.2",
+   "class": "adversarial",
+   "attack": "",
+   "what": "Dr Mitchell's identifier without her key: a request that names her did:key as the requester, signed by the wallet of did:hospital:003.",
+   "runs in": "service call",
+   "expected decision": "DENIED",
+   "expected deny code": "IDENTITY-INVALID",
+   "observed decision": "DENIED",
+   "observed deny code": "IDENTITY-INVALID",
+   "observed failed checks": "VI",
+   "result": "PASS",
+   "consent": "",
+   "blocks": "",
+   "transactions": "",
+   "evidence files": "service/S6-29.json",
+   "automated tests": "test_access_request_signed_in_the_clinician_wallet_is_accepted_and_the_derived_key_refused: passed",
+   "remark": ""
+  },
+  {
+   "scenario": "S6-30",
+   "chapter": "6",
+   "section": "6.6.2",
+   "class": "adversarial",
+   "attack": "",
+   "what": "A credential issued for US with the context AU declared beside it: did:hospital:004, whom K35 names, declares AU.",
+   "runs in": "service call",
+   "expected decision": "DENIED",
+   "expected deny code": "CONTEXT-MISMATCH",
+   "observed decision": "DENIED",
+   "observed deny code": "CONTEXT-MISMATCH",
+   "observed failed checks": "VP",
+   "result": "PASS",
+   "consent": "",
+   "blocks": "",
+   "transactions": "",
+   "evidence files": "service/S6-30.json",
+   "automated tests": "test_requester_claims_give_the_context_of_vx_and_open_treatment_only_to_the_treating_clinician: passed",
+   "remark": ""
+  },
+  {
+   "scenario": "S7-01",
+   "chapter": "7",
+   "section": "7.6.1",
+   "class": "valid",
+   "attack": "",
+   "what": "A proof for an allowed request is accepted on chain, and a third party re-verifies it from the chain alone.",
+   "runs in": "browser, contract call, service call",
+   "expected decision": "GRANTED",
+   "expected deny code": "",
+   "observed decision": "GRANTED",
+   "observed deny code": "",
+   "observed failed checks": "",
+   "result": "PASS",
+   "consent": "69431aa7",
+   "blocks": "12413342",
+   "transactions": "0x3af00b6993...",
+   "evidence files": "screens/S7-01_01_clinician_granted_proof_on_chain.png, chain/calls.json, service/S7-01.json",
+   "automated tests": "test_real_proof_is_accepted_on_chain_and_its_event_carries_the_public_inputs: passed; test_real_proof_is_verified_again_from_the_chain_alone: passed; test_valid_request_proves_and_verifies: passed",
+   "remark": ""
+  },
+  {
+   "scenario": "S7-02",
+   "chapter": "7",
+   "section": "7.6.1",
+   "class": "negative",
+   "attack": "",
+   "what": "No proof is accepted for an expired consent.",
+   "runs in": "service call, test suite",
+   "expected decision": "NO PROOF (WINDOW)",
+   "expected deny code": "",
+   "observed decision": "NO PROOF (WINDOW)",
+   "observed deny code": "",
+   "observed failed checks": "",
+   "result": "PASS",
+   "consent": "",
+   "blocks": "",
+   "transactions": "",
+   "evidence files": "service/S7-02.json",
+   "automated tests": "test_circuit_gives_no_proof_for_a_request_outside_the_consent: 8 passed, 0 failed; test_request_outside_the_consent_is_refused_before_the_prover: 8 passed, 0 failed",
+   "remark": ""
+  },
+  {
+   "scenario": "S7-03",
+   "chapter": "7",
+   "section": "7.6.1",
+   "class": "negative",
+   "attack": "",
+   "what": "No proof is accepted for a revoked consent.",
+   "runs in": "service call, test suite",
+   "expected decision": "NO PROOF (NOT_REVOKED)",
+   "expected deny code": "",
+   "observed decision": "NO PROOF (NOT_REVOKED)",
+   "observed deny code": "",
+   "observed failed checks": "",
+   "result": "PASS",
+   "consent": "",
+   "blocks": "",
+   "transactions": "",
+   "evidence files": "service/S7-03.json",
+   "automated tests": "test_circuit_gives_no_proof_for_a_revoked_consent: passed; test_revoked_or_never_issued_consent_is_refused_before_the_prover: passed; test_changed_or_deleted_opening_is_refused: passed",
+   "remark": ""
+  },
+  {
+   "scenario": "S7-04",
+   "chapter": "7",
+   "section": "7.6.1",
+   "class": "negative",
+   "attack": "",
+   "what": "No proof is accepted for a role outside the policy.",
+   "runs in": "service call, test suite",
+   "expected decision": "NO PROOF (ROLE)",
+   "expected deny code": "",
+   "observed decision": "NO PROOF (ROLE)",
+   "observed deny code": "",
+   "observed failed checks": "",
+   "result": "PASS",
+   "consent": "",
+   "blocks": "",
+   "transactions": "",
+   "evidence files": "service/S7-04.json",
+   "automated tests": "test_circuit_gives_no_proof_for_a_request_outside_the_consent: 8 passed, 0 failed; test_unknown_policy_terms_and_modules_are_refused: passed",
+   "remark": ""
+  },
+  {
+   "scenario": "S7-05",
+   "chapter": "7",
+   "section": "7.6.1",
+   "class": "negative",
+   "attack": "",
+   "what": "No proof is accepted for a purpose outside the policy.",
+   "runs in": "service call, test suite",
+   "expected decision": "NO PROOF (PURPOSE)",
+   "expected deny code": "",
+   "observed decision": "NO PROOF (PURPOSE)",
+   "observed deny code": "",
+   "observed failed checks": "",
+   "result": "PASS",
+   "consent": "",
+   "blocks": "",
+   "transactions": "",
+   "evidence files": "service/S7-05.json",
+   "automated tests": "test_circuit_gives_no_proof_for_a_request_outside_the_consent: 8 passed, 0 failed",
+   "remark": ""
+  },
+  {
+   "scenario": "S7-06",
+   "chapter": "7",
+   "section": "7.6.1",
+   "class": "negative",
+   "attack": "",
+   "what": "No proof is accepted for a requester other than the one the consent names.",
+   "runs in": "service call, test suite",
+   "expected decision": "NO PROOF (REQUESTER)",
+   "expected deny code": "",
+   "observed decision": "NO PROOF (REQUESTER)",
+   "observed deny code": "",
+   "observed failed checks": "",
+   "result": "PASS",
+   "consent": "",
+   "blocks": "",
+   "transactions": "",
+   "evidence files": "service/S7-06.json",
+   "automated tests": "test_circuit_gives_no_proof_for_a_request_outside_the_consent: 8 passed, 0 failed",
+   "remark": ""
+  },
+  {
+   "scenario": "S7-07",
+   "chapter": "7",
+   "section": "7.6.1",
+   "class": "adversarial",
+   "attack": "A9",
+   "what": "A9: a tampered proof or public signal is rejected by the verifier contract.",
+   "runs in": "service call, transaction, test suite",
+   "expected decision": "REJECTED (proof is not valid)",
+   "expected deny code": "",
+   "observed decision": "REJECTED (proof is not valid)",
+   "observed deny code": "",
+   "observed failed checks": "",
+   "result": "PASS",
+   "consent": "",
+   "blocks": "12413356, 12413357",
+   "transactions": "0xb224bef622..., 0x2bda109518...",
+   "evidence files": "chain/refusals.json, service/S7-07.json",
+   "automated tests": "test_A9_real_proof_with_a_changed_public_signal_is_rejected: passed; test_A9_real_proof_with_a_changed_point_is_rejected_with_its_reason_within_600000_gas: passed; test_tampered_public_input_or_proof_is_rejected: passed",
+   "remark": ""
+  },
+  {
+   "scenario": "S7-08",
+   "chapter": "7",
+   "section": "7.6.1",
+   "class": "adversarial",
+   "attack": "",
+   "what": "A replayed proof is rejected on its tag.",
+   "runs in": "transaction, test suite",
+   "expected decision": "REJECTED (tag already seen)",
+   "expected deny code": "",
+   "observed decision": "REJECTED (tag already seen)",
+   "observed deny code": "",
+   "observed failed checks": "",
+   "result": "PASS",
+   "consent": "",
+   "blocks": "12413358",
+   "transactions": "0x6245576590...",
+   "evidence files": "chain/refusals.json",
+   "automated tests": "test_replayed_real_proof_is_rejected_on_its_tag: passed",
+   "remark": ""
+  },
+  {
+   "scenario": "S7-09",
+   "chapter": "7",
+   "section": "7.6.1",
+   "class": "adversarial",
+   "attack": "",
+   "what": "A back-dated proof is rejected on its time.",
+   "runs in": "service call, contract call, transaction, test suite",
+   "expected decision": "REJECTED (time is too old)",
+   "expected deny code": "",
+   "observed decision": "REJECTED (time is too old)",
+   "observed deny code": "",
+   "observed failed checks": "",
+   "result": "PASS",
+   "consent": "",
+   "blocks": "12413360",
+   "transactions": "0x58ef84573f...",
+   "evidence files": "chain/refusals.json, service/S7-09.json",
+   "automated tests": "test_back_dated_real_proof_is_rejected_on_its_time: passed",
+   "remark": ""
+  },
+  {
+   "scenario": "S7-10",
+   "chapter": "7",
+   "section": "7.6.1",
+   "class": "adversarial",
+   "attack": "",
+   "what": "A proof against a stale root is rejected: a proof built before a revocation is presented after it.",
+   "runs in": "service call, contract call, transaction, test suite",
+   "expected decision": "REJECTED (revocation root is not current)",
+   "expected deny code": "",
+   "observed decision": "REJECTED (revocation root is not current)",
+   "observed deny code": "",
+   "observed failed checks": "",
+   "result": "PASS",
+   "consent": "",
+   "blocks": "12413372",
+   "transactions": "0x24a2b44879...",
+   "evidence files": "chain/refusals.json, service/S7-10.json",
+   "automated tests": "test_real_proof_against_the_revocation_root_from_before_a_revocation_is_rejected: passed; test_real_proof_against_a_consent_root_nine_mints_old_is_rejected: passed",
+   "remark": ""
+  },
+  {
+   "scenario": "S7-11",
+   "chapter": "7",
+   "section": "7.6.1",
+   "class": "adversarial",
+   "attack": "",
+   "what": "A dishonest prover gets no proof for a revoked consent from a non-revocation path at another position.",
+   "runs in": "service call, test suite",
+   "expected decision": "NO PROOF",
+   "expected deny code": "",
+   "observed decision": "NO PROOF",
+   "observed deny code": "",
+   "observed failed checks": "",
+   "result": "PASS",
+   "consent": "",
+   "blocks": "",
+   "transactions": "",
+   "evidence files": "service/S7-11.json",
+   "automated tests": "test_dishonest_prover_gets_no_proof_for_a_revoked_consent_from_a_revocation_path_at_another_position: passed",
+   "remark": ""
+  },
+  {
+   "scenario": "S7-12",
+   "chapter": "7",
+   "section": "7.6.1",
+   "class": "adversarial",
+   "attack": "",
+   "what": "A dishonest prover gets no proof for an expired consent whose window it altered under the original commitment.",
+   "runs in": "service call, test suite",
+   "expected decision": "NO PROOF",
+   "expected deny code": "",
+   "observed decision": "NO PROOF",
+   "observed deny code": "",
+   "observed failed checks": "",
+   "result": "PASS",
+   "consent": "",
+   "blocks": "",
+   "transactions": "",
+   "evidence files": "service/S7-12.json",
+   "automated tests": "test_dishonest_prover_gets_no_proof_for_a_window_altered_under_the_original_commitment: passed",
+   "remark": ""
+  },
+  {
+   "scenario": "S7-13",
+   "chapter": "7",
+   "section": "7.6.1",
+   "class": "adversarial",
+   "attack": "",
+   "what": "A dishonest prover gets no proof with a request tag that opens to another requester.",
+   "runs in": "service call, test suite",
+   "expected decision": "NO PROOF",
+   "expected deny code": "",
+   "observed decision": "NO PROOF",
+   "observed deny code": "",
+   "observed failed checks": "",
+   "result": "PASS",
+   "consent": "",
+   "blocks": "",
+   "transactions": "",
+   "evidence files": "service/S7-13.json",
+   "automated tests": "test_dishonest_prover_gets_no_proof_for_a_tag_that_opens_to_another_requester: passed",
+   "remark": ""
+  },
+  {
+   "scenario": "CS-01",
+   "chapter": "8",
+   "section": "8.6 (5.7)",
+   "class": "case study",
+   "attack": "",
+   "what": "Creation: Mr Faisal creates Layan's consent on the Patient screen and proposes her parents as guardians and a threshold of two, with Dr Mitchell as the named clinician, the four record modules and the purpose treatment (decision D39).",
+   "runs in": "browser",
+   "expected decision": "CREATED",
+   "expected deny code": "",
+   "observed decision": "CREATED",
+   "observed deny code": "",
+   "observed failed checks": "",
+   "result": "PASS",
+   "consent": "9ac7ea12",
+   "blocks": "",
+   "transactions": "",
+   "evidence files": "screens/CS-01_01_patient_form.png, screens/CS-01_02_patient_created.png",
+   "automated tests": "",
+   "remark": ""
+  },
+  {
+   "scenario": "CS-02",
+   "chapter": "8",
+   "section": "8.6 (5.7)",
+   "class": "case study",
+   "attack": "",
+   "what": "Mr Faisal approves: his identity and his guardian credential are verified and his approval leaves the consent pending at 1 of 2.",
+   "runs in": "browser, by hand",
+   "expected decision": "PENDING",
+   "expected deny code": "",
+   "observed decision": "PENDING",
+   "observed deny code": "",
+   "observed failed checks": "",
+   "result": "PASS",
+   "consent": "9ac7ea12",
+   "blocks": "",
+   "transactions": "",
+   "evidence files": "screens/CS-02_00_guardian_faisal_signing_request.png, screens/CS-02_01_guardian_faisal_1of2.png",
+   "automated tests": "",
+   "remark": "the screenshot CS-02_01_guardian_faisal_1of2_metamask.png of the MetaMask request was not saved by hand"
+  },
+  {
+   "scenario": "CS-03",
+   "chapter": "8",
+   "section": "8.6 (5.7)",
+   "class": "case study",
+   "attack": "",
+   "what": "Mrs Huda approves: the threshold is reached, the token is recorded and minted on ConsentSBTv4.",
+   "runs in": "browser, by hand, contract call",
+   "expected decision": "ISSUED",
+   "expected deny code": "",
+   "observed decision": "ISSUED",
+   "observed deny code": "",
+   "observed failed checks": "",
+   "result": "PASS",
+   "consent": "9ac7ea12",
+   "blocks": "12415600",
+   "transactions": "0xd3a88f70f0...",
+   "evidence files": "screens/CS-03_00_guardian_huda_signing_request.png, screens/CS-03_01_guardian_huda_2of2_token.png, verification/tokens/L_9ac7ea12.txt, verification/tokens/L_9ac7ea12.json, chain/mints.json, screens/CS-03_02_guardian_anchored.png, chain/calls.json",
+   "automated tests": "",
+   "remark": "the screenshot CS-03_01_guardian_huda_2of2_token_metamask.png of the MetaMask request was not saved by hand"
+  },
+  {
+   "scenario": "CS-04",
+   "chapter": "8",
+   "section": "8.6 (5.7, Stage 3)",
+   "class": "case study",
+   "attack": "",
+   "what": "Stage 3 on Layan's consent at 1 of 2 (decision D21): the uncle's approval is refused by Algorithm 5.1 (Ward_match), and Mrs Huda's real approval of another consent of the run, replayed on Layan's consent, is refused because it is over another c; the count stays 1 of 2 after each.",
+   "runs in": "browser, by hand, service call",
+   "expected decision": "REFUSED",
+   "expected deny code": "",
+   "observed decision": "REFUSED",
+   "observed deny code": "",
+   "observed failed checks": "",
+   "result": "PASS",
+   "consent": "",
+   "blocks": "",
+   "transactions": "",
+   "evidence files": "screens/CS-04_01_guardian_selector_without_uncle.png, screens/CS-04_02_guardian_replayed_signature_refused.png, service/CS-04.json",
+   "automated tests": "test_A1_v2_signer_outside_G_is_not_counted: passed; test_A2_screen_approval_replayed_into_another_consent_fails_VA: passed",
+   "remark": "the scenario was run again after an attempt that broke off (the tool was stopped while it ran)"
+  },
+  {
+   "scenario": "CS-05",
+   "chapter": "8",
+   "section": "8.6 (6.7 Event 1, 7.7)",
+   "class": "case study",
+   "attack": "",
+   "what": "Dr Mitchell requests Observation and Medication for treatment: every check passes, the proof is verified on chain, and those two modules only are delivered.",
+   "runs in": "browser, by hand, contract call",
+   "expected decision": "GRANTED",
+   "expected deny code": "",
+   "observed decision": "GRANTED",
+   "observed deny code": "",
+   "observed failed checks": "",
+   "result": "PASS",
+   "consent": "9ac7ea12",
+   "blocks": "12415646",
+   "transactions": "0x3a34ebe631...",
+   "evidence files": "screens/CS-05_01_clinician_matrix_all_pass.png, screens/CS-05_02_clinician_granted_two_modules.png",
+   "automated tests": "",
+   "remark": "the screenshot CS-05_02_clinician_granted_two_modules_metamask.png of the MetaMask request was not saved by hand"
+  },
+  {
+   "scenario": "CS-06",
+   "chapter": "8",
+   "section": "8.6 (6.7 Event 2)",
+   "class": "case study",
+   "attack": "",
+   "what": "The research registrar requests Procedure records for a study and is refused.",
+   "runs in": "browser, by hand",
+   "expected decision": "DENIED",
+   "expected deny code": "REQUESTER-NOT-NAMED",
+   "observed decision": "DENIED",
+   "observed deny code": "REQUESTER-NOT-NAMED",
+   "observed failed checks": "VI, VP",
+   "result": "PASS",
+   "consent": "9ac7ea12",
+   "blocks": "",
+   "transactions": "",
+   "evidence files": "screens/CS-06_01_clinician_registrar_vi_failed.png, screens/CS-06_02_clinician_registrar_denied.png",
+   "automated tests": "",
+   "remark": "the screenshot CS-06_02_clinician_registrar_denied_metamask.png of the MetaMask request was not saved by hand"
+  },
+  {
+   "scenario": "CS-07",
+   "chapter": "8",
+   "section": "8.6 (6.7 Event 3)",
+   "class": "case study",
+   "attack": "",
+   "what": "The transition at eighteen: Layan takes the consent over, and it is re-issued on chain with her as the sole guardian and a threshold of one.",
+   "runs in": "browser, service call, contract call",
+   "expected decision": "COMPLETED",
+   "expected deny code": "",
+   "observed decision": "COMPLETED",
+   "observed deny code": "",
+   "observed failed checks": "",
+   "result": "PASS",
+   "consent": "c88ed8fa",
+   "blocks": "12419931, 12419932",
+   "transactions": "0x82845f4016..., 0xe5ce96fd62...",
+   "evidence files": "screens/CS-07_01_patient_majority_reached.png, screens/CS-07_02_patient_reissued_on_chain.png, verification/tokens/L2_c88ed8fa.txt, verification/tokens/L2_c88ed8fa.json, chain/mints.json, chain/calls.json",
+   "automated tests": "test_layan_at_eighteen_the_authority_passes_to_her: passed; test_transition_on_the_in_memory_chain_is_one_mint_and_one_revocation: passed; test_old_copy_and_its_keys_are_destroyed_at_the_transition_and_the_reissue_is_sealed_from_the_source: passed",
+   "remark": "the screenshot CS-07_02_patient_reissued_on_chain_metamask.png of the MetaMask request was not saved by hand"
+  },
+  {
+   "scenario": "CS-08",
+   "chapter": "8",
+   "section": "8.6 (6.7 Event 3)",
+   "class": "case study",
+   "attack": "",
+   "what": "The following day Dr Mitchell's request is allowed against the re-issued consent.",
+   "runs in": "browser",
+   "expected decision": "GRANTED",
+   "expected deny code": "",
+   "observed decision": "GRANTED",
+   "observed deny code": "",
+   "observed failed checks": "",
+   "result": "PASS",
+   "consent": "c88ed8fa",
+   "blocks": "12426681",
+   "transactions": "0x34f367a4d6...",
+   "evidence files": "screens/CS-08_01_clinician_granted_reissued.png",
+   "automated tests": "",
+   "remark": "the screenshot CS-08_01_clinician_granted_reissued_metamask.png of the MetaMask request was not saved by hand"
+  },
+  {
+   "scenario": "CS-09",
+   "chapter": "8",
+   "section": "8.6 (6.7 Event 4)",
+   "class": "case study",
+   "attack": "",
+   "what": "Layan revokes: the revoke is submitted on chain, the consent-bound copy of L2 is deleted and its keys destroyed (those of L were destroyed at the transition).",
+   "runs in": "browser, service call, contract call, transaction",
+   "expected decision": "REVOKED",
+   "expected deny code": "",
+   "observed decision": "REVOKED",
+   "observed deny code": "",
+   "observed failed checks": "",
+   "result": "PASS",
+   "consent": "c88ed8fa",
+   "blocks": "12426709, 12426710",
+   "transactions": "0xfd557f7957..., 0xfa7e4a75cb...",
+   "evidence files": "screens/CS-09_01_patient_my_consents_before.png, screens/CS-09_02_patient_revoked_keys_destroyed.png, chain/refusals.json, service/CS-09.json",
+   "automated tests": "test_revoking_a_reissued_consent_covers_the_consent_it_replaced: passed",
+   "remark": "the screenshot CS-09_02_patient_revoked_keys_destroyed_metamask.png of the MetaMask request was not saved by hand"
+  },
+  {
+   "scenario": "CS-10",
+   "chapter": "8",
+   "section": "8.6 (6.7 Event 4)",
+   "class": "case study",
+   "attack": "",
+   "what": "The notification: Dr Mitchell, who received Observation and Medication before and after the transition, is told of the withdrawal.",
+   "runs in": "browser, service call",
+   "expected decision": "PASS",
+   "expected deny code": "",
+   "observed decision": "PASS",
+   "observed deny code": "",
+   "observed failed checks": "",
+   "result": "PASS",
+   "consent": "",
+   "blocks": "",
+   "transactions": "",
+   "evidence files": "screens/CS-10_01_clinician_notice.png, service/CS-10.json",
+   "automated tests": "",
+   "remark": ""
+  },
+  {
+   "scenario": "CS-11",
+   "chapter": "8",
+   "section": "8.6 (6.7 Event 4)",
+   "class": "case study",
+   "attack": "",
+   "what": "The request that follows is refused: Dr Mitchell asks again after the revocation.",
+   "runs in": "browser",
+   "expected decision": "DENIED",
+   "expected deny code": "REVOKED",
+   "observed decision": "DENIED",
+   "observed deny code": "REVOKED",
+   "observed failed checks": "VL",
+   "result": "PASS",
+   "consent": "c88ed8fa",
+   "blocks": "",
+   "transactions": "",
+   "evidence files": "screens/CS-11_01_clinician_revoked_before_request.png, screens/CS-11_02_clinician_denied_revoked.png",
+   "automated tests": "",
+   "remark": "the screenshot CS-11_02_clinician_denied_revoked_metamask.png of the MetaMask request was not saved by hand"
+  },
+  {
+   "scenario": "CS-12",
+   "chapter": "8",
+   "section": "8.6 (7.7 Stage 5)",
+   "class": "case study",
+   "attack": "",
+   "what": "After the revocation no proof is accepted for Layan's consent.",
+   "runs in": "service call, transaction",
+   "expected decision": "REJECTED (tag already seen; new proof: NO PROOF)",
+   "expected deny code": "",
+   "observed decision": "REJECTED (tag already seen; new proof: NO PROOF)",
+   "observed deny code": "",
+   "observed failed checks": "",
+   "result": "PASS",
+   "consent": "",
+   "blocks": "12426745, 12426747",
+   "transactions": "0x4fb9a850da..., 0x11cc778c6a...",
+   "evidence files": "chain/refusals.json, service/CS-12.json",
+   "automated tests": "test_real_proof_against_the_revocation_root_from_before_a_revocation_is_rejected: passed; test_replayed_real_proof_is_rejected_on_its_tag: passed",
+   "remark": ""
+  },
+  {
+   "scenario": "CS-13",
+   "chapter": "8",
+   "section": "8.6 (8.4.4)",
+   "class": "case study",
+   "attack": "",
+   "what": "The auditor's review: the ledger of Layan's consent from issuance to erasure, and the independent verification tool over the whole run.",
+   "runs in": "browser, contract call",
+   "expected decision": "ALL CHECKS PASSED",
+   "expected deny code": "",
+   "observed decision": "ALL CHECKS PASSED",
+   "observed deny code": "",
+   "observed failed checks": "",
+   "result": "PASS",
+   "consent": "",
+   "blocks": "",
+   "transactions": "",
+   "evidence files": "screens/CS-13_01_auditor_lifecycle_L.png, screens/CS-13_02_auditor_lifecycle_L2.png, screens/CS-13_03_auditor_ledger.png, verification/verify_poc.txt, ledger/audit_ledger.json, ledger/case_study.json",
+   "automated tests": "tests/test_verify_poc_v4.py: 29 passed, 0 failed",
+   "remark": ""
+  }
+ ],
+ "observed": {
+  "S5-01": {
+   "checks": {
+    "pending with a commitment after creation": true,
+    "the commitment binds the patient's wallet address (decision SEC1)": true,
+    "no token at 1 of 2": true,
+    "the token of K22 passes the check at its mint (c recomputed from the opening held in E)": true,
+    "the mint of K22 has its submit and confirm times": true,
+    "the mint input holds the per-consent address and the commitment only": true,
+    "the stored commitment is the commitment of the record": true,
+    "checkValid is true": true
+   },
+   "outcome": "ISSUED",
+   "state": "ACTIVE",
+   "approvals": "2/2",
+   "onchain_mint": "SUCCESS"
+  },
+  "S5-12": {
+   "outcome": "DENIED",
+   "deny_code": "TOKEN-PENDING",
+   "deny_codes": [
+    "TOKEN-PENDING"
+   ],
+   "failed_checks": [
+    "VL"
+   ],
+   "state": "PENDING_TOKEN",
+   "modules_released": [],
+   "in_the_interval": true,
+   "checks": {
+    "nothing is released": true,
+    "no proof is made": true
+   }
+  },
+  "S5-02": {
+   "checks": {
+    "the token of K23 passes the check at its mint (c recomputed from the opening held in E)": true,
+    "the mint of K23 has its submit and confirm times": true,
+    "one mint on chain": true,
+    "three approvals recorded": true,
+    "Mrs Huda's approval is recorded over c of K23": true
+   },
+   "outcome": "ISSUED",
+   "state": "ACTIVE",
+   "approvals": "3/2",
+   "onchain_mint": "SUCCESS",
+   "mint_rows": 1
+  },
+  "S5-03": {
+   "checks": {
+    "the token of K35 passes the check at its mint (c recomputed from the opening held in E)": true,
+    "the mint of K35 has its submit and confirm times": true,
+    "no token at 2 of 3": true
+   },
+   "outcome": "ISSUED",
+   "state": "ACTIVE",
+   "approvals": "3/3",
+   "onchain_mint": "SUCCESS"
+  },
+  "S5-04": {
+   "outcome": "DENIED",
+   "deny_code": "APPROVAL-PENDING",
+   "failed_checks": [
+    "VA",
+    "VL"
+   ],
+   "state": "PENDING_SIGNATURE",
+   "modules_released": [],
+   "time_source": "block-timestamp"
+  },
+  "S5-05": {
+   "outcome": "REFUSED",
+   "approvals_counted": 1,
+   "threshold_met": false,
+   "failed_checks": [
+    "VA",
+    "VL"
+   ],
+   "deny_code": "APPROVAL-PENDING",
+   "checks": {
+    "the selector offers the guardians of the consent only": true
+   }
+  },
+  "S5-06": {
+   "outcome": "REFUSED",
+   "signature_verifies": false,
+   "failed_checks": [
+    "VA",
+    "VL"
+   ],
+   "deny_code": "APPROVAL-PENDING",
+   "checks": {
+    "the signature verifies for its own consent": true
+   }
+  },
+  "S5-07": {
+   "outcome": "REFUSED",
+   "approvals_counted": 1,
+   "sign_rows": 1,
+   "checks": {
+    "the record still holds one approval": true
+   }
+  },
+  "S5-08": {
+   "outcome": "REFUSED",
+   "reason_text": "Ownable: caller is not the owner",
+   "transaction_status": 0,
+   "transaction": "0x2b213732f034776beb8ec12f984d7d19679cd7ab8f394f2664bc7870d5c1948e",
+   "checks": {
+    "consentCount is unchanged": true,
+    "the mined transaction reverts for the reason of the call": true
+   }
+  },
+  "S5-09": {
+   "outcome": "REFUSED",
+   "reason_text": "Ownable: caller is not the owner",
+   "transaction_status": 0,
+   "transaction": "0xc5e49beea30088f466c6204a4233cb2a249e2f7e8f23fd881b718da4441675dd",
+   "check_valid_after": true,
+   "checks": {
+    "the mined transaction reverts for the reason of the call": true
+   }
+  },
+  "S5-10": {
+   "outcome": "REFUSED",
+   "reason_text": "ERC721: caller is not token owner or approved",
+   "holder_reason": "Soulbound Token",
+   "transaction_status": 0,
+   "transaction": "0x1a8d9489372daeee23770654e703a9a2543ff635310594ad4bb8949c62953382",
+   "checks": {
+    "the mined transaction reverts for the reason of the call": true,
+    "the holder is still the per-consent address": true
+   }
+  },
+  "S5-11": {
+   "outcome": "REFUSED",
+   "approval_reason": "CREDENTIAL_REVOKED",
+   "request_failed_checks": [
+    "VI"
+   ],
+   "deny_code": "IDENTITY-INVALID",
+   "forged_valid": 0,
+   "checks": {
+    "creation is refused": true,
+    "the genuine credential is valid": true,
+    "the record of KPEND is unchanged": true,
+    "the refused approval records the status check": true
+   }
+  },
+  "S6-08": {
+   "checks": {
+    "the token of KEXP passes the check at its mint (c recomputed from the opening held in E)": true,
+    "the mint of KEXP has its submit and confirm times": true,
+    "the decision time is after the expiry": true,
+    "the time is the block timestamp": true
+   },
+   "inside_the_window": "GRANTED",
+   "outcome": "DENIED",
+   "deny_code": "EXPIRED",
+   "failed_checks": [
+    "VT",
+    "VL"
+   ],
+   "state": "EXPIRED",
+   "modules_released": [],
+   "time_source": "block-timestamp"
+  },
+  "S6-09": {
+   "outcome": "DENIED",
+   "deny_code": "APPROVAL-PENDING",
+   "failed_checks": [
+    "VA",
+    "VT",
+    "VL"
+   ],
+   "state": "EXPIRED",
+   "modules_released": [],
+   "time_source": "block-timestamp"
+  },
+  "S6-07": {
+   "checks": {
+    "the token of KPRE passes the check at its mint (c recomputed from the opening held in E)": true,
+    "the mint of KPRE has its submit and confirm times": true
+   },
+   "outcome": "DENIED",
+   "deny_code": "NOT-STARTED",
+   "failed_checks": [
+    "VT",
+    "VL"
+   ],
+   "state": "NOT_STARTED",
+   "modules_released": [],
+   "time_source": "block-timestamp"
+  },
+  "S6-16": {
+   "outcome": "DENIED",
+   "deny_code": "NOT-STARTED",
+   "failed_checks": [
+    "VT",
+    "VL"
+   ],
+   "state": "NOT_STARTED",
+   "modules_released": [],
+   "time_source": "block-timestamp"
+  },
+  "S6-01": {
+   "outcome": "GRANTED",
+   "deny_code": null,
+   "failed_checks": [],
+   "state": "ACTIVE",
+   "modules_released": [
+    "Observation"
+   ],
+   "time_source": "block-timestamp",
+   "proof_verified": true,
+   "checks": {
+    "the proof reference names a transaction": true
+   }
+  },
+  "S7-01": {
+   "outcome": "GRANTED",
+   "deny_code": null,
+   "accepted": true,
+   "reverified": true,
+   "tag_opens_to_requester": true,
+   "tag_opens_to_other": false,
+   "checks": {
+    "the event carries the public inputs and the result only": true,
+    "the modules released are the requested ones": true
+   }
+  },
+  "S6-03": {
+   "outcome": "DENIED",
+   "deny_code": "OUT-OF-SCOPE",
+   "failed_checks": [
+    "VP"
+   ],
+   "state": "ACTIVE",
+   "modules_released": [],
+   "time_source": "block-timestamp"
+  },
+  "S6-04": {
+   "outcome": "DENIED",
+   "deny_code": "OUT-OF-SCOPE",
+   "failed_checks": [
+    "VP"
+   ],
+   "state": "ACTIVE",
+   "modules_released": [],
+   "time_source": "block-timestamp",
+   "checks": {
+    "the row has the scope []": true
+   }
+  },
+  "S6-05": {
+   "outcome": "DENIED",
+   "deny_code": "PURPOSE-MISMATCH",
+   "failed_checks": [
+    "VP"
+   ],
+   "state": "ACTIVE",
+   "modules_released": [],
+   "time_source": "block-timestamp"
+  },
+  "S6-06": {
+   "outcome": "DENIED",
+   "deny_code": "CONTEXT-MISMATCH",
+   "failed_checks": [
+    "VP"
+   ],
+   "state": "ACTIVE",
+   "modules_released": [],
+   "time_source": "block-timestamp",
+   "deny_codes": [
+    "CONTEXT-MISMATCH"
+   ],
+   "context": "US"
+  },
+  "S6-14": {
+   "outcome": "DENIED",
+   "deny_code": "OUT-OF-SCOPE",
+   "failed_checks": [
+    "VP"
+   ],
+   "state": "ACTIVE",
+   "modules_released": [],
+   "time_source": "block-timestamp",
+   "checks": {
+    "the vault holds no copy of Procedure": true,
+    "the requested scope is recorded": true
+   }
+  },
+  "S6-15": {
+   "outcome": "DENIED",
+   "deny_code": "OUT-OF-SCOPE",
+   "failed_checks": [
+    "VP"
+   ],
+   "state": "ACTIVE",
+   "modules_released": [],
+   "time_source": "block-timestamp",
+   "forms_denied": 5
+  },
+  "S6-18": {
+   "outcome": "DENIED",
+   "deny_code": "CONTEXT-MISMATCH",
+   "failed_checks": [
+    "VP"
+   ],
+   "state": "ACTIVE",
+   "modules_released": [],
+   "time_source": "block-timestamp",
+   "deny_codes": [
+    "CONTEXT-MISMATCH"
+   ],
+   "context": "US"
+  },
+  "S6-30": {
+   "outcome": "DENIED",
+   "deny_code": "CONTEXT-MISMATCH",
+   "deny_codes": [
+    "CONTEXT-MISMATCH"
+   ],
+   "failed_checks": [
+    "VP"
+   ],
+   "context": "US",
+   "modules_released": []
+  },
+  "S7-04": {
+   "outcome": "NO PROOF",
+   "failed_predicates": [
+    "ROLE"
+   ],
+   "circuit_refused": true
+  },
+  "S7-05": {
+   "outcome": "NO PROOF",
+   "failed_predicates": [
+    "PURPOSE"
+   ],
+   "circuit_refused": true
+  },
+  "S7-06": {
+   "outcome": "NO PROOF",
+   "failed_predicates": [
+    "REQUESTER"
+   ],
+   "circuit_refused": true
+  },
+  "S7-07": {
+   "outcome": "REJECTED",
+   "reason_text": "proof is not valid",
+   "transactions_refused": 2,
+   "transactions": [
+    "0xb224bef6222a54fd139685adb0a90f00a3c1eb910cca1d68d568bb36c3e70873",
+    "0x2bda1095189a777e44a8195bf1d1b46e00c585635cc6c6096b094b8900a4775a"
+   ],
+   "checks": {
+    "both transactions give the same reason": true,
+    "the mined transactions revert for the reason of the call": true,
+    "the tag stays unseen": true
+   }
+  },
+  "S7-08": {
+   "outcome": "REJECTED",
+   "reason_text": "tag already seen",
+   "transactions_refused": 1,
+   "transaction": "0x624557659072239efa81b46b9f345b1da38d6a770886ae216d5fb1a06ff837e6",
+   "checks": {
+    "the mined transaction reverts for the reason of the call": true
+   }
+  },
+  "S7-09": {
+   "outcome": "REJECTED",
+   "reason_text": "time is too old",
+   "transactions_refused": 1,
+   "transaction": "0x58ef84573f76ae884d488c44b9189f7d29823b86a9eca49a16f3ed29314709d7",
+   "checks": {
+    "the mined transaction reverts for the reason of the call": true
+   }
+  },
+  "S6-02": {
+   "checks": {
+    "the token of KGR passes the check at its mint (c recomputed from the opening held in E)": true,
+    "the mint of KGR has its submit and confirm times": true,
+    "the request before the revocation is granted": true,
+    "the request is made by did:hospital:005": true,
+    "the basis is one guardian before majority": true,
+    "the recipient did:hospital:005 is notified": true,
+    "the copy is deleted and its keys are destroyed": true
+   },
+   "outcome": "REVOKED",
+   "revoker_role": "Guardian",
+   "complete": true,
+   "onchain_revoke": "SUCCESS"
+  },
+  "S7-10": {
+   "checks": {
+    "a valid proof was built before the revocation": true,
+    "the root of the proof is not the root on chain": true,
+    "the mined transaction reverts for the reason of the call": true
+   },
+   "outcome": "REJECTED",
+   "reason_text": "revocation root is not current",
+   "transactions_refused": 1,
+   "transaction": "0x24a2b44879f521010ecbe3b36bed455f7aed65bd792d3be61ff97128ae350150"
+  },
+  "S6-12": {
+   "outcome": "DENIED",
+   "deny_code": "REVOKED",
+   "failed_checks": [
+    "VL"
+   ],
+   "state": "REVOKED",
+   "modules_released": [],
+   "time_source": "block-timestamp",
+   "checks": {
+    "VA passes and VL fails": true,
+    "nothing is released": true,
+    "the request is made by did:hospital:005": true
+   }
+  },
+  "S6-10": {
+   "checks": {
+    "the token of KTRG passes the check at its mint (c recomputed from the opening held in E)": true,
+    "the mint of KTRG has its submit and confirm times": true,
+    "the consent moved into SUSPENDED and back to ACTIVE": true,
+    "the attestation is by the clinician": true
+   },
+   "outcome": "DENIED then GRANTED",
+   "deny_code": "AWAITING-TRIGGER",
+   "failed_checks": [
+    "VL"
+   ],
+   "state": "SUSPENDED",
+   "attestation": "SUCCESS",
+   "second_outcome": "GRANTED"
+  },
+  "S6-25": {
+   "outcome": "REJECTED",
+   "reason": "ATTESTATION-SIGNATURE-INVALID",
+   "trigger_satisfied": false,
+   "checks": {
+    "the attestation is signed by the wallet of did:hospital:003": true
+   }
+  },
+  "S6-26": {
+   "outcome": "REJECTED",
+   "reason": "ATTESTATION-SIGNATURE-INVALID",
+   "trigger_satisfied": false,
+   "checks": {
+    "the attestation verifies for KTRG, the consent it was signed for": true
+   }
+  },
+  "S6-27": {
+   "outcome": "REJECTED",
+   "reason": "ATTESTER-NOT-AUTHORISED",
+   "trigger_satisfied": false,
+   "identity_reason": "AUTHORITY_MISMATCH",
+   "checks": {
+    "the signature of the attestation verifies (Sig_valid)": true
+   }
+  },
+  "S6-28": {
+   "outcome": "DENIED",
+   "reason": "NOT-A-PARTY",
+   "checks": {
+    "nothing is shredded: the request wrote its REVOKE_CONSENT row alone and the copy is not revoked": true,
+    "the record of K23 and its keys in the key store of the run are unchanged": true
+   }
+  },
+  "S6-11": {
+   "checks": {
+    "the token of KTR passes the check at its mint (c recomputed from the opening held in E)": true,
+    "the mint of KTR has its submit and confirm times": true,
+    "the request the day before is granted": true,
+    "the transition is scheduled": true
+   },
+   "day_before": "GRANTED",
+   "outcome": "DENIED",
+   "deny_code": "TRANSITION-PENDING",
+   "failed_checks": [
+    "VL"
+   ],
+   "state": "SUSPENDED",
+   "modules_released": [],
+   "time_source": "block-timestamp"
+  },
+  "S6-17": {
+   "outcome": "DENIED",
+   "deny_code": "EXPIRED",
+   "failed_checks": [
+    "VT",
+    "VL"
+   ],
+   "state": "EXPIRED",
+   "modules_released": [],
+   "time_source": "block-timestamp"
+  },
+  "S7-02": {
+   "outcome": "NO PROOF",
+   "failed_predicates": [
+    "WINDOW"
+   ],
+   "circuit_refused": true
+  },
+  "S6-20": {
+   "outcome": "REVOKED",
+   "revoker_role": "Patient",
+   "onchain_revoke": "SUCCESS",
+   "event": "ConsentRevoked(tokenId)",
+   "check_valid": false,
+   "complete": true,
+   "checks": {
+    "the receipt has status 1 and one log": true,
+    "the revocation root has changed": true,
+    "the record holds the new root": true
+   }
+  },
+  "S6-21": {
+   "outcome": "PASS",
+   "deletion": true,
+   "copies_remaining": 0,
+   "keys_remaining": 0,
+   "link_deleted": true,
+   "checks": {
+    "the destruction of the keys is recorded": true
+   }
+  },
+  "S6-22": {
+   "outcome": "REFUSED",
+   "unintelligibility": true,
+   "retained_blobs_opened": [],
+   "checks": {
+    "a copy of the ciphertext was kept": true,
+    "no blob opens": true
+   }
+  },
+  "S6-23": {
+   "outcome": "PASS",
+   "notification": true,
+   "recipients": [
+    "did:hospital:001"
+   ],
+   "missing": [],
+   "checks": {
+    "one notice names the recipient": true,
+    "it names the two releases": true,
+    "it names the modules received": true
+   }
+  },
+  "S6-19": {
+   "outcome": "DENIED",
+   "deny_code": "REVOKED",
+   "failed_checks": [
+    "VL"
+   ],
+   "state": "REVOKED",
+   "modules_released": [],
+   "time_source": "block-timestamp",
+   "check_valid": false,
+   "checks": {
+    "nothing is released": true,
+    "no proof is made": true
+   }
+  },
+  "S7-03": {
+   "outcome": "NO PROOF",
+   "failed_predicates": [
+    "NOT_REVOKED"
+   ],
+   "circuit_refused": true,
+   "failed_predicates_now": [
+    "OPENING"
+   ],
+   "checks": {
+    "no proof from the record as it is now": true
+   }
+  },
+  "S7-11": {
+   "outcome": "NO PROOF",
+   "circuit_refused": true,
+   "refused_at": [
+    "revocationRoot === live.root;",
+    "consentRoot === issued.root;",
+    "consentRoot === issued.root;"
+   ],
+   "checks": {
+    "the honest witness fails NOT_REVOKED alone": true,
+    "the revocation leaf of K22 is 1": true,
+    "the revocation leaf at j is 0 and its path leads to the revocation root of the chain": true
+   }
+  },
+  "S7-12": {
+   "outcome": "NO PROOF",
+   "circuit_refused": true,
+   "refused_at": [
+    "consentRoot === issued.root;"
+   ],
+   "checks": {
+    "the WINDOW check fails for the honest statement, and no other": true,
+    "the altered window holds t": true,
+    "the leaf index is that of the commitment of KEXP": true,
+    "the altered opening hashes to another commitment": true
+   }
+  },
+  "S7-13": {
+   "outcome": "NO PROOF",
+   "circuit_refused": true,
+   "refused_at": [
+    "tag === opened.out;",
+    "consentRoot === issued.root;"
+   ],
+   "checks": {
+    "every predicate holds for the honest witness": true,
+    "the tag opens to did:hospital:002 and not to the requester of K23": true
+   }
+  },
+  "CS-01": {
+   "outcome": "CREATED",
+   "state": "PENDING_SIGNATURE",
+   "transition_scheduled": true,
+   "checks": {
+    "the record holds a commitment": true,
+    "nothing is on chain yet": true,
+    "c binds Layan's wallet address": true,
+    "G and N are those Mr Faisal proposed": true
+   }
+  },
+  "CS-02": {
+   "outcome": "PENDING",
+   "approvals": "1/2",
+   "state": "PENDING_SIGNATURE",
+   "checks": {
+    "the identity of the guardian was verified": true
+   }
+  },
+  "CS-04": {
+   "outcome": "REFUSED",
+   "uncle_identity": "INVALID",
+   "uncle_reason": "AUTHORITY_MISMATCH",
+   "uncle_ward_match": false,
+   "uncle_signature_verifies": true,
+   "count_before": "1/2",
+   "count_after_uncle": "1/2",
+   "replay_verifies_for_its_own_consent": true,
+   "replay_verifies_for_layan": false,
+   "count_after_replay": "1/2",
+   "checks": {
+    "the selector offers the two parents only": true,
+    "the uncle is refused at Ward_match": true,
+    "the uncle's approval is not counted on a copy": true,
+    "the record of L still holds Mr Faisal's approval alone": true
+   }
+  },
+  "CS-03": {
+   "checks": {
+    "the token of L passes the check at its mint (c recomputed from the opening held in E)": true,
+    "the mint of L has its submit and confirm times": true,
+    "the event carries the token and the commitment": true,
+    "the token stores the commitment and the revocation state": true
+   },
+   "outcome": "ISSUED",
+   "state": "ACTIVE",
+   "approvals": "2/2",
+   "onchain_mint": "SUCCESS"
+  },
+  "CS-05": {
+   "outcome": "GRANTED",
+   "deny_code": null,
+   "failed_checks": [],
+   "modules_released": [
+    "Observation",
+    "Medication"
+   ],
+   "proof_verified": true,
+   "proving_ms": 2867.831,
+   "checks": {
+    "the time is the block timestamp": true,
+    "the proof was verified on chain": true
+   }
+  },
+  "CS-06": {
+   "outcome": "DENIED",
+   "deny_code": "REQUESTER-NOT-NAMED",
+   "failed_checks": [
+    "VI",
+    "VP"
+   ],
+   "state": "ACTIVE",
+   "modules_released": [],
+   "time_source": "block-timestamp",
+   "deny_codes": [
+    "REQUESTER-NOT-NAMED",
+    "PURPOSE-MISMATCH"
+   ],
+   "checks": {
+    "the row names the registrar and the request": true,
+    "nothing is released": true
+   }
+  },
+  "S6-29": {
+   "outcome": "DENIED",
+   "deny_code": "IDENTITY-INVALID",
+   "deny_codes": [
+    "IDENTITY-INVALID"
+   ],
+   "failed_checks": [
+    "VI"
+   ],
+   "modules_released": [],
+   "checks": {
+    "the request is signed by the wallet of did:hospital:003": true
+   }
+  },
+  "S6-13": {
+   "checks": {
+    "the token of KTR2 passes the check at its mint (c recomputed from the opening held in E)": true,
+    "the mint of KTR2 has its submit and confirm times": true,
+    "the transition is recorded": true,
+    "the re-issue is minted on chain": true,
+    "the old token is revoked on chain": true,
+    "the refusal records after_majority": true
+   },
+   "outcome": "REFUSED",
+   "reason": "GUARDIAN-AFTER-MAJORITY",
+   "reason_on_reissue": "FORMER-GUARDIAN",
+   "successor_state": "ACTIVE"
+  },
+  "CS-07": {
+   "checks": {
+    "the token of L2 passes the check at its mint (c recomputed from the opening held in E)": true,
+    "the mint of L2 has its submit and confirm times": true,
+    "the re-issue is signed by the patient over its commitment": true,
+    "one mint and one revocation on chain": true,
+    "the old consent names its successor": true,
+    "the transition records the destruction of the copy of L and its keys": true,
+    "no copy and no key of L remain right after": true,
+    "L2 is sealed from the source record": true
+   },
+   "outcome": "COMPLETED",
+   "successor_guardians": [
+    "did:patient:fe621c76-a591-b7be-5668-b77f00240d82"
+   ],
+   "successor_threshold": 1,
+   "old_token_valid": false,
+   "new_token_valid": true,
+   "successor_state": "ACTIVE"
+  },
+  "CS-08": {
+   "outcome": "GRANTED",
+   "deny_code": null,
+   "failed_checks": [],
+   "modules_released": [
+    "Observation",
+    "Medication"
+   ],
+   "following_day": true,
+   "day_of_the_transition": "2026-12-27",
+   "day_of_the_request": "2026-12-28",
+   "checks": {
+    "the proof was verified on chain": true
+   }
+  },
+  "CS-09": {
+   "outcome": "REVOKED",
+   "revoker_role": "Patient",
+   "deletion": true,
+   "unintelligibility": true,
+   "link_deleted": true,
+   "onchain_revoke": "SUCCESS",
+   "transactions_refused": 1,
+   "transaction": "0xfa7e4a75cb89f0803d0c601e71c964b15479a82aa78f99d0afb05850a449b9d5",
+   "checks": {
+    "copies of both consents were kept from before": true,
+    "no kept blob opens": true,
+    "the token is not valid any more": true,
+    "the revocation root has changed": true,
+    "the proof built before the revocation is refused on the revocation root": true,
+    "the mined transaction reverts for the reason of the call": true
+   }
+  },
+  "CS-10": {
+   "outcome": "PASS",
+   "notification": true,
+   "recipients": [
+    "Mitchell"
+   ],
+   "releases": 2,
+   "missing": [],
+   "checks": {
+    "the registrar is not a recipient": true,
+    "the data was received under both consents": true,
+    "the notice says that delivered data is not recalled": true
+   }
+  },
+  "CS-11": {
+   "outcome": "DENIED",
+   "deny_code": "REVOKED",
+   "failed_checks": [
+    "VL"
+   ],
+   "state": "REVOKED",
+   "modules_released": [],
+   "time_source": "block-timestamp",
+   "checks": {
+    "nothing is released": true
+   }
+  },
+  "CS-12": {
+   "outcome": "REJECTED",
+   "new_proof": "NO PROOF",
+   "reason_text": "tag already seen",
+   "transactions_refused": 2,
+   "transactions": [
+    "0x4fb9a850da32719c036c08370030af3bf39a6f8b80785d0d0060039c02d9f4c6",
+    "0x11cc778c6a6e8c7b7299b8819bf0588333783614c1c38cf671084cf376b65a6f"
+   ],
+   "checks": {
+    "the new proof fails on NOT_REVOKED": true,
+    "the proof built before is refused on the revocation root": true,
+    "the replayed proof is refused on its tag": true,
+    "the tampered copy is refused on its tag": true,
+    "the mined transactions revert for the reason of the call": true
+   }
+  },
+  "CS-13": {
+   "outcome": "ALL CHECKS PASSED",
+   "exit_code": 0
+  },
+  "S6-24": {
+   "outcome": "NO DATA RELEASED",
+   "tests": {
+    "test_revocation_while_the_proof_is_verified_releases_nothing": "passed",
+    "test_revocation_between_the_verification_and_the_release_releases_nothing": "passed"
+   },
+   "checks": {
+    "test_revocation_while_the_proof_is_verified_releases_nothing passed": true,
+    "test_revocation_between_the_verification_and_the_release_releases_nothing passed": true
+   }
+  }
+ }
+}

@@ -1,0 +1,34 @@
+{
+ "called": "sign_revocation (the test wallet of did:hospital:003), revoke",
+ "on": "a copy of the record of K23 (2e680bfd-7416-44bd-9255-4cbf66294619)",
+ "revoker": "did:key:zQ3shjZRYHLEScv4FmRopcmFg54TTHFKHBXtue2WKDbifLyq6",
+ "signer": "0x4Ffa6A9eADFBB1dAD0D0cAafeA4f580a749A3C42",
+ "result": "DENIED",
+ "reason": "NOT-A-PARTY",
+ "rows_in_the_ledger_of_the_tool": [
+  {
+   "timestamp": "2026-12-26T01:44:18.988138",
+   "actor_did": "did:key:zQ3shjZRYHLEScv4FmRopcmFg54TTHFKHBXtue2WKDbifLyq6",
+   "actor_role": "Unknown",
+   "action": "REVOKE_CONSENT",
+   "patient_did": "did:patient:5f01f823-c8e8-9e40-c911-54b7b1ad843a",
+   "consent_id": "2e680bfd-7416-44bd-9255-4cbf66294619",
+   "scope": [
+    "Observation",
+    "Medication"
+   ],
+   "purpose": "Treatment",
+   "result": "DENIED",
+   "metadata": {
+    "reason": "NOT-A-PARTY",
+    "after_majority": false,
+    "successor_id": null,
+    "requested_at": "2026-12-26T01:44:12",
+    "time_source": "block-timestamp"
+   },
+   "tx_hash": null,
+   "block_number": null,
+   "ledger": "of the tool"
+  }
+ ]
+}

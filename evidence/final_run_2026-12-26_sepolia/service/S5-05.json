@@ -1,0 +1,219 @@
+{
+ "called": "sign_consent_v2 (the test wallet of did:parent:C), guardian_approvals, threshold_met, lifecycle_state, submit_request (signed by the test wallet of the requester)",
+ "on": "a copy of the record of KPEND (ff31c2ae-b2d3-469d-992b-fce6137cc14e) at 1 of 2",
+ "selector_offers": [
+  "did:key:zQ3shdBiT2mKUc1ciWwbtC9eeY2Vt7PMZRgZ4rV34xgYoX4zv",
+  "did:key:zQ3shXLfVfFuYTM1GGv5Ps6fmfVunVwUGXYjgPyEjMaw7LUNx"
+ ],
+ "signer": "did:parent:C",
+ "did": "did:key:zQ3shjfmUK52b2owANSKYApRbLDMUYwBEnbYq27uC7p9vrR6M",
+ "signature_added_to_the_copy": true,
+ "approvals_counted": 1,
+ "threshold_met": false,
+ "state": "PENDING_SIGNATURE",
+ "decision": {
+  "outcome": "DENIED",
+  "deny_code": "APPROVAL-PENDING",
+  "deny_codes": [
+   "APPROVAL-PENDING",
+   "NOT-ISSUED"
+  ],
+  "failed_checks": [
+   "VA",
+   "VL"
+  ],
+  "state": "PENDING_SIGNATURE",
+  "modules_released": [],
+  "context": "AU",
+  "rows_in_the_ledger_of_the_tool": [
+   {
+    "timestamp": "2026-12-26T01:28:21.208458",
+    "actor_did": "did:key:zQ3shVirGxqBdF1ugZj8wb9V29FobF7J6oR2WUinE77aY5hbk",
+    "actor_role": "Doctor",
+    "action": "IDENTITY_VERIFICATION",
+    "patient_did": "did:patient:5f01f823-c8e8-9e40-c911-54b7b1ad843a",
+    "consent_id": "ff31c2ae-b2d3-469d-992b-fce6137cc14e",
+    "scope": null,
+    "purpose": null,
+    "result": "VALID",
+    "metadata": {
+     "did": "did:key:zQ3shVirGxqBdF1ugZj8wb9V29FobF7J6oR2WUinE77aY5hbk",
+     "required_role": "doctor",
+     "checked_at": "2026-12-26T01:28:12",
+     "did_method": "key",
+     "verification_method": "did:key:zQ3shVirGxqBdF1ugZj8wb9V29FobF7J6oR2WUinE77aY5hbk#zQ3shVirGxqBdF1ugZj8wb9V29FobF7J6oR2WUinE77aY5hbk",
+     "key_address": "0xA0841EFfA91E97be77fdc1D59d2322458a412d95",
+     "credential_id": "urn:halah:vc:doctor:did:key:zQ3shVirGxqBdF1ugZj8wb9V29FobF7J6oR2WUinE77aY5hbk",
+     "issuer": "did:halah:issuer:demo-health-authority",
+     "status_list": "urn:halah:status:did:halah:issuer:demo-health-authority:revocation",
+     "status_index": 8749,
+     "status_sequence": 0,
+     "claims": {
+      "role": "doctor",
+      "organisation": "Hospital 001",
+      "context": "AU",
+      "guardianOf": [],
+      "treatingClinicianOf": [
+       "did:patient:5f01f823-c8e8-9e40-c911-54b7b1ad843a"
+      ],
+      "wardBirthDates": {}
+     },
+     "checks": {
+      "DID_resolved": true,
+      "DID_document_valid": true,
+      "VC_found": true,
+      "Issuer_valid": true,
+      "Sig_VC": true,
+      "Subject_match": true,
+      "Time_valid": true,
+      "Status_valid": true,
+      "Role_match": true
+     },
+     "result": "VALID",
+     "reason": "OK"
+    },
+    "tx_hash": null,
+    "block_number": null,
+    "ledger": "of the tool"
+   },
+   {
+    "timestamp": "2026-12-26T01:28:21.246573",
+    "actor_did": "System",
+    "actor_role": "ConsentEngine",
+    "action": "STATE_CHECK",
+    "patient_did": "did:patient:5f01f823-c8e8-9e40-c911-54b7b1ad843a",
+    "consent_id": "ff31c2ae-b2d3-469d-992b-fce6137cc14e",
+    "scope": [
+     "Observation"
+    ],
+    "purpose": "Treatment",
+    "result": "PENDING_SIGNATURE",
+    "metadata": {
+     "VI": true,
+     "VA": false,
+     "VP": true,
+     "VT": true,
+     "VL": false,
+     "ALLOW": false,
+     "VU": true,
+     "VS": true,
+     "VX": true,
+     "DENY": [
+      "APPROVAL-PENDING",
+      "NOT-ISSUED"
+     ],
+     "REASONS": {
+      "APPROVAL-PENDING": "1 of 2 approvals"
+     },
+     "failed_checks": [
+      "VA",
+      "VL"
+     ],
+     "lifecycle": {
+      "consent_id": "ff31c2ae-b2d3-469d-992b-fce6137cc14e",
+      "time": "2026-12-26T01:28:12",
+      "operation": "ACCESS",
+      "target": null,
+      "recorded_state": "PENDING_SIGNATURE",
+      "state": "PENDING_SIGNATURE",
+      "window": [
+       "2026-12-26T01:26:00",
+       "2027-01-25T01:26:00"
+      ],
+      "revoked": false,
+      "VALID": false,
+      "result": "INVALID",
+      "deny_code": "NOT-ISSUED",
+      "reason": "the state PENDING_SIGNATURE does not permit data access"
+     },
+     "requester_did": "did:key:zQ3shVirGxqBdF1ugZj8wb9V29FobF7J6oR2WUinE77aY5hbk",
+     "request_purpose": "Treatment",
+     "request_scope": [
+      "Observation"
+     ],
+     "context": "AU",
+     "time": {
+      "source": "block-timestamp",
+      "unix": 1798248492,
+      "block_number": 12413311,
+      "clock_skew_seconds": -7.879511
+     },
+     "requester_identity": {
+      "result": "VALID",
+      "reason": "OK",
+      "credential_id": "urn:halah:vc:doctor:did:key:zQ3shVirGxqBdF1ugZj8wb9V29FobF7J6oR2WUinE77aY5hbk",
+      "issuer": "did:halah:issuer:demo-health-authority"
+     }
+    },
+    "tx_hash": null,
+    "block_number": null,
+    "ledger": "of the tool"
+   },
+   {
+    "timestamp": "2026-12-26T01:28:21.256642",
+    "actor_did": "did:key:zQ3shVirGxqBdF1ugZj8wb9V29FobF7J6oR2WUinE77aY5hbk",
+    "actor_role": "Doctor",
+    "action": "DATA_ACCESS",
+    "patient_did": "did:patient:5f01f823-c8e8-9e40-c911-54b7b1ad843a",
+    "consent_id": "ff31c2ae-b2d3-469d-992b-fce6137cc14e",
+    "scope": [
+     "Observation"
+    ],
+    "purpose": "Treatment",
+    "result": "DENIED",
+    "metadata": {
+     "consent_state": "PENDING_SIGNATURE",
+     "decision_matrix": {
+      "VI": true,
+      "VA": false,
+      "VP": true,
+      "VT": true,
+      "VL": false,
+      "ALLOW": false,
+      "VU": true,
+      "VS": true,
+      "VX": true,
+      "DENY": [
+       "APPROVAL-PENDING",
+       "NOT-ISSUED"
+      ],
+      "REASONS": {
+       "APPROVAL-PENDING": "1 of 2 approvals"
+      }
+     },
+     "deny_code": "APPROVAL-PENDING",
+     "deny_codes": [
+      "APPROVAL-PENDING",
+      "NOT-ISSUED"
+     ],
+     "deny_reasons": {
+      "APPROVAL-PENDING": "1 of 2 approvals"
+     },
+     "reason": null,
+     "context": "AU",
+     "consent_purpose": "Treatment",
+     "decision_time": "2026-12-26T01:28:12",
+     "time_source": "block-timestamp",
+     "zk_proof_verified": null,
+     "proof_mode": null,
+     "proof_reference": null,
+     "modules_released": [],
+     "key_references": {},
+     "failed_checks": [
+      "VA",
+      "VL"
+     ],
+     "request_signature": {
+      "signature": "0xb085a8a74c5303ed6d50d03fa429a4b43d28e5016c535ca8b3ed8533512e8f6f7c0728057ea4413a46f66839dbeaa7227b87e8372bb305077fdc66872f518bbe1b",
+      "signer": "0xA0841EFfA91E97be77fdc1D59d2322458a412d95",
+      "verified": true,
+      "reason": null
+     }
+    },
+    "tx_hash": null,
+    "block_number": null,
+    "ledger": "of the tool"
+   }
+  ]
+ }
+}

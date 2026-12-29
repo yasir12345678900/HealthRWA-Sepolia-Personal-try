@@ -1,0 +1,24 @@
+Deployment of 2026-12-26 00:12:51 (UTC), python3 -m blockchain.deploy_v4
+Verification key  zk/build matches blockchain/abi/HalahDecisionVerifier.json
+Deployer          0xD2f6d7A4b0B242E8517bBcC746587e9b03552DCF
+Chain             11155111 (Sepolia), block 12412951
+Balance           0.185561 ETH
+Gas price         0.0000 gwei
+Estimated cost    about 37,000,000 gas for the four contracts = 0.000000 ETH at this price
+HalahDecisionVerifier    0xc3ff523127e8c860fAb2e4b715A24B4A9D79227B  tx 0xb2b8988571d7212370b7a6146c45d0e368654e1e5a856dbeba5135bf14d1a7b7  block 12412952  gas 3,179,882
+                         https://sepolia.etherscan.io  https://sepolia.etherscan.io
+PoseidonT3               0xbdA21d50efDB34c2836989c9296c58B5Db53E49c  tx 0xa3b5869b6121f1f899929abe53d4e7a3cd7f109dbc190e9b28a6647bc8de653a  block 12412953  gas 15,271,746
+                         https://sepolia.etherscan.io  https://sepolia.etherscan.io
+ConsentSBTv4             0x68804fF98F83679891aFC81155BA12616BCE3691  tx 0xc0e71cf9fe52cd6c5a59036900725d430791799e53bb768c47c186f6d0e68edf  block 12412954  gas 15,088,554
+                         https://sepolia.etherscan.io  https://sepolia.etherscan.io
+ConsentDecisionVerifier  0x4C56a67c441aa40881f220C3c4d055c46A807F0B  tx 0xa7f3f93055da31361bf5ff4fd5070c049426c5e3ccdf3cda4ad5b6081271fb03  block 12412955  gas 3,222,151
+                         https://sepolia.etherscan.io  https://sepolia.etherscan.io
+Total gas         36,762,333
+Written to .env:
+  CONTRACT_V4_ADDRESS=0x68804fF98F83679891aFC81155BA12616BCE3691
+  VERIFIER_ADDRESS=0x4C56a67c441aa40881f220C3c4d055c46A807F0B
+  POSEIDON_ADDRESS=0xbdA21d50efDB34c2836989c9296c58B5Db53E49c
+  GROTH16_VERIFIER_ADDRESS=0xc3ff523127e8c860fAb2e4b715A24B4A9D79227B
+  CONTRACT_V4_DEPLOY_BLOCK=12412954
+  CHAIN_ID=11155111
+READY: the application reads these addresses at its next start.
