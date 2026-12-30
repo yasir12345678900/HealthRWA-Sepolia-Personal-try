@@ -2,9 +2,9 @@
 HALAH: A Blockchain-Based Patient Consent Management System
 History Access Link for Authorised Healthcare Version 1
 Authors: Charles, Yasir, Daniel, Kejia, Yasmin, Farookh
-Date (YYYY-MM-DD): 2026-06-08, 2026-08-02, 2026-11-17, 2026-12-12, 2026-12-16, 2026-12-17, 2026-12-18
+Date (YYYY-MM-DD): 2026-06-08, 2026-08-02, 2026-11-17, 2026-12-12, 2026-12-16, 2026-12-17, 2026-12-18, 2026-12-30
 '''
-from datetime import datetime, date, time
+from datetime import datetime, date, time, timedelta
 import functools
 import streamlit as st
 from blockchain import onchain_ui  # on-chain mode (Sepolia)
@@ -417,10 +417,13 @@ if role == "Patient":
         st.markdown("**Contract Temporal Validity**")
         # The default start is the time at which this session opened the form, and it is kept for the session. A
         # default that changed with every run of the page would replace a start time that the patient typed.
-        if "start_default" not in st.session_state:
-            st.session_state["start_default"] = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        # The default expiry is 365 days after that start: a fixed date would one day lie before it.
+        if "expiry_default" not in st.session_state:
+            _opened = datetime.now()
+            st.session_state["start_default"] = _opened.strftime("%Y-%m-%d %H:%M:%S")
+            st.session_state["expiry_default"] = (_opened + timedelta(days=365)).strftime("%Y-%m-%d %H:%M:%S")
         start_text = st.text_input("Start Time (YYYY-MM-DD HH:MM:SS)", value=st.session_state["start_default"])
-        expiry_text = st.text_input("Expiry Time (YYYY-MM-DD HH:MM:SS)", value="2026-12-31 23:59:59")
+        expiry_text = st.text_input("Expiry Time (YYYY-MM-DD HH:MM:SS)", value=st.session_state["expiry_default"])
 
     # 时间合法性检查
     try:

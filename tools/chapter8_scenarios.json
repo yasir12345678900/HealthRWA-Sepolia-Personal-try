@@ -1,0 +1,152 @@
+{
+ "about": {
+  "title": "The scenarios of Chapter 8 (S8-01 to S8-06)",
+  "date": "2026-12-29",
+  "pass_rule": "As in tools/final_run_scenarios.json: a scenario passes when what was observed equals expected_check, when the deny code is the expected one, and when every further check that it notes is true.",
+  "command": "python3 -m tools.chapter8_run",
+  "data": "The scenarios use the records, the test wallets and the credentials of the finished final run. They are copied to a temporary folder, and nothing in the folder of the final run is changed.",
+  "transactions": {
+   "S8-03": "one, from the Refusals account, mined with status 0. One that is mined after the time of its proof is refused for that: it stays in chain/refusals.json, and one with a new proof follows",
+   "S8-06": "two, from the anchor account to itself, each holding one root of the ledger",
+   "S8-01, S8-02, S8-04, S8-05": "none"
+  },
+  "runs_in": {
+   "service call": "a function of the services of the same build, called in the process of the tool on copies of the records",
+   "contract call": "a read or a call (eth_call) against the deployed contracts. Nothing is sent",
+   "in-memory chain": "ConsentSBTv4 and the contracts it needs, deployed from the bytecode of the build on a chain that lives in the memory of the tool. Nothing reaches Sepolia",
+   "transaction": "a transaction on the chain of the final run"
+  }
+ },
+ "scenarios": [
+  {
+   "id": "S8-01",
+   "chapter": "8",
+   "section": "8.4.1",
+   "class": "adversarial",
+   "attack": null,
+   "stage": 1,
+   "what": "Collusion of fewer than N guardians: two guardians of a 3-of-5 consent try to reach the threshold without a third one.",
+   "steps": [
+    "service call: a copy of the record of K35 that keeps the approvals of the two colluding guardians and has no token",
+    "service call, seven attempts on fresh copies: the two approvals as they are; one of them recorded twice; an approval in the name of a third guardian, signed by one of the two; the approval of a party outside G; the threshold in the record lowered to 2; the other guardians taken out of the record and the threshold lowered to 2; the token identifier left in the record",
+    "service call, for each attempt: threshold_check and a signed request of the clinician that the consent names",
+    "service call, the control: threshold_check on the record as the final run left it, with its three approvals"
+   ],
+   "expected": "No attempt reaches THRESHOLD-MET, and every request is DENIED with APPROVAL-PENDING first. The unchanged record with its three approvals reaches the threshold.",
+   "expected_check": {"outcome": "REFUSED", "attempts": 7, "thresholds_met": 0},
+   "deny_code": "APPROVAL-PENDING",
+   "evidence": ["service/S8-01.json", "test: tests/test_chapter8_run.py::test_whole_command_on_a_finished_run"],
+   "runs_in": ["service call"],
+   "needs": ["the database and the test wallets of the final run (app/ and private/ of its folder)", "K35 issued, not revoked and inside its window (until 25 January 2027)"],
+   "can_run_against": "By service call on copies: the Guardian screen gives none of these attempts an entry. The clinician of K35 holds a credential for another jurisdiction, so CONTEXT-MISMATCH stands beside APPROVAL-PENDING in every answer. The control reads the count alone. Three of the attempts change the record of the consent, which is more than the adversary of Section 8.4.1 can do."
+  },
+  {
+   "id": "S8-02",
+   "chapter": "8",
+   "section": "8.4.1",
+   "class": "adversarial",
+   "attack": null,
+   "stage": 1,
+   "what": "An access request by a former guardian after the patient has taken the consent over.",
+   "steps": [
+    "service call on a copy of KTR2, the consent that the patient re-issued at eighteen: a request by did:parent:A, who was a guardian of the consent it replaced, signed with her own test wallet",
+    "service call on a copy of KTR2: a request in the name of the clinician that the consent names, signed by did:parent:A",
+    "service call on a copy of KTR, the replaced consent: the request of did:parent:A",
+    "service call, the control: the decision for the same request of the named clinician",
+    "service call, twice: threshold_check on a copy whose only approval is one that did:parent:A signs now, on KTR2 over the commitment of the re-issue, and as the control on KTR over the commitment that its token holds on the chain"
+   ],
+   "expected": "The three requests are DENIED with IDENTITY-INVALID first and release nothing: she is not the clinician that the consent names and holds no credential of a clinician. The same request of the named clinician meets every condition. What the take-over ended is shown by her approval: it is not counted for the re-issued consent, and it is counted for the consent that was replaced.",
+   "expected_check": {"outcome": "DENIED", "requests": 3, "modules_released": []},
+   "deny_code": "IDENTITY-INVALID",
+   "evidence": ["service/S8-02.json", "test: tests/test_chapter8_run.py::test_whole_command_on_a_finished_run"],
+   "runs_in": ["service call"],
+   "needs": ["the database and the test wallets of the final run", "the take-over of KTR (S6-13), and KTR2 inside its window (until 25 January 2027)"],
+   "can_run_against": "By service call on copies. The Clinician screen offers a former guardian no identity to request with. The refusals of the requests are not an effect of the take-over: a guardian in office who asks for data is refused in the same way. The control of the requests stops at the decision: no proof is made and no data are released."
+  },
+  {
+   "id": "S8-03",
+   "chapter": "8",
+   "section": "8.4.1",
+   "class": "adversarial",
+   "attack": null,
+   "stage": 1,
+   "what": "A proof against a consent root outside the recent list of the consent contract.",
+   "steps": [
+    "contract call: the tokens of ConsentSBTv4, and the consent tree as it was after the first mints, whose root the contract no longer accepts",
+    "service call: a valid proof for a request on an active consent of the final run (K23, unless it is no longer usable), made against that earlier tree and the current revocation tree",
+    "contract call: the proof verifies on the deployed Groth16 verifier, and the same request with the current consent root is accepted by a call to verifyDecision",
+    "transaction from the Refusals account: verifyDecision with the proof against the old root, after the same call was refused with 'consent root is not recent'"
+   ],
+   "expected": "The transaction is mined and reverted (status 0) with the reason 'consent root is not recent'.",
+   "expected_check": {"outcome": "REJECTED", "reason_text": "consent root is not recent", "transactions_refused": 1},
+   "deny_code": null,
+   "evidence": ["chain/refusals.json (entry S8-03)", "chain/calls.json", "service/S8-03.json", "test: tests/test_contract_v4_groth16.py::test_real_proof_against_a_consent_root_nine_mints_old_is_rejected"],
+   "runs_in": ["service call", "contract call", "transaction"],
+   "needs": ["the record of the consent with the opening of its commitment, in the database of the final run", "the circuit build in zk/build with the key of the ceremony", "the consent active and inside its window (K23 until 25 January 2027)", "the Refusals account, funded, with its key typed by hand"],
+   "can_run_against": "Not on a screen: the application reads the current roots itself. The proof is made with the prover of the same build and sent from the Refusals account. A call that the contract would accept, or refuse for another reason, is never sent."
+  },
+  {
+   "id": "S8-04",
+   "chapter": "8",
+   "section": "8.4.1",
+   "class": "adversarial",
+   "attack": null,
+   "stage": 1,
+   "what": "A revocation while the mint of the take-over is under way.",
+   "steps": [
+    "in-memory chain: the contracts of the build deployed, and a consent with the parties and the terms of KTR committed, approved by its two guardians with their test wallets, minted and sealed. The record of KTR itself lost its opening and its keys at its own take-over, so the consent is made again",
+    "service call: the take-over at eighteen. After the mint of the re-issue is confirmed and before its receipt is returned, the patient revokes the old consent",
+    "service call: a signed request of the named clinician on each of the two consents"
+   ],
+   "expected": "The take-over ends as WITHDRAWN with CONSENT-REVOKED. Both tokens are revoked, both consents hold no key and no copy, and both requests are DENIED with REVOKED.",
+   "expected_check": {"outcome": "WITHDRAWN", "reason": "CONSENT-REVOKED", "valid_tokens": 0, "pending_steps": []},
+   "deny_code": "REVOKED",
+   "evidence": ["service/S8-04.json", "test: tests/test_take_over_and_revocation.py"],
+   "runs_in": ["service call", "in-memory chain"],
+   "needs": ["the test wallets and the credentials of the final run"],
+   "can_run_against": "By service call: on a screen the two clicks would have to fall between the mint and its receipt. The deployed contracts are not used, because the owner key would be needed and two more tokens would stand on them."
+  },
+  {
+   "id": "S8-05",
+   "chapter": "8",
+   "section": "8.4.1",
+   "class": "adversarial",
+   "attack": null,
+   "stage": 1,
+   "what": "The search of every transaction input and event of the run for consent terms and identifiers in clear.",
+   "steps": [
+    "contract call: the raw input of every transaction of the final run and of S8-03, and every log of the two contracts, read from the chain",
+    "service call: the values of the parties and of the consents, with the encodings and hashes of them that anyone can compute, searched at every offset of every input and log",
+    "service call: every word of the inputs and logs explained field by field"
+   ],
+   "expected": "No listed value is found, and every check of the search holds. The claimed role, purpose, context and time of a request are public inputs and are left out.",
+   "expected_check": {"outcome": "NOTHING FOUND", "values_found": 0, "failed_checks_of_the_search": 0},
+   "deny_code": null,
+   "evidence": ["scan/scan_output.txt", "scan/scan_output.json", "scan/raw/transactions.json", "scan/raw/logs.json"],
+   "runs_in": ["contract call", "service call"],
+   "needs": ["the evidence folder of the final run", "a node that serves the logs and the transactions of old blocks, which many public nodes do not (SCAN_RPC_URL can name one)"],
+   "can_run_against": "The deployed contracts, read only. It is a search over listed values and not a proof that nothing can be learned."
+  },
+  {
+   "id": "S8-06",
+   "chapter": "8",
+   "section": "8.4.1",
+   "class": "adversarial",
+   "attack": "A13",
+   "stage": 1,
+   "what": "A13: the rewriting of an audit event, against a ledger whose roots are anchored on the chain.",
+   "steps": [
+    "service call: a copy of the ledger of the final run in a database of its own, continued by four refused requests",
+    "transaction, twice: a root of the ledger from the anchor account to itself, before the requests and after the third one",
+    "service call: twelve changed copies of the ledger, each given to the ledger check of tools/verify_poc.py, which reads the two roots from the chain"
+   ],
+   "expected": "The unchanged ledger is accepted. Eleven changed copies are refused. With the old digests the changed row is named, and with new digests the root that no longer fits. A cut at the end is shown by the root that no row opens, and a change before the chain of digests by the first row of the chain, which covers those rows. The change after the last root is accepted, which is the limit of the design.",
+   "expected_check": {"outcome": "CHANGE DETECTED", "roots": 2, "copies_refused": 11, "copies_accepted": ["attack_after_the_last_root"]},
+   "deny_code": null,
+   "evidence": ["ledger/summary.json", "ledger/ledger.json and one file for each changed copy, with the answer of the check beside it", "test: tests/test_ledger_chain.py"],
+   "runs_in": ["service call", "transaction"],
+   "needs": ["ledger/audit_ledger.json of the final run", "an anchor account that is used for nothing else, funded, with its key typed by hand"],
+   "can_run_against": "A copy of the exported ledger. The check makes the ledger tamper-evident: it does not stop the change, it shows it."
+  }
+ ]
+}

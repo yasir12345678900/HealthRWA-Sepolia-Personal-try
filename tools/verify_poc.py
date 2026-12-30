@@ -18,7 +18,8 @@ What the tool checks, in the supervisor's words:
     names no verification transaction fails.
 
 Checks 1, 3, 4 and 6 are checked as well: the receipt of every transaction of the ledger, the revocation state of
-every token, the token that every revoke names and the time source of every decision.
+every token, the token that every revoke names and the time source of every decision. Check 7 is that of Chapter 8,
+Section 8.4.1 (attack A13): the chain of the ledger and its roots on the chain.
 
 With CONTRACT_V4_ADDRESS set (ConsentSBTv4, the thesis design) it needs no key: it reads the database
 file and the chain, as an auditor does.
@@ -56,6 +57,19 @@ and nowhere on chain, so the record is part of E (decision D25). The checks:
   6. every decision: the STATE_CHECK and DATA_ACCESS rows name the block timestamp as the source of their time.
      A row that names the server clock fails the check. The refused request of a chain that could not be read
      names no time ("unavailable") and passes
+  7. the ledger itself (services/ledger_chain.py): every row has its number, its digest over all its fields and the
+     digest of the row before it, and every root that the anchor account put on the chain (blockchain/ledger_anchor.py)
+     is computed again from the rows. LEDGER_ANCHOR_ADDRESS names that account. The auditor takes it from outside E,
+     from the thesis or its owner, because a ledger that was written again would name another one. The number of roots
+     is the nonce of the account, so a root that no row opens fails the check, and so does an ONCHAIN_ANCHOR row whose
+     root the node does not show for the account. A ledger has one anchor account for its whole life. A row that was
+     changed, deleted, inserted or put in another place is named. When every digest after it was made again, the check
+     names the rows between the last root that holds and the first that does not. NOT FOUND: a change or a cut after the
+     last root that the node shows, and a whole ledger written again before the first root. The check prints how many
+     rows no root covers yet, when the ledger passes. The rows from before the chain have no number: the first row of
+     the chain covers them together, so a change among them is found and the row is not named, unless its own digest
+     shows it. The check needs the whole ledger, so it is left out, with a line that says so, when the caller gives the
+     rows
 
 A revocation deletes the opening of the commitment and the link to the token from the local record, the signatures of
 the approvals over c included (Algorithm 6.4, decision D16). The commitment of a revoked consent can therefore not be
@@ -97,6 +111,17 @@ Beside the text, the result is written as JSON: to --json PATH, else to VERIFY_P
 file the tool reads, HALAH_DB_PATH or data/halah.db (verify_poc.json, or verify_poc_token_<first 8 characters of the
 consent id>.json for one token).
 
+Check 7 alone, over an exported ledger (a JSON list of the rows). The rows from before the chain must come first, in the
+order of their times, and then the rows of the chain in the order of their numbers:
+
+    RPC_URL=... LEDGER_ANCHOR_ADDRESS=... python3 -m tools.verify_poc ledger audit_ledger.json [--json PATH]
+
+It needs no key and no database. The exit code is 0 only when every check passed. An error of the node, or a node that
+does not hold a transaction of the ledger, gives the line "the check could not be completed" and the exit code 1: that is
+no answer about the ledger, and the check is made again with another node. An account that has sent nothing on the chain
+of the node fails, because no row was then checked against a root, and so do a file without rows and an object that gives
+one key twice.
+
 Without CONTRACT_V4_ADDRESS, or with the argument v3, the older contract ConsentSBTv3 is checked as before:
 
     RPC_URL=... CONTRACT_ADDRESS=... CONTRACT_VERSION=3 HALAH_DB_PATH=... python3 -m tools.verify_poc v3
@@ -111,7 +136,7 @@ from types import SimpleNamespace
 from web3 import Web3
 from web3.logs import DISCARD
 
-from blockchain.contract import ConsentContract, did_to_address
+from blockchain.contract import DEFAULT_RPC, ConsentContract, did_to_address
 from database import db
 from services.safe_text import endpoint, redact
 
@@ -828,11 +853,108 @@ def verify_token_of(token, consent_id, events, consents, out=print, summary=None
     return passed
 
 
-def verify_v4(token, events, consents, verifier=None, out=print, summary=None):
+def check_ledger(rows, report, w3=None, account=None, places=False, chain=None):
+    """Check 7: the chain of the whole ledger `rows`, and its roots on the chain of `w3` when `account`, the anchor
+    account, is given. `chain` is a reading of the chain (ledger_anchor.read_chain) in place of `w3`. Returns the result
+    as data."""
+    from blockchain.ledger_anchor import CONFIRMED, SUBMITTED, NodeIncomplete, read_anchors
+    from services import ledger_chain
+    try:
+        chain = read_anchors(w3, account, rows, chain) if account else {"anchors": [], "missing": [], "unsent": []}
+    except NodeIncomplete:                                 # what the rows show by themselves is said before the check stops
+        for fault in ledger_chain.check(rows, places=places)["faults"]:
+            report.line(False, f"{fault['kind']}: {fault['text']}")
+        raise
+    result = ledger_chain.check(rows, chain["anchors"], places=places)
+    last, failed_before = result["last"], report.failed
+    report.out(f"Chain of the ledger: {result['chained']} rows of {result['rows']}" + (f", 0 to {last}" if last is not None else "")
+               + (f". {result['old_rows']} rows from before the chain" if result["old_rows"] else ""))
+    for fault in result["faults"]:
+        report.line(False, f"{fault['kind']}: {fault['text']}")
+    placed = ", and stands in its place in the file" if places else ""
+    if result["old_rows"] and not result["faults"]:
+        report.line(True, "every row from before the chain matches its own digest, which covers six fields and no other row" + placed)
+    if result["chained"] and not result["faults"]:
+        report.line(True, "every row has its number, its digest and the digest of the row before it" + placed)
+    for a in result["anchors"]:
+        covers = (f"the rows 0 to {a['covers'] - 1}" if a["covers"] else "the rows from before the chain") if a["holds"] else "its rows"
+        report.line(a["holds"], f"root {a['nonce']} in block {a['block_number']} ({a['block_time_utc']}, {a['tx_hash']}) "
+                                f"{'is the root of ' + covers if a['holds'] else 'is not the root of its rows'}")
+    for n in chain["missing"]:
+        report.line(False, f"cut: root {n} of {account} is on the chain and no row of the ledger opens it. The row that "
+                           f"opens it is missing or changed (last row of the ledger: {last})")
+    shown = [a["tx_hash"] for a in result["anchors"]]
+    for r in rows if account else ():
+        if r.get("action") == CONFIRMED and r.get("tx_hash") not in shown:
+            report.line(False, f"root not found: {ledger_chain._words(r)} says that {r.get('tx_hash')} put a root on the chain, and the "
+                               f"node shows no such root of {account}. It serves another chain, or it is behind, or the account is not "
+                               "the one of this ledger, or a row was changed")
+    if chain["unsent"]:
+        report.out(f"  [--] {len(chain['unsent'])} {SUBMITTED} rows name a transaction that the chain does not hold for the account")
+    if account and report.failed > failed_before:
+        report.out("  [--] the rows that no root covers are not counted, because the ledger does not pass")
+    elif account and not result["anchors"]:
+        report.out(f"  [--] the node shows no root of {account}: a ledger written again as a whole is not found")
+    elif account:
+        open_rows = result["chained"] - result["covered"]
+        report.out(f"  [--] rows that no root covers yet: {open_rows}. A change or a cut there, with new digests, is not found")
+    elif any(r.get("action") == SUBMITTED for r in rows):
+        report.line(False, "the ledger names roots on the chain and LEDGER_ANCHOR_ADDRESS is not set: they were not checked")
+    elif rows:
+        report.out("  [--] no anchor account (LEDGER_ANCHOR_ADDRESS): a ledger written again as a whole is not found")
+    return {**{k: v for k, v in result.items() if k != "anchors"}, "anchor_account": account, "missing_roots": chain["missing"],
+            "roots": [{k: v for k, v in a.items() if k != "salt"} for a in result["anchors"]]}
+
+
+def main_ledger(argv, w3=None, chain=None, summary=None):
+    """Check 7 alone, over an exported ledger. An error stops it as a failed run, as in main. `chain` is a reading of the
+    chain (ledger_anchor.read_chain) that takes the place of the node. `summary` (a dict), when given, is filled with the
+    result as data: "completed" is False when an error stopped the check, which is then no answer about the ledger."""
+    json_path = _json_path(argv, None)
+    account, rpc = os.environ.get("LEDGER_ANCHOR_ADDRESS"), os.environ.get("RPC_URL", DEFAULT_RPC)
+    report, data = _Report(print), {"mode": "ledger", "file": os.path.basename(argv[0]) if argv else None, "completed": False}
+    twice = []
+
+    def object_of(pairs):                                  # json.load takes the last of two equal keys and says nothing
+        if len(dict(pairs)) < len(pairs):
+            twice.append(dict(pairs).get("event_id"))
+        return dict(pairs)
+    try:
+        with open(argv[0] if argv else "", encoding="utf-8") as f:
+            rows = json.load(f, object_pairs_hook=object_of)
+        if not isinstance(rows, list):
+            raise ValueError("the file does not hold a list of rows")
+        if account and chain is None:
+            from blockchain.ledger_anchor import read_chain
+            chain = read_chain(w3 or Web3(Web3.HTTPProvider(rpc, request_kwargs={"timeout": 30})), account, rows)
+        print(f"Ledger {data['file']}: {len(rows)} rows" + (f" | chainId {chain['chain_id']} | head block {chain['head_block']}" if account else ""))
+        if not rows:
+            report.line(False, "the file holds no row: every row was deleted, or this is not the export of a ledger")
+        for event in twice:
+            report.line(False, f"repeated: a key stands twice in one object of the file{f' (event {str(event)[:8]})' if event else ''}. Two programs "
+                               "can read two different values from it, and the digests cover the last one")
+        data["ledger_chain"] = check_ledger(rows, report, account=account, places=True, chain=chain)
+        if account and not data["ledger_chain"]["roots"] and not data["ledger_chain"]["missing_roots"]:
+            report.line(False, f"the anchor account was given, and {account} has sent nothing on chain {chain['chain_id']}: no row was "
+                               "checked against a root. Is this the account of the ledger, and the chain of its roots?")
+        data["completed"] = True
+    except Exception as error:
+        data["error"] = _error_text(f"{type(error).__name__}: {error}", rpc)
+        report.line(False, "the check could not be completed: " + data["error"])
+    passed = report.result()
+    data.update(report.summary())
+    if summary is not None:
+        summary.update(data)
+    write_json(json_path, data)
+    return 0 if passed else 1
+
+
+def verify_v4(token, events, consents, verifier=None, out=print, summary=None, whole_ledger=False):
     """The check for ConsentSBTv4. `token` and `verifier` are read-only clients of blockchain/contract_v4
     (ConsentContractV4, DecisionVerifierContract), `events` the rows of the audit ledger in order and `consents` the
     consent records, both as the database file holds them. Prints through `out`, fills `summary` (a dict) with the
-    result as data when given, and returns True when every check passed."""
+    result as data when given, and returns True when every check passed. Check 7 needs every row of the ledger:
+    `whole_ledger` says that `events` holds them."""
     w3 = token.w3
     report = _Report(out)
     data = {"mode": "closing", **_header(token, verifier, report)}
@@ -931,6 +1053,13 @@ def verify_v4(token, events, consents, verifier=None, out=print, summary=None):
     if not other:
         report.line(True, f"time source: the {len(decided)} STATE_CHECK and DATA_ACCESS rows that name one name the block timestamp")
     data["time_sources"] = {"rows": len(decided), "other": other}
+    out("")
+
+    # Check 7: the chain of the ledger and its roots on the chain.
+    if whole_ledger:
+        data["ledger_chain"] = check_ledger(events, report, w3, os.environ.get("LEDGER_ANCHOR_ADDRESS"))
+    else:
+        out("  [--] the chain of the ledger was not checked: the rows were given by the caller")
     passed = report.result()
     data.update(report.summary())
     if summary is not None:
@@ -992,6 +1121,8 @@ def _run_stopped(error, one, token=None, verifier=None, consent_id="", out=print
 
 def main(argv=None, token=None, verifier=None, events=None, consents=None):
     argv = list(sys.argv[1:] if argv is None else argv)
+    if argv[:1] == ["ledger"]:
+        return main_ledger(argv[1:])
     if "v3" in argv or not (token is not None or os.environ.get("CONTRACT_V4_ADDRESS")):
         return main_v3()
     json_argument = _json_path(argv, None)                 # --json PATH is taken out of argv first
@@ -1008,12 +1139,13 @@ def main(argv=None, token=None, verifier=None, events=None, consents=None):
         token = token or ConsentContractV4(read_only=True)
         if verifier is None and os.environ.get("VERIFIER_ADDRESS"):
             verifier = DecisionVerifierContract(w3=token.w3, read_only=True)        # the same connection as the token client
-        events = db.all_rows("audit", "ts") if events is None else events
+        whole_ledger = events is None
+        events = db.all_rows("audit", "ts") if whole_ledger else events
         consents = db.all_rows("consents") if consents is None else consents
         if one:
             ok = verify_token_of(token, consent_id, events, consents, summary=summary)
         else:
-            ok = verify_v4(token, events, consents, verifier, summary=summary)
+            ok = verify_v4(token, events, consents, verifier, summary=summary, whole_ledger=whole_ledger)
     except Exception as error:
         ok, summary = False, _run_stopped(error, one, token=token, verifier=verifier, consent_id=consent_id)
     try:

@@ -161,3 +161,20 @@ def test_patient_form_keeps_the_start_time_that_was_typed(app_test):
         c.signatures.append(g); c.signature_data[g] = {"scheme": "EIP-712", "version": 2, "signer": addr, "signature": sig}
     c.token_id = "SBT-LOCAL-x"
     assert lifecycle_state(c) == "NOT_STARTED" and lifecycle_state(c, start + timedelta(minutes=1)) == "ACTIVE"
+
+
+def test_patient_form_opens_with_an_expiry_a_year_after_its_start(app_test):
+    """The default expiry was the fixed date 2026-12-31. A form that opened after it could not be used as it stood."""
+    from datetime import datetime, timedelta
+    from database import consent_db
+    before = set(consent_db.CONSENTS)
+    at = app_test.from_file(os.path.join(ROOT, "app.py"), default_timeout=120).run()
+    shown = {name: datetime.strptime([t.value for t in at.text_input if t.label.startswith(name)][0], "%Y-%m-%d %H:%M:%S")
+             for name in ("Start Time", "Expiry Time")}
+    assert shown["Expiry Time"] - shown["Start Time"] == timedelta(days=365)
+    at.multiselect[0].set_value(["Observation"]).run()                # nothing is typed in the two fields
+    [b for b in at.button if b.label == "Initial Consent"][0].click().run()
+    assert not at.error and any("created and logged" in s.value for s in at.success)
+    (cid,) = set(consent_db.CONSENTS) - before
+    c = consent_db.get(cid)
+    assert (c.start_date, c.expiry_date) == (shown["Start Time"].isoformat(), shown["Expiry Time"].isoformat())

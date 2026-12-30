@@ -11,7 +11,8 @@ except Exception:                       # web3 not installed: the tests that nee
     pass
 
 CHAIN_SETTINGS = ("PRIVATE_KEY", "RPC_URL", "CONTRACT_ADDRESS", "CONTRACT_V4_ADDRESS", "VERIFIER_ADDRESS",
-                  "POSEIDON_ADDRESS", "GROTH16_VERIFIER_ADDRESS", "CONTRACT_V4_DEPLOY_BLOCK", "CHAIN_ID")
+                  "POSEIDON_ADDRESS", "GROTH16_VERIFIER_ADDRESS", "CONTRACT_V4_DEPLOY_BLOCK", "CHAIN_ID",
+                  "LEDGER_ANCHOR_KEY", "LEDGER_ANCHOR_ADDRESS", "SCAN_RPC_URL")
 
 
 @pytest.fixture(autouse=True)

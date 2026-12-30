@@ -1092,7 +1092,7 @@ def test_failed_revoke_of_the_old_token_is_submitted_again_by_the_same_click(app
 
 # The fields of every row of the ledger (database/audit_db.log).
 LEDGER_FIELDS = {"event_id", "timestamp", "actor_did", "actor_role", "action", "patient_did", "consent_id", "scope", "purpose",
-                 "result", "metadata", "event_digest", "onchain", "tx_hash", "block_number"}
+                 "result", "metadata", "event_digest", "previous_digest", "sequence", "onchain", "tx_hash", "block_number"}
 # What the ledger keeps of the two consents after the revocation, as Section 6.2.4 lists it: every row, in its order,
 # with the fields of the row that name a token. A field names a token when it holds its number, its per-consent
 # address, its commitment c, the transaction of its mint or of its revoke, or a signature over its c (an approval). A row

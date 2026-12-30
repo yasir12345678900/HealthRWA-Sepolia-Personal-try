@@ -1,8 +1,11 @@
 """Adversarial evaluation of the HALAH authorisation decision.
 The twelve attack scenarios A1-A12 of Table 5.4, each aimed at one component of C = (I, A, P, T, L, E) or at the
-contract. Every one of them must end in a refusal. One further test has no number: it shows that a rewritten audit event
-no longer matches its digest, which no component compares yet. No Sepolia transaction is sent: A11 runs the real ConsentSBTv3
-bytecode on an in-memory EVM (eth-tester), and A7/A8 are additionally evidenced on-chain by tools/verify_poc."""
+contract, and A13 of Chapter 8, Section 8.4.1, aimed at E. Every one of them must end in a refusal. A1 to A12 are refused
+before they take effect. A13 is refused by the check: the attacker can write the file of the ledger, and
+tools/verify_poc.py then rejects that ledger and names the row, or the rows between two roots when the digests were made
+again. One further test has no number: it shows that a rewritten audit event no longer matches its digest. No Sepolia
+transaction is sent: A11 runs the real ConsentSBTv3 bytecode on an in-memory EVM (eth-tester), as A13 does with its
+root, and A7/A8 are additionally evidenced on-chain by tools/verify_poc."""
 import json, os, pytest
 from datetime import datetime, timedelta
 from models.consent import Consent
@@ -11,7 +14,7 @@ from services.access_service import evaluate_allow, check_scope
 from services.state_service import evaluate_state
 from services.identity_service import sign_consent, verify_signature, verify_vc, issue_credential, get_credential
 from services import zk_service as zk
-from database import audit_db
+from database import audit_db, db
 
 G = ["did:parent:A", "did:parent:B"]
 
@@ -100,7 +103,7 @@ def test_A10_honest_prover_cannot_prove_expired_consent():
     with pytest.raises(RuntimeError, match=r"(?i)assert"):            # the circuit constraint now <= expiry fails, not the tooling
         zk.generate_proof(consent(expiry_date=(datetime.now() - timedelta(days=1)).isoformat()))
 
-# No number in Table 5.4 - rewriting a digested field of an audit event changes its digest (detectable only against a separately held copy)
+# No number in Table 5.4 - rewriting a digested field of an audit event changes its digest (A13 below: the digest is made again too)
 def test_rewritten_event_changes_its_digest():
     e = {"actor_did": "did:hospital:001", "action": "DATA_ACCESS", "patient_did": "did:patient:x", "consent_id": "adv-1",
          "result": "DENIED", "timestamp": datetime.now().isoformat()}
@@ -160,3 +163,39 @@ def test_A12_invalid_or_forged_credential_is_rejected():
     assert decide(consent(), requester="did:hospital:002")["VI"] is False              # valid doctor, not the one in the consent
     assert decide(consent(), requester="did:hospital:999")["VI"] is False              # well-formed DID with no credential
     assert verify_vc("did:parent:A", role="guardian", credential=forged_issuer) is False   # a forged guardian credential
+
+# A13 - an event of the audit ledger is rewritten in the database, and every digest from it to the end is made again
+def test_A13_rewritten_ledger_is_refused_by_the_check(tmp_path, monkeypatch, capsys):
+    try:
+        from web3 import Web3, EthereumTesterProvider
+        w3 = Web3(EthereumTesterProvider())
+    except Exception:
+        pytest.skip("eth-tester not installed")
+    from blockchain import ledger_anchor
+    from services import ledger_chain
+    from tools import verify_poc
+    monkeypatch.setenv("HALAH_DB_PATH", str(tmp_path / "ledger.db")); monkeypatch.setattr(audit_db, "AUDIT", [])
+    key = Web3.keccak(text="halah ledger anchor test account"); account = w3.eth.account.from_key(key).address
+    w3.eth.send_transaction({"from": w3.eth.accounts[0], "to": account, "value": 10 ** 18})
+    monkeypatch.setenv("LEDGER_ANCHOR_ADDRESS", account)
+
+    def check(rows):                                                  # the independent verification tool, over the exported rows
+        path = tmp_path / "audit_ledger.json"; path.write_text(json.dumps(rows))
+        return verify_poc.main_ledger([str(path)], w3=w3), capsys.readouterr().out
+    for i in range(4):
+        audit_db.log("did:hospital:001", "Doctor", "DATA_ACCESS", "did:patient:x", "adv-1", result="DENIED")
+    ledger_anchor.anchor(w3, key)
+    genuine = json.dumps(db.all_rows("audit", "ts"))
+    assert check(json.loads(genuine))[0] == 0                         # positive control: the ledger as it was written is accepted
+    rows = json.loads(genuine); rows[2]["result"] = "GRANTED"         # the attacker rewrites the outcome
+    code, text = check(rows)
+    assert code == 1 and "row 2 (DATA_ACCESS" in text                 # the digest of the row no longer matches
+    for before, r in zip(rows[1:], rows[2:]):                         # and makes every digest after it again
+        r["previous_digest"] = before["event_digest"]; r["event_digest"] = audit_db.event_digest(r)
+    assert ledger_chain.check(rows)["faults"] == []                   # the chain alone now holds
+    code, text = check(rows)
+    assert code == 1 and "a change lies in rows 0 to 3" in text       # and the root on the chain refuses it
+    rows = json.loads(genuine)[:3]                                    # or cuts the end of the ledger, with the row of the root
+    assert ledger_chain.check(rows)["faults"] == []
+    code, text = check(rows)
+    assert code == 1 and "no row of the ledger opens it" in text

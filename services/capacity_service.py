@@ -2,7 +2,7 @@
 Capacity Transitions for HALAH
 History Access Link for Authorised Healthcare Version 1
 Authors: Charles, Yasir, Daniel, Kejia, Yasmin, Farookh
-Date: 2026-11-11, 2026-11-17, 2026-12-16, 2026-12-17, 2026-12-18, 2026-12-22
+Date: 2026-11-11, 2026-11-17, 2026-12-16, 2026-12-17, 2026-12-18, 2026-12-22, 2026-12-29
 '''
 # A capacity transition is a documented life event that changes who may consent for the patient (thesis
 # Sections 3.2.6 and 6.2.3). The thesis delivers one: the patient reaches the age of majority, after which the
@@ -36,6 +36,28 @@ Date: 2026-11-11, 2026-11-17, 2026-12-16, 2026-12-17, 2026-12-18, 2026-12-22
 # The retired consent gives no access in the meantime, because it is REVOKED. A seal that fails is reported, and the
 # re-issued consent is then sealed at its first request, as a consent is after its issuance.
 #
+# A revocation while the mint of the re-issue is under way (Sections 6.3.4 and 6.3.5). The mint waits for its receipt,
+# and the patient can revoke the old consent in another session meanwhile. After the mint the record of the old consent
+# is therefore read again. When it was revoked, nothing is re-issued from it: the record keeps who revoked it and when,
+# and names no successor, and the re-issue is stored REVOKED, is never sealed, and is revoked by Algorithm 6.4
+# (revocation_service.complete_revocation: its keys, its token on chain, the outcome in the ledger). The steps are
+# recorded as pending before the first of them, so a process that stops leaves a re-issue that is closed and that
+# "Complete Revocation" on the Patient screen finishes. The reading and the link are one step for revoke()
+# (revocation_service.RECORD_LOCK), and a consent has one take-over at a time (_one_at_a_time). The re-issue and the old
+# consent that names it are stored in one transaction and change in memory only after it (consent_db.save_linked): a store
+# that fails leaves the old consent as it was and no re-issue in force that it does not name.
+#
+# A mint of the re-issue that raised or gave no confirmed receipt (Section 6.3.4). It can be on chain all the same, so with
+# ConsentSBTv4 the chain is asked for the token of the commitment before the mint is called failed, as
+# anchor_service.anchor_again asks it for a first mint, and the answer is recorded as an ONCHAIN_LOOKUP row. A token that
+# is found is taken as the mint, and the take-over goes on. Otherwise the outcome is MINT-FAILED, and the re-issue is kept
+# in the memory of the Controller (revocation_service.REISSUES): the next call takes it again in place of a newly prepared
+# one, asks the chain first, and mints it only when no token is found. ConsentSBTv4 issues a commitment once, so one
+# take-over leaves one token. Just before the mint, the record of the consent and the re-issue that is kept are read in one
+# step: a consent that was revoked is refused and nothing is sent for it. A mint that is mined after the last lookup, or
+# was mined and the last lookup could not read the chain, when no later call asks for it (the consent was revoked or
+# expired meanwhile, or the process stopped), leaves a token that no record names and that gives nobody access.
+#
 # The ONCHAIN_MINT row of the re-issue and the ONCHAIN_REVOKE row of the retired token keep the times of their
 # transactions as the client of the chain took them, passed through from the receipts that the two callables return
 # (times: submitted_at just before the signed transaction was sent and confirmed_at just after its receipt,
@@ -63,6 +85,8 @@ Date: 2026-11-11, 2026-11-17, 2026-12-16, 2026-12-17, 2026-12-18, 2026-12-22
 # state PENDING_SIGNATURE in the table of Section 6.3.1, after the reasons of the count, and nothing is minted, revoked
 # or destroyed.
 import copy
+import functools
+import threading
 import uuid
 from dataclasses import fields
 from datetime import date, datetime
@@ -86,6 +110,7 @@ COMPLETED = "COMPLETED"                          # minted, linked, the old conse
 REFUSED = "REFUSED"                              # nothing was changed
 MINT_FAILED = "MINT-FAILED"                      # nothing was changed, the transition stays pending
 REVOKE_PENDING = "REVOKE-PENDING"                # re-issued and retired off chain, the old token is not revoked yet
+WITHDRAWN = "WITHDRAWN"                          # the old consent was revoked during the mint: the re-issue is revoked with it
 # Reasons of a refusal
 NO_TRANSITION_DUE = "NO-TRANSITION-DUE"
 ALREADY_TRANSITIONED = "ALREADY-TRANSITIONED"
@@ -107,6 +132,8 @@ SHRED_FAILED = "SHRED-FAILED"                    # the copy or the keys of the o
 def outcome_words(outcome):
     """An outcome of execute_transition that is not COMPLETED, in the words a screen shows, without the reason code."""
     status, reason = outcome.get("status"), outcome.get("reason")
+    if status == MINT_FAILED and outcome.get("revoked"):
+        return "The mint of the re-issued consent failed. The consent was revoked meanwhile, so nothing is re-issued."
     if status == MINT_FAILED:
         return f"The mint of the re-issued consent failed and nothing was changed. Try again. ({outcome.get('error')})"
     if status == REVOKE_PENDING and reason == SHRED_FAILED:
@@ -116,6 +143,10 @@ def outcome_words(outcome):
     if status == REVOKE_PENDING:
         return ("The consent is re-issued and the old consent gives no access any more. The revocation of its token on "
                 "chain failed: click again to submit it.")
+    if status == WITHDRAWN:
+        pending = revocation_service.pending_words(outcome.get("pending"))
+        return ("The consent was revoked while its re-issue was minted, so the re-issued consent was revoked with it. "
+                "Neither gives access." + (f" Still pending: {pending}. Click Complete Revocation to finish it." if pending else ""))
     why = {NO_TRANSITION_DUE: "no transition is due.", ALREADY_TRANSITIONED: "it was re-issued before.",
            CONSENT_REVOKED: "it has ended.", CONSENT_EXPIRED: "it has ended.",
            TOKEN_PENDING: "its own token is not confirmed yet. Try again after the anchoring.",
@@ -323,6 +354,11 @@ def _failed(receipt):
     return isinstance(receipt, dict) and receipt.get("status") is not None and receipt.get("status") != 1
 
 
+def _on_chain(receipt):
+    """True for a mint that is a transaction on chain: its receipt names it, or its token was found on chain."""
+    return isinstance(receipt, dict) and bool(receipt.get("tx_hash") or receipt.get("reconciled_from_chain"))
+
+
 def _tx(receipt):
     return (receipt.get("tx_hash"), receipt.get("block_number")) if isinstance(receipt, dict) else (None, None)
 
@@ -352,6 +388,15 @@ def _seal_successor(successor, source, vault, now):
         return (vault if vault is not None else data_vault.default_vault()).seal_from_source(successor, source, now=now)
     except Exception as error:
         return {"consent_id": successor.consent_id, "modules": [], "error": safe_text.redact(error)[:300]}
+
+
+def _keys_destroyed(consent, vault):
+    """Whether the keys of the consent-bound copy are destroyed. A consent without a successor loses them only by a
+    revocation. False when the vault of the Controller cannot be opened, because nothing can be read from it then."""
+    try:
+        return (vault if vault is not None else data_vault.default_vault()).key_store.is_destroyed(consent.consent_id)
+    except Exception:
+        return False
 
 
 def _shred_retired(consent, vault, now):
@@ -384,6 +429,32 @@ def issued_for_take_over(consent, state):
             and threshold_check(consent)["result"] == APPROVAL_THRESHOLD_MET)
 
 
+def _revoked_meanwhile(consent):
+    """The record of the consent read again just before the mint of its re-issue and after it, the object of the caller and
+    the record of the consent store: the one that says that the consent was revoked, or None. The caller found the consent in
+    force at its first check, so what is revoked here was revoked while the take-over was under way."""
+    from database import consent_db            # imported here, as in trigger_service._store
+    for record in (consent, consent_db.get(consent.consent_id)):
+        if record is not None and (getattr(record, "revoked", False) or getattr(record, "state", None) == "REVOKED"):
+            return record
+    return None
+
+
+_TAKE_OVERS = {}                                 # consent identifier -> the lock of its take-over
+
+
+def _one_at_a_time(transition):
+    """One take-over of a consent at a time in this process. A second caller waits for the first and then reads the record
+    that the first left: re-issued (ALREADY-TRANSITIONED), revoked, or unchanged after a mint that failed. Two take-overs
+    at the same moment would leave two re-issues in force, of which a revocation withdraws one."""
+    @functools.wraps(transition)
+    def run(consent, *args, **kwargs):
+        with _TAKE_OVERS.setdefault(consent.consent_id, threading.Lock()):
+            return transition(consent, *args, **kwargs)
+    return run
+
+
+@_one_at_a_time
 def execute_transition(consent, mint, revoke, now=None, successor=None, signature=None, sign=None, verify_sig=None,
                        audit=None, save=None, source=None, vault=None):
     """Algorithm 6.3, capacity transition: re-issue `consent` at the majority of the patient.
@@ -394,16 +465,22 @@ def execute_transition(consent, mint, revoke, now=None, successor=None, signatur
     The two consents are linked through successor_id and predecessor_id, the old consent is retired, the successor is
     sealed from the source record, the copy of the old consent and its keys are destroyed, and revoke(consent) revokes
     its token. On chain the transition is therefore one mint and one revocation. Every outcome is written to the audit
-    ledger.
+    ledger. When the old consent was revoked while mint(successor) was under way, the re-issue is revoked with it
+    (WITHDRAWN): it is stored REVOKED, it is not sealed, and Algorithm 6.4 destroys its keys and revokes its token.
+    With ConsentSBTv4, a mint that fails or gives no receipt is looked up on chain by the commitment before it is called
+    failed. After MINT-FAILED the next call takes the same re-issue again, and looks it up before it mints it. A consent
+    that was revoked since the first check is refused just before the mint (CONSENT-REVOKED), and nothing is minted.
 
     mint(successor): mints the token of the re-issued consent. It returns the token identifier or a receipt with
         token_id and, for a transaction on chain, tx_hash, block_number and status. It may attach the commitment
         to the consent it is given. It raises, or returns status 0, when the mint fails.
     revoke(consent): revokes the token of the old consent, with the same conventions. It is called only when the
-        old consent has a token.
+        old consent has a token. For WITHDRAWN it is called with the re-issue, whose mint was a transaction on chain, and
+        never with the old consent, whose own revocation revokes its token.
     successor, signature: a consent prepared with prepare_successor and the patient's signature over it, for a
         key that the patient holds in a wallet. A prepared consent that differs from the re-issue in anything but
-        the guardian set and the threshold is refused.
+        the guardian set and the threshold is refused. After MINT-FAILED on chain the re-issue that was signed then is
+        taken in its place, with the attestations that the consent records now.
     sign(patient_did, consent_id) -> (signature, address): produces the signature when none is given. The default
         is identity_service.sign_consent with the demonstration key.
     verify_sig(patient_did, consent_id, signature): the signature check, identity_service.verify_signature by
@@ -420,18 +497,23 @@ def execute_transition(consent, mint, revoke, now=None, successor=None, signatur
     source(patient_did, scope) -> {module: records}: the source record (decision D15). Once the successor is minted
         it is sealed from it as a new snapshot, under keys of its own. Without it the successor is sealed at its first
         request, by the release.
+    save(consent): stores one record in place of the consent store of the Controller, which stores the re-issue and the old
+        consent in one transaction. With `save` the two are stored one after the other, the re-issue first.
     vault: the data vault whose key store holds the keys (default: the vault of the Controller). At the retirement the
         keys of the old consent are destroyed in it and its copy is deleted, at once and before revoke(consent) is
         called (decisions D15 and D13). The keys destroyed are recorded in the CAPACITY_TRANSITION row (shredded).
 
-    Returns a dict with status (COMPLETED, REFUSED, MINT-FAILED or REVOKE-PENDING), reason, transition_id,
+    Returns a dict with status (COMPLETED, REFUSED, MINT-FAILED, REVOKE-PENDING or WITHDRAWN), reason, transition_id,
     predecessor_id, successor_id, successor, mint and revoke (the two receipts), shredded (the destruction of the copy
     and the keys of the old consent) and sealed (the seal of the successor).
-    MINT-FAILED changes nothing: the transition stays pending and can be executed again. REVOKE-PENDING means that
+    MINT-FAILED changes no record: the transition stays pending and can be executed again, unless revoked is True in the
+    outcome: the consent was revoked meanwhile. A consent store that fails as the two consents are linked raises its error
+    and changes no record: the next call finds the token of the re-issue on chain. REVOKE-PENDING means that
     the new consent is minted and the old one is retired off chain, so it gives no access, but the revocation of
     its token failed (REVOKE-FAILED), or was not submitted because the copy or the keys of the old consent could not be
     destroyed (SHRED-FAILED). Calling execute_transition again for the old consent repeats the destruction and submits
-    only that revocation."""
+    only that revocation. WITHDRAWN also gives pending, the steps of Algorithm 6.4 that are still open for the re-issue
+    (revocation_service.complete_revocation finishes them), and error when they could not be carried out at all."""
     now = _local(now or datetime.now())
     log, keep = _ledger(audit), _store(save)
     patient = consent.patient_did
@@ -496,6 +578,49 @@ def execute_transition(consent, mint, revoke, now=None, successor=None, signatur
                onchain=["mint"] + (["revoke"] if consent.token_id else []), revoke_tx=_tx(receipt)[0], **linked)
         return outcome(COMPLETED, revoke=receipt, **done)
 
+    def withdraw(new, mint_receipt):
+        """Revoke the re-issue of a consent that was revoked while its mint was under way (Algorithm 6.4). It is stored
+        REVOKED already. The steps are recorded as pending before the first of them, so what a process that stops here
+        leaves open is offered as Complete Revocation."""
+        from services import blockchain_service as bc        # imported here: only the retries of the on-chain revoke read the chain
+        pending = ["crypto_shredding", "onchain_revoke", "link_deletion"]
+        linked = {"successor_id": new.consent_id, "revoked_by": new.revoked_by, "revoked_at": new.revoked_at}
+        record(WITHDRAWN, reason=CONSENT_REVOKED, new_token_id=new.token_id, mint_tx=_tx(mint_receipt)[0], **linked)
+        log(actor_did="System", actor_role="ConsentEngine", action="REVOCATION_COMPLETION", patient_did=patient,
+            consent_id=new.consent_id, scope=new.scope, purpose=new.purpose, result="PENDING",
+            metadata={"pending": pending, "predecessor_id": consent.consent_id,
+                      "capacity_transition": base["transition_id"], **linked})
+        steps, error = {"pending": pending}, None
+        try:
+            steps = revocation_service.complete_revocation(
+                new, onchain_revoke=revoke if _on_chain(mint_receipt) else revocation_service.NO_CHAIN, vault=vault,
+                onchain_read=bc.revocation_on_chain)
+        except Exception as failure:
+            error = safe_text.redact(failure)[:300]
+        return outcome(WITHDRAWN, CONSENT_REVOKED, successor=new, successor_id=new.consent_id, mint=mint_receipt,
+                       revoke=steps.get("onchain"), shredded=steps.get("shredded"), pending=steps["pending"], error=error)
+
+    def look_up(new, before):
+        """Ask the chain for the token of the commitment of the re-issue and record the answer (FOUND, NOT_FOUND, or FAILED
+        when the chain could not be asked), as anchor_service.anchor_again does for a first mint. A token that is found is
+        named in the re-issue and returned as a receipt, without gas and times. Otherwise returns None."""
+        found = error = None
+        try:
+            found = anchor_service.find_onchain_token_v4(new)
+        except Exception as failure:
+            error = safe_text.redact(failure)[:300]
+        token, address, tx_hash, block_number = found or (None, None, None, None)
+        log(actor_did="Blockchain", actor_role="SmartContract", action="ONCHAIN_LOOKUP", patient_did=patient,
+            consent_id=consent.consent_id, scope=new.scope, purpose=new.purpose,
+            result="FAILED" if error else "FOUND" if found else "NOT_FOUND",
+            metadata={"lookup": "token of the commitment of the re-issue", "before": before, "successor_id": new.consent_id,
+                      "token_id": token, "mint_tx": tx_hash, "mint_block": block_number,
+                      "capacity_transition": base["transition_id"], **({"error": error} if error else {})})
+        if not found:
+            return None
+        new.token_id, new.token_address = f"SBT-{token}", address
+        return {"status": 1, "token_id": token, "tx_hash": tx_hash, "block_number": block_number, "reconciled_from_chain": True}
+
     # A consent that has a successor was re-issued before. Either the transition is complete, or the destruction of the
     # old copy and its keys, or the revocation of the old token, is still outstanding and is made again.
     if getattr(consent, "successor_id", None):
@@ -514,6 +639,11 @@ def execute_transition(consent, mint, revoke, now=None, successor=None, signatur
         # no REVOKED or EXPIRED consent re-enters ACTIVE, and a re-issue would be a way around that rule
         code = ended or {"REVOKED": CONSENT_REVOKED, "EXPIRED": CONSENT_EXPIRED}.get(state, RECORD_INVALID)
         return refuse(code, state=state)
+    if revocation_service.pending_steps(consent.consent_id) or _keys_destroyed(consent, vault):
+        # The ledger holds a revocation of this consent with a step left open, or its keys are destroyed, and its record
+        # does not say REVOKED: the store refused the record of the withdrawal, and the process was started again since, in
+        # the second case before the row of the withdrawal was written. Nothing is re-issued from it.
+        return refuse(CONSENT_REVOKED, state=state)
     if state == "PENDING_TOKEN":
         # the mint of the old consent may still arrive, and its token would then stay valid on chain
         return refuse(TOKEN_PENDING, state=state)
@@ -571,44 +701,95 @@ def execute_transition(consent, mint, revoke, now=None, successor=None, signatur
     successor.signature_data = {patient: {"scheme": "EIP-712", "signer": address, "signature": signature}}
     successor.state = "PENDING_TOKEN"
 
+    from database import consent_db                                     # imported here, as in trigger_service._store
+    from services import anchor_service, blockchain_service as bc       # and here: only a mint on chain is looked up
+    on_chain, earlier = bc.v4_enabled() and bool(successor.commitment), None
+    if on_chain:
+        # The patient may have revoked the consent since it was checked above. A revocation marks the record and drops the
+        # re-issue that is kept in one step, so both are read in one step: nothing is sent for a consent that was revoked,
+        # and the re-issue of this call is kept, before its mint is sent, only when no earlier one is there.
+        with revocation_service.RECORD_LOCK:
+            withdrawn, earlier = _revoked_meanwhile(consent), revocation_service.REISSUES.get(consent.consent_id)
+            if withdrawn is None and earlier is None:
+                revocation_service.REISSUES[consent.consent_id] = successor
+        if withdrawn is not None:
+            return refuse(CONSENT_REVOKED, successor_id=successor.consent_id)
+    if earlier is not None:
+        # The mint of this re-issue was submitted before and not confirmed, and it can still be mined. The patient signed
+        # it then, so it is taken again and no second commitment is submitted. What the consent records and c does not
+        # bind (the triggers and their attestations) is taken as it is now.
+        for field in fields(Consent):
+            if field.name not in _FREE_FIELDS:
+                setattr(earlier, field.name, getattr(successor, field.name))
+        successor = earlier
+
     mint_receipt = None
     try:
-        mint_receipt = mint(successor)
+        mint_receipt = (look_up(successor, "resubmission") if earlier is not None else None) or mint(successor)
         successor.token_id = _token_id(mint_receipt, successor)
     except Exception as error:
-        # the transaction hash, if there is one, is kept in the ledger, so that the mint can be looked up on chain. The
-        # error of the chain is kept without the RPC endpoint
-        error = safe_text.redact(error)[:300]
-        record("FAILED", reason=MINT_FAILED, error=error, patient_signature_verified=True,
-               mint_tx=_tx(mint_receipt)[0])
-        return outcome(MINT_FAILED, MINT_FAILED, error=error, mint=mint_receipt)
+        found = look_up(successor, MINT_FAILED) if on_chain else None
+        if found is None:
+            # the transaction hash, if there is one, is kept in the ledger, so that the mint can be looked up on chain. The
+            # error of the chain is kept without the RPC endpoint
+            error = safe_text.redact(error)[:300]
+            record("FAILED", reason=MINT_FAILED, error=error, patient_signature_verified=True,
+                   mint_tx=_tx(mint_receipt)[0])
+            return outcome(MINT_FAILED, MINT_FAILED, error=error, mint=mint_receipt,
+                           revoked=_revoked_meanwhile(consent) is not None)
+        mint_receipt = found
 
-    # Link the two consents and retire the old one. From here the old consent gives no access, whatever happens to
-    # the revocation of its token.
+    # The mint waited for its receipt, and the patient may have revoked the consent meanwhile (Algorithm 6.4): its record
+    # is read again. A re-issue whose consent was revoked is stored REVOKED, by the same party and at the same time, and
+    # the record of the old consent stays as the revocation left it. Otherwise link the two consents and retire the old
+    # one: from here it gives no access, whatever happens to the revocation of its token. Reading and link are one step.
     guardians_before, threshold_before = list(consent.guardian_dids), consent.threshold
-    consent.successor_id = successor.consent_id
-    consent.revoked, consent.state = True, "REVOKED"
-    consent.revoked_at, consent.revoked_by = now.isoformat(), RETIRED_BY
-    successor.state = _condition_state(successor, now) or "PENDING_TOKEN"
-    keep(successor)
-    keep(consent)
+    with revocation_service.RECORD_LOCK:
+        withdrawn = _revoked_meanwhile(consent)
+        if withdrawn is not None:
+            successor.revoked, successor.state = True, "REVOKED"
+            successor.revoked_at, successor.revoked_by = withdrawn.revoked_at, withdrawn.revoked_by
+            try:
+                keep(successor)
+            except Exception:
+                pass            # its token was minted: Algorithm 6.4 stores it again below, or leaves link_deletion pending
+        else:
+            successor.state = _condition_state(successor, now) or "PENDING_TOKEN"
+            link = {"successor_id": successor.consent_id, "revoked": True, "state": "REVOKED",
+                    "revoked_at": now.isoformat(), "revoked_by": RETIRED_BY}
+            if save is None:
+                try:
+                    consent_db.save_linked(successor, consent, link)    # one transaction: both records change, or neither
+                except Exception:
+                    successor.token_id = None       # the next click asks the chain for the token, as after a lost receipt
+                    raise
+            else:
+                keep(successor)                                # first: a consent never names a re-issue that is not stored
+                for name, value in link.items():
+                    setattr(consent, name, value)
+                keep(consent)
+        revocation_service.REISSUES.pop(consent.consent_id, None)       # its mint is recorded, so it is not taken again
     origin = {"capacity_transition": base["transition_id"], "predecessor_id": consent.consent_id}
+    approval = successor.signature_data[patient]
     log(actor_did=patient, actor_role="Patient", action="SIGN_CONSENT", patient_did=patient,
         consent_id=successor.consent_id, scope=successor.scope, purpose=successor.purpose, result="SUCCESS",
-        metadata={"threshold": 1, "signature_count": 1, "scheme": "EIP-712", "guardian_address": address,
-                  "signature": signature, "guardians_before": guardians_before,
+        metadata={"threshold": 1, "signature_count": 1, "scheme": "EIP-712", "guardian_address": approval["signer"],
+                  "signature": approval["signature"], "guardians_before": guardians_before,
                   "threshold_before": threshold_before, **origin})
     tx_hash, block_number = _tx(mint_receipt)
-    if tx_hash:
+    if _on_chain(mint_receipt):
+        # a mint read from the chain has no times of its own, as in anchor_service.reconcile
+        measured = ({"reconciled_from_chain": True} if mint_receipt.get("reconciled_from_chain")
+                    else {"gas_used": mint_receipt.get("gas_used"), "times": transaction_times(mint_receipt)})
         log(actor_did="Blockchain", actor_role="SmartContract", action="ONCHAIN_MINT", patient_did=patient,
             consent_id=successor.consent_id, scope=successor.scope, purpose=successor.purpose, result="SUCCESS",
-            tx_hash=tx_hash, block_number=block_number,
-            metadata={"token_id": successor.token_id, "gas_used": mint_receipt.get("gas_used"),
-                      "times": transaction_times(mint_receipt), **origin})
+            tx_hash=tx_hash, block_number=block_number, metadata={"token_id": successor.token_id, **measured, **origin})
     else:
         log(actor_did="Blockchain", actor_role="SmartContract", action="MINT_SBT", patient_did=patient,
             consent_id=successor.consent_id, scope=successor.scope, purpose=successor.purpose,
             metadata={"token_id": successor.token_id, **origin})
+    if withdrawn is not None:
+        return withdraw(successor, mint_receipt)
     # Decision D15: the re-issued consent is sealed from the source record as a new snapshot, under keys of its own,
     # and the copy of the old consent is then destroyed with its keys (retire). No plaintext of the old copy is opened.
     return retire(successor, mint_receipt, _seal_successor(successor, source, vault, now))

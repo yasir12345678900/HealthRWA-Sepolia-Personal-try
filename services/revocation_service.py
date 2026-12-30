@@ -2,7 +2,7 @@
 Revocation by Crypto-Shredding for HALAH
 History Access Link for Authorised Healthcare Version 1
 Authors: Charles, Yasir, Daniel, Kejia, Yasmin, Farookh
-Date: 2026-11-11, 2026-11-17, 2026-12-16, 2026-12-17, 2026-12-18, 2026-12-22
+Date: 2026-11-11, 2026-11-17, 2026-12-16, 2026-12-17, 2026-12-18, 2026-12-22, 2026-12-29
 
 Algorithm 6.4 (thesis Sections 6.2.4, 6.3.5 and 6.4.2). Revocation in HALAH is crypto-shredding in four steps:
 - the destruction of the keys of the consent-bound encrypted copy, and the deletion of that copy where the store
@@ -76,6 +76,13 @@ The three limits of the claim, in the words of Section 6.2.4:
 # cover the consents that the revoked consent replaced as well: their copies and keys, their openings and links, and
 # the requesters who received data under them. The transition destroyed the copy and the keys of the consent it retired
 # already (decision D15), so step 2 finds none of them left and destroys nothing twice.
+# A consent revoked while the mint of its re-issue was under way was not replaced: it is withdrawn by its own revocation,
+# and capacity_service.execute_transition revokes the re-issue with it through complete_revocation(). RECORD_LOCK makes
+# the marking of step 2 one step with the check that the consent was not replaced, as the take-over makes the reading of
+# the record after the mint one step with the link, so one of the two always sees what the other did (Section 6.3.4).
+# A consent store that fails at the marking of step 2 does not stop the withdrawal: the consent is REVOKED in the memory of
+# the Controller, so the next steps follow. Step 4 stores the record again. When that fails too, link_deletion stays
+# pending, and complete_revocation() stores it.
 # A failed on-chain revoke does not stop the withdrawal. The keys were destroyed before it was submitted, the copy is
 # deleted, the opening is deleted, the recipients are notified and the failure is recorded before the first retry.
 # Only the link to the token is kept, because the token is still needed to revoke it on chain. A process that stops
@@ -99,6 +106,7 @@ The three limits of the claim, in the words of Section 6.2.4:
 # record names the transaction of the revoke, and the SIGN_CONSENT records hold the approvals over c.
 import copy
 import functools
+import threading
 import time
 from datetime import date, datetime
 
@@ -170,6 +178,15 @@ def pending_words(pending):
 
 # Passed as onchain_revoke for a consent that has no token on a chain (the demonstration mode without a chain).
 NO_CHAIN = "NO_CHAIN"
+
+# Held while a record is read and marked REVOKED or replaced: by revoke() below, and by the take-over of Algorithm 6.3
+# (capacity_service.execute_transition). It is the lock of one Controller process, in which the sessions share the records.
+RECORD_LOCK = threading.Lock()
+
+# Consent identifier -> the re-issue of its take-over whose mint was submitted and is not confirmed, kept in the memory of
+# the Controller so that the next call of the take-over takes the same one (Algorithm 6.3,
+# capacity_service.execute_transition). It holds an opening of its own, so a revocation of the consent drops it.
+REISSUES = {}
 
 
 class CannotSubmit(RuntimeError):
@@ -322,13 +339,14 @@ def revocation_authority(consent, revoker_did, now=None, consent_store=None):
 
 
 def predecessors(consent, consent_store=None):
-    """The consents that this one replaced after a capacity transition, nearest first."""
+    """The consents that this one replaced after a capacity transition, nearest first. A consent that was revoked while the
+    mint of its re-issue was under way was not replaced (it names no successor): its own revocation covers it."""
     store = consent_store or consent_db
     found, seen, previous = [], {consent.consent_id}, getattr(consent, "predecessor_id", None)
     while previous and previous not in seen:
         seen.add(previous)
         earlier = store.get(previous)
-        if earlier is None:
+        if earlier is None or not getattr(earlier, "successor_id", None):
             break
         found.append(earlier)
         previous = getattr(earlier, "predecessor_id", None)
@@ -747,8 +765,20 @@ def revoke(consent, revoker_did, signature=None, now=None, time_label=None, auth
                     patient_did=consent.patient_did, actor_role="Guardian", audit=ledger))
                 if not identity.valid:
                     reason = identity.reason
-            if reason is None and getattr(consent, "successor_id", None):
-                reason = REFUSED_SUPERSEDED
+            if reason is None:
+                # The consent is REVOKED from this moment, so no decision allows a request while the next steps run.
+                with RECORD_LOCK:
+                    already = bool(getattr(consent, "revoked", False))
+                    if getattr(consent, "successor_id", None):
+                        reason = REFUSED_SUPERSEDED
+                    elif not already:
+                        consent.revoked, consent.state = True, "REVOKED"
+                        consent.revoked_at, consent.revoked_by = stamp, revoker_did
+                        REISSUES.pop(consent.consent_id, None)
+                        try:
+                            store.update(consent)
+                        except Exception:
+                            pass     # the withdrawal goes on: step 4 stores the record again, or leaves link_deletion pending
     if reason is not None:
         event = ledger.log(actor_did=str(revoker_did), actor_role=authority["role"] or "Unknown", action="REVOKE_CONSENT",
                            patient_did=consent.patient_did, consent_id=consent.consent_id, scope=consent.scope,
@@ -761,12 +791,6 @@ def revoke(consent, revoker_did, signature=None, now=None, time_label=None, auth
                      "after_majority": authority["after_majority"], "successor_id": getattr(consent, "successor_id", None),
                      "audit_event": event}, **refused)
 
-    # The consent is REVOKED from this moment, so no decision allows a request while the next steps run.
-    already = bool(getattr(consent, "revoked", False))
-    if not already:
-        consent.revoked, consent.state = True, "REVOKED"
-        consent.revoked_at, consent.revoked_by = stamp, revoker_did
-        store.update(consent)
     # Steps 2 to 5: the keys are destroyed, and then the on-chain revoke is submitted once.
     steps = _carry_out(consent, now, onchain_revoke, vault, delete_link, send, ledger, store, onchain_read)
 

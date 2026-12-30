@@ -510,6 +510,36 @@ def test_main_checks_one_token_at_its_mint_and_writes_the_result_as_json(onchain
     assert (tmp_path / "named.json").exists()
 
 
+def test_main_checks_the_chain_of_the_whole_ledger_and_its_root(onchain, monkeypatch, tmp_path, capsys):
+    """Check 7 in the ordinary command, which reads the database itself: a ledger whose root is on the chain passes, and one
+    changed row fails the run."""
+    import sqlite3
+    from contextlib import closing
+    from blockchain import ledger_anchor
+    from database import audit_db, db
+    from services import blockchain_service as bc
+    from tools import verify_poc
+    monkeypatch.setenv("HALAH_DB_PATH", str(tmp_path / "halah.db"))
+    monkeypatch.setattr(audit_db, "AUDIT", [])
+    _issued()
+    key = onchain.Web3.keccak(text="halah ledger anchor test account")
+    account = onchain.w3.eth.account.from_key(key).address
+    onchain.w3.eth.send_transaction({"from": onchain.w3.eth.accounts[0], "to": account, "value": 10 ** 18, "gas": 21000})
+    covers = ledger_anchor.anchor(onchain.w3, key)["metadata"]["covers"]
+    monkeypatch.setenv("LEDGER_ANCHOR_ADDRESS", account)
+
+    def run():
+        code = verify_poc.main([], token=bc.token_client(read_only=True), verifier=bc.verifier_client(read_only=True))
+        return code, capsys.readouterr().out
+    code, text = run()
+    assert code == 0 and f"is the root of the rows 0 to {covers - 1}" in text and "rows that no root covers yet: 2" in text
+    row = dict(db.all_rows("audit", "ts")[0], purpose="Research")
+    with closing(sqlite3.connect(db.db_path())) as c, c:
+        c.execute("UPDATE audit SET body = ? WHERE event_id = ?", (json.dumps(row), row["event_id"]))
+    code, text = run()
+    assert code == 1 and "changed: row 0 (" in text and "is not the root of its rows" in text
+
+
 def test_main_takes_the_new_contract_when_it_is_configured_and_the_older_one_otherwise(onchain, monkeypatch, capsys):
     from services import blockchain_service as bc
     from tools import verify_poc

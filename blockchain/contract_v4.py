@@ -2,7 +2,7 @@
 Blockchain contract binding for HALAH, thesis design (ConsentSBTv4 and ConsentDecisionVerifier)
 History Access Link for Authorised Healthcare Version 1
 Authors: Charles, Yasir, Daniel, Kejia, Yasmin, Farookh
-Date: 2026-11-11, 2026-12-16, 2026-12-17, 2026-12-23
+Date: 2026-11-11, 2026-12-16, 2026-12-17, 2026-12-23, 2026-12-29
 
 Client of the two contracts of the thesis design, in the style of blockchain/contract.py:
 build the transaction, sign it locally, send it, wait for the receipt and decode the events.
@@ -41,6 +41,11 @@ and verify_decision. confirmed_at - submitted_at is the submit-to-confirmation t
 elsewhere, is called again at the block of that transaction. When the contract answers 'time is too old' there (the
 transaction was mined more than TOLERANCE seconds after t), the refusal carries that reason (TIME_TOO_OLD) and not
 'transaction reverted', so that a request refused under congestion is made again with a new t.
+
+2026-12-29 (Section 8.4.3): the gas limit of a mint, a revoke or a verification is the estimate of the node times
+GAS_MARGIN. The node estimates on the latest block, which does not hold the transactions that are still pending, so two
+mints sent at the same moment have the same estimate although the second needs more gas. Only the limit is higher: the
+gas used and the fee are those of the execution.
 
 Deployment (a real transaction, only when run on purpose). The Poseidon contract exists as bytecode
 only, so the three contracts are deployed from here and not from Remix:
@@ -82,6 +87,11 @@ FIELD = 218882428718392752222464057452572750885483644004160343436982041865758084
 TREE_DEPTH = 16          # depth of the consent tree and of the revocation tree
 RECENT_ROOTS = 8         # earlier consent roots that stay acceptable beside the current one
 TOLERANCE = 264          # largest accepted age of the proof time t, in seconds
+
+# The gas limit of a transaction over the estimate of the node (Section 8.4.3). The mints of the final run used 991,451 to
+# 1,283,238 gas on Sepolia, a ratio of 1.294, and one new storage slot is 97,920 gas there: a mint at a position of the
+# consent tree that is a power of two writes one more than the mint before it.
+GAS_MARGIN = 1.3
 
 # Public inputs of the decision proof, in the order the circuit and the contract use.
 PUBLIC_SIGNALS = ("t", "role", "purpose", "context", "tag", "consentRoot", "revocationRoot")
@@ -204,7 +214,8 @@ def _send_lock(address):
 
 
 def _sign_and_send(w3, account, fn, gas=None):
-    '''Build, sign locally, send and wait for the receipt. With `gas` the estimate is skipped.
+    '''Build, sign locally, send and wait for the receipt. With `gas` the estimate is skipped. Without it the limit is the
+    estimate times GAS_MARGIN, and the bare estimate for a deployment, whose gas no pending transaction changes.
     One transaction of an account at a time: the nonce is read at "pending" and the transaction is built, signed and sent
     under the lock of the account (_send_lock), so the next transaction of the same key, from any client and any thread of
     this process, reads its nonce once this one is with the node, and no two of them share a nonce. The receipt is
@@ -218,7 +229,10 @@ def _sign_and_send(w3, account, fn, gas=None):
               "chainId": w3.eth.chain_id}
         if gas:
             tx["gas"] = int(gas)
-        signed = account.sign_transaction(fn.build_transaction(tx))
+        tx = fn.build_transaction(tx)
+        if not gas and tx.get("to"):
+            tx["gas"] = int(tx["gas"] * GAS_MARGIN)
+        signed = account.sign_transaction(tx)
         raw = getattr(signed, "raw_transaction", None) or getattr(signed, "rawTransaction")
         submitted_at = time.time()
         tx_hash = w3.eth.send_raw_transaction(raw)

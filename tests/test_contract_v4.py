@@ -716,6 +716,88 @@ def test_client_estimates_gas_when_no_limit_is_given(chain):
     assert chain.w3.eth.block_number == blocks                                    # nothing was mined
 
 
+def estimated_without_the_pending_mint(c, token, monkeypatch, n=3):
+    """`n` - 1 consents are minted, and then two mints are sent at the same moment. The node estimates both on the latest
+    block, which holds neither. The first is mined at position `n`, and the second, at n + 1, still has the estimate that
+    was made for position n. Returns the receipt fields of the second and the estimate."""
+    for i in range(1, n):
+        token.mint_consent(consent_address(c, i), commitment(i))
+    estimate = token.contract.functions.mintConsent(consent_address(c, n + 1), commitment(n + 1)).estimate_gas({"from": c.signer})
+    assert token.mint_consent(consent_address(c, n), commitment(n))["token_id"] == n
+    with monkeypatch.context() as m:
+        m.setattr(c.w3.eth, "estimate_gas", lambda tx, *args, **kwargs: estimate)
+        return token.mint_consent(consent_address(c, n + 1), commitment(n + 1)), estimate
+
+
+def test_mint_estimated_while_another_is_pending_does_not_run_out_of_gas(chain, monkeypatch):
+    """Section 8.4.3: position 4 of the consent tree writes a slot that position 3 does not write, so its mint needs more
+    gas than the estimate made for position 3. The margin of the client covers it."""
+    token, _ = clients(chain, gas_limit=None)
+    second, estimate = estimated_without_the_pending_mint(chain, token, monkeypatch)
+    assert second["status"] == 1 and second["token_id"] == 4 and token.consent_count() == 4
+    limit = chain.w3.eth.get_transaction(second["tx_hash"])["gas"]
+    assert limit == int(estimate * chain.v4.GAS_MARGIN) and estimate < second["gas_used"] < limit
+
+
+def test_the_same_mint_runs_out_of_gas_with_the_bare_estimate(chain, monkeypatch):
+    token, _ = clients(chain, gas_limit=None)
+    monkeypatch.setattr(chain.v4, "GAS_MARGIN", 1)
+    second, estimate = estimated_without_the_pending_mint(chain, token, monkeypatch)
+    assert second["status"] == 0 and second["token_id"] is None and token.consent_count() == 3
+    assert second["gas_used"] == estimate == chain.w3.eth.get_transaction(second["tx_hash"])["gas"]
+
+
+def test_margin_covers_the_range_of_the_mints_of_the_final_run(chain):
+    """The mints of the final run used 991,451 to 1,283,238 gas on Sepolia, and a new storage slot is 97,920 gas there
+    (chain/receipts.csv of the run, Section 8.4.3). No limit of the application comes near the gas limit of a transaction
+    (16,777,216, EIP-7825) with the margin."""
+    margin = chain.v4.GAS_MARGIN
+    assert 991451 * margin >= 1283238 > 991451 + 97920 and 2314701 * margin < 16777216 / 5
+
+
+def test_margin_is_a_limit_and_changes_no_gas_that_is_used(chain):
+    """The same mint, verification and revoke use the same gas with the margin and with a fixed limit, and the block
+    charges what is used."""
+    def run(gas_limit):
+        snapshot = chain.tester.take_snapshot()
+        token, verifier = clients(chain, gas_limit=gas_limit)
+        minted = token.mint_consent(consent_address(chain, 1), commitment(1))
+        roots = token.read_roots()
+        pub = [token.latest_block_time(), 1, 1, 0x4155, tag(1), roots["consent_root"], roots["revocation_root"]]
+        sent = [minted, verifier.verify_decision(mock_proof(pub), pub), token.revoke(1)]
+        assert [r["status"] for r in sent] == [1, 1, 1]
+        limits = [chain.w3.eth.get_transaction(r["tx_hash"])["gas"] for r in sent]
+        chain.tester.revert_to_snapshot(snapshot)
+        return [r["gas_used"] for r in sent], limits
+    (with_margin, limits), (fixed, given) = run(None), run(GAS)
+    assert given == [GAS] * 3 and all(used < limit for used, limit in zip(with_margin, limits))
+    # the proof carries the time of the block, so the calldata of the verification can differ by a few bytes
+    assert (with_margin[0], with_margin[2]) == (fixed[0], fixed[2]) and abs(with_margin[1] - fixed[1]) < 200
+
+
+def test_margin_leaves_a_given_limit_a_recorded_refusal_and_a_deployment_as_they_are(chain, monkeypatch):
+    """A refusal that is sent to be recorded carries a fixed limit, as the refused transactions of the final run do, and a
+    deployment keeps the estimate of the node: on Sepolia the token contract alone takes 15,088,554 gas."""
+    token, verifier = clients(chain, gas_limit=None)
+    token.mint_consent(consent_address(chain, 1), commitment(1))
+    roots = token.read_roots()
+    pub = [token.latest_block_time(), 1, 1, 0x4155, tag(1), roots["consent_root"], roots["revocation_root"]]
+    assert verifier.verify_decision(mock_proof(pub), pub)["accepted"] is True
+    again = verifier.verify_decision(mock_proof(pub), pub, record_rejection=True)
+    assert again["reason"] == "TAG_ALREADY_SEEN" and again["status"] == 0
+    assert chain.w3.eth.get_transaction(again["tx_hash"])["gas"] == 600000
+    fixed, _ = clients(chain)
+    assert chain.w3.eth.get_transaction(fixed.mint_consent(consent_address(chain, 2), commitment(2))["tx_hash"])["gas"] == GAS
+    estimates, estimate_gas = [], chain.w3.eth.estimate_gas
+
+    def estimated(tx, *args, **kwargs):
+        estimates.append(estimate_gas(tx, *args, **kwargs))
+        return estimates[-1]
+    monkeypatch.setattr(chain.w3.eth, "estimate_gas", estimated)
+    _, receipt = chain.v4.deploy_contract(chain.w3, chain.key, "PoseidonT3")
+    assert [chain.w3.eth.get_transaction(receipt["transactionHash"])["gas"]] == estimates
+
+
 def test_client_is_refused_when_its_key_is_not_the_owner(chain):
     intruder = chain.Web3.keccak(text="halah contract v4 test intruder")
     chain.w3.eth.send_transaction({"from": chain.owner, "to": chain.w3.eth.account.from_key(intruder).address, "value": 10 ** 18, "gas": 21000})

@@ -403,27 +403,25 @@ def test_a_revoke_that_was_mined_and_whose_receipt_was_lost_is_not_sent_a_second
     assert any("is not in the chain after 240 seconds" in n and "it was completed by the second click" in n for n in result["notes"])
 
 
-def test_a_re_issue_minted_twice_because_a_receipt_was_lost_is_named_in_the_result(rehearsal, monkeypatch):
-    """S6-13 on the running application: the mint of the re-issue is mined and its receipt does not come, so the application
-    stores no re-issue. The next start takes the consent over again, with a second mint. The remark names the first token,
-    which stays valid on chain and of which the ledger holds no ONCHAIN_MINT row."""
+def test_a_re_issue_whose_receipt_was_lost_is_found_on_chain_and_minted_once(rehearsal, monkeypatch):
+    """S6-13 on the running application: the mint of the re-issue is mined and its receipt does not come. The application
+    asks the chain for the token of the commitment (Algorithm 6.3) and completes the take-over with it. One mint and one
+    revoke were sent, the token passes the check at its mint, and no token is without a row of the ledger."""
     from services import blockchain_service as bc
     r, run = _at_majority(rehearsal, monkeypatch)
-    mint, sent = bc.mint_consent_v4, []
+    mint, sent, before = bc.mint_consent_v4, [], _sent_by_the_owner(r)
 
     def lost(consent):
         sent.append(mint(consent))
-        if len(sent) == 1:
-            raise RuntimeError("HTTPSConnectionPool: Read timed out.")
-        return sent[-1]
+        raise RuntimeError("HTTPSConnectionPool: Read timed out.")
     monkeypatch.setattr(bc, "mint_consent_v4", lost)
     run.run_part(2, "S6-13", "", "s6_13")
-    assert run.state["results"]["S6-13"]["result"] == "ERROR" and len(sent) == 1
-    run.run_part(2, "S6-13", "", "s6_13")
-    result = run.state["results"]["S6-13"]
+    result, old = run.state["results"]["S6-13"], run.cid("KTR")
     assert result["result"] == r.tool.PASS, (result.get("message"), result.get("differences"))
-    first, second = [s["token_id"] for s in sent]
-    assert run.token.check_valid(first) and run.token.check_valid(second) and run.token.consent_count() == 3
-    (note,) = [n for n in result["notes"] if n.startswith("the chain holds token")]
-    assert note.startswith(f"the chain holds token {first}, which no ONCHAIN_MINT row of the ledger names. ")
-    assert [e["result"] for e in run.rows(run.cid("KTR"), "CAPACITY_TRANSITION")] == ["FAILED", "SUCCESS"]
+    assert len(sent) == 1 and _sent_by_the_owner(r) == before + 2 and run.token.consent_count() == 2
+    assert [e["result"] for e in run.rows(old, "CAPACITY_TRANSITION")] == ["SUCCESS"]
+    assert [e["result"] for e in run.rows(old, "ONCHAIN_LOOKUP")] == ["FOUND"] and run.tokens_without_a_row(old) == []
+    (minted,) = run.rows(run.cid("KTR2"), "ONCHAIN_MINT")
+    assert minted["tx_hash"] == sent[0]["tx_hash"] and minted["metadata"]["reconciled_from_chain"] is True
+    assert run.token.check_valid(sent[0]["token_id"]) and not run.token.check_valid(run.token_of("KTR"))
+    assert not result.get("notes")                                    # nothing to remark: no second mint and no token left over

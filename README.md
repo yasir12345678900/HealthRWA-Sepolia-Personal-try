@@ -8,6 +8,12 @@ The build of the thesis: the decision circuit and its trusted-setup ceremony, th
 them verified on Etherscan), and the final run with its evidence (Chapter 5, point 9; Chapter 7, point 9; decisions
 D17, D18, D19, D29 and Q6). Every command is run from the root of the repository.
 
+The final run of 26 to 28 December 2026 (Chapters 5 to 7) was made with commit 5fa33aa. The later commits add the build
+of Chapter 8: the chained audit ledger with its roots on chain, the repair of the take-over at majority for a revocation
+that crosses it and for a lost receipt, the margin on the gas limit, and a default expiry on the patient form of
+365 days after the form is opened, in place of a fixed date. The contracts, the circuit and the access decision are the
+same.
+
 ### Files
 - `zk/halah_decision.circom`: the decision circuit, tree depth 16.
 - `zk/ceremony/`: the commands of the ceremony (`commands.txt`), its record (`halah_decision_ceremony.json`: the
@@ -65,6 +71,50 @@ then comparing the deployed code with it:
 
     node tools/compile_v4.js
     python3 -m blockchain.deploy_v4 --check
+
+### Root of the audit ledger (Chapter 8, Section 8.4.1, attack A13)
+
+    python3 -m blockchain.ledger_anchor               puts the root of the ledger on the chain once
+    python3 -m blockchain.ledger_anchor --every 60    does so every 60 minutes, until it is stopped
+
+The command asks for the key of the anchor account, a test account that is used for nothing else, and prints its address.
+A ledger has one anchor account for its whole life. The check needs no key. It reads the roots of that address, which the
+reader takes from outside the ledger, and names a row of the chain that was changed, deleted, inserted or put in another
+place. When the digests after it were made again as well, it names the rows between two roots in which the change lies.
+Of the rows from before the chain it may say only that one was changed. Three things are not found: a change after the
+last root, a ledger that was written again as a whole before its first root, and a false row that the server itself wrote. The
+check prints how many rows no root covers yet:
+
+    LEDGER_ANCHOR_ADDRESS=0x... python3 -m tools.verify_poc
+    LEDGER_ANCHOR_ADDRESS=0x... python3 -m tools.verify_poc ledger audit_ledger.json
+
+`RPC_URL` must name a node that serves the chain of the roots and holds their transactions. The line "the check could
+not be completed" is no answer about the ledger, unless a line above it names a row: make the check again, with another
+node if the line comes back. A ledger is not accepted while a root of the account is on the chain and no node holds the
+transaction that the ledger names for it. A row whose transaction was never sent, and whose place a later root took, is
+reported in a line of its own and is no fault.
+
+Attack A13 is made with one command and two transactions of the anchor account, on a copy of an exported ledger:
+
+    python3 -m tools.ledger_attack --before audit_ledger.json --out <evidence folder>
+
+### The scenarios of Chapter 8 (S8-01 to S8-06)
+
+    python3 -m tools.chapter8_run --check       makes every check that needs no key, and sends and writes nothing
+    python3 -m tools.chapter8_run
+
+The second one makes the six scenarios of `tools/chapter8_scenarios.json` on the finished final run and writes
+`evidence/chapter8_run_<date>_sepolia`. It runs on the machine of the final run, whose folder holds the database (`app/`)
+and the test wallets (`private/`), and only reads them. It sends three transactions: one refused verification from the
+Refusals account (S8-03) and two roots of the ledger from an anchor account that is used for nothing else (S8-06, attack
+A13). It asks for the keys of these two accounts at a prompt that does not show them, after its checks and before the first
+scenario. Started again, it makes what is left and sends no transaction twice. Only a transaction of S8-03 that was mined
+after the time of its proof is followed by one with a new proof. S8-01, S8-02 and S8-03 need the consents K35, KTR2 and K23
+inside their windows, until 25 January 2027. The command must run in the time zone of the final run, which was UTC. S8-05
+needs a node that holds the old blocks: `SCAN_RPC_URL` names one, and when it is empty the command looks for a public one.
+Without one S8-05 alone is left. The search of S8-05 alone, which needs no key:
+
+    python3 -m tools.scan_chain --evidence <folder of the final run> --out <folder>
 
 ### Etherscan (decisions D18 and D29)
 
